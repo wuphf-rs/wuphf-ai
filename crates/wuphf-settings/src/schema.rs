@@ -205,6 +205,41 @@ const CHAT_SETTINGS_FIELDS: &[Field] = &[
         "Keep the source message when its copy is deleted",
         OPTIONAL_SWITCH,
     ),
+    Field::new(
+        "files",
+        "Send as files (no compression)",
+        Kind::set_of(Choices::fixed(MEDIA_KINDS), false),
+    ),
+    Field::new(
+        "max_message_length",
+        "Longest inline message",
+        Kind::number(0, 100_000, " chars", &[0, 1024, 4096], true),
+    ),
+    Field::new(
+        "edit_mode",
+        "Edits",
+        Kind::one_of(Choices::fixed(EDIT_MODES), false, true),
+    ),
+    Field::new(
+        "delete_mode",
+        "Deletes",
+        Kind::one_of(Choices::fixed(DELETE_MODES), false, true),
+    ),
+];
+/// The media a block can send as files.
+const MEDIA_KINDS: &[FixedChoice] = &[
+    FixedChoice::new("image", "Photos"),
+    FixedChoice::new("video", "Videos"),
+    FixedChoice::new("gif", "GIFs"),
+    FixedChoice::new("audio", "Audio"),
+];
+const EDIT_MODES: &[FixedChoice] = &[
+    FixedChoice::new("in_place", "Revise the copy"),
+    FixedChoice::new("repost", "Reply with the new text"),
+];
+const DELETE_MODES: &[FixedChoice] = &[
+    FixedChoice::new("revoke", "Delete the copy"),
+    FixedChoice::new("tombstone", "Reply with a notice"),
 ];
 
 /// The global chat-state directions.

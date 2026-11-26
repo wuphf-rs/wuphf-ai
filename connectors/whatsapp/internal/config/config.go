@@ -60,7 +60,7 @@ type Runtime struct {
 	LogLevel              string           `toml:"log_level" botconf:"Log level" example:"info" doc:"How much the connector logs (WUPHF_LOG_LEVEL wins)\n\nAny case; anything else is refused. Empty means info." jsonschema:"enum=trace,enum=debug,enum=info,enum=warn,enum=error"`
 	MediaConvertTimeoutMs uint32           `toml:"media_convert_timeout_ms" botconf:"Sticker conversion timeout (ms)" doc:"How long converting a sticker may take, waiting for the converter included; 0 means 20000\n\nThis connector delivers in order, so later messages wait behind a conversion."`
 	Stickers              StickerMetadata  `toml:"sticker_metadata" doc:"Sticker-pack metadata embedded in stickers bridged to WhatsApp, shown in WhatsApp's sticker info. A field left blank falls back to the default shown. WhatsApp has no link field for received stickers, so the link is appended to the publisher text (visible, not clickable)."`
-	Rendering             RenderingOptions `toml:"rendering" doc:"How replicated copies are rendered on WhatsApp: this connector's own policy; the core dispatches content only."`
+	Rendering             RenderingOptions `toml:"rendering" doc:"How replicated copies are rendered on WhatsApp: the defaults. A [chats] block in the core's config can change them for one chat or for this connector."`
 }
 
 // RenderingOptions are the connector-owned knobs for how mirrored copies are

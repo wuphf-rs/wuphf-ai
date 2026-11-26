@@ -13,6 +13,10 @@ pub struct Dispatch {
     /// The conversation the dispatch belongs to. Keys thread provisioning.
     pub conversation_id: ConversationId,
     pub action: Action,
+    /// How the target renders it, over its connector's `[rendering]` (plan
+    /// 087): set by the core from the `[chats]` blocks when it is stored.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub rendering: Option<Rendering>,
 }
 
 impl Dispatch {
@@ -33,6 +37,7 @@ impl Dispatch {
             to,
             conversation_id,
             action,
+            rendering: None,
         }
     }
 

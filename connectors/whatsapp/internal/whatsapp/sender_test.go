@@ -141,6 +141,30 @@ func TestSendAttachmentsAsFilesForcesDocument(t *testing.T) {
 	}
 }
 
+// Plan 087: the core's hint sends images as documents (no recompression)
+// though the connector's own attachments_as_files is off.
+func TestARenderingHintSendsAPhotoAsADocument(t *testing.T) {
+	t.Parallel()
+	client := &stubSendClient{}
+	sender := NewSender(client, &stubBroker{bytes: []byte("data")}, stubConverter{}, staticAddressing{}, liveRendering(config.RenderingOptions{}))
+	mime := "image/jpeg"
+	_, _, err := sender.SendMessage(context.Background(), &wuphfpb.MessageCreateDispatch{
+		TargetChatId: "123@s.whatsapp.net",
+		Attachments: []*wuphfpb.Attachment{{
+			MediaId:  "media-id",
+			Kind:     wuphfpb.Attachment_KIND_IMAGE,
+			MimeType: &mime,
+		}},
+		Rendering: &wuphfpb.Rendering{Files: &wuphfpb.MediaKinds{Kinds: []wuphfpb.MediaKind{wuphfpb.MediaKind_MEDIA_KIND_IMAGE}}},
+	})
+	if err != nil {
+		t.Fatalf("SendMessage() error = %v", err)
+	}
+	if client.sent.GetDocumentMessage() == nil || client.sent.GetImageMessage() != nil {
+		t.Fatalf("sent message = %#v, want document not image", client.sent)
+	}
+}
+
 func TestSendOverLengthTextAsFile(t *testing.T) {
 	t.Parallel()
 	client := &stubSendClient{}

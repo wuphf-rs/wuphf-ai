@@ -204,10 +204,17 @@ connection dies silently; the SDKs keep retrying with backoff until then.
   label and replying to nothing (a thread's root is fine). The core records no
   copy for it, so nothing can reply to it or bridge it back; a connector that
   cannot send its attachments sends the text and acknowledges.
-- `MessageEditDispatch` / `MessageDeleteDispatch` — the target copy's native id
-  plus an `edit_mode` / `delete_mode` resolved server-side from the target
-  connector's delivery options, so the connector renders the operation without
-  any local policy.
+- `MessageEditDispatch` / `MessageDeleteDispatch` — the target copy's native
+  id.
+- `rendering` on `MessageCreateDispatch`, `MessageEditDispatch` and
+  `MessageDeleteDispatch` (plan 087) — the core's hint from its `[chats]`
+  blocks, over the connector's own `[rendering]`: `files` (the media kinds
+  sent as documents, so the platform does not recompress them; set and empty
+  sends none), `max_message_length`, `edit_mode` (`in_place` / `repost`) and
+  `delete_mode` (`revoke` / `tombstone`). A field left unset keeps the
+  connector's value; a connector ignores a field it has no use for. An album
+  that cannot mix documents and media goes as documents when any of it
+  would. The Go helpers are `connectors/shared/rendering`.
 - `ReactionDispatch` — a reaction to reflect on the target copy: `reactor`,
   `reactor_name`, `emoji` (empty clears it). `by_owner` says the reactor is the
   owner (one of the origin connector's `owner_ids`, or its session account). A

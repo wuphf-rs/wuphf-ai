@@ -28,6 +28,7 @@ mod presence;
 mod probe;
 mod qr_png;
 mod receipts;
+mod rendering;
 mod resync;
 mod sender;
 mod session;

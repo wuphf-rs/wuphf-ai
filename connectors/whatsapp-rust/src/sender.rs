@@ -27,6 +27,7 @@ use crate::config::Runtime;
 use crate::disappearing::{TimerFallback, stamp};
 use crate::identity::Identity;
 use crate::outbound::{optional, outbound_media, quoted_body, text_exceeds_limit, text_file_media};
+use crate::rendering;
 // The sender never posts to the story feed for a dispatch (plan 083): the core
 // keeps it receive-only, and this is the backstop if it ever does not.
 use crate::posting::is_status_broadcast;
@@ -282,9 +283,11 @@ impl<C: WaClient, M: CoreMedia, S: StickerConverter> WhatsAppSender<C, M, S> {
         &self,
         attachment: &pb::Attachment,
         caption: &str,
+        hint: Option<&pb::Rendering>,
         runtime: &Runtime,
     ) -> Result<wa::Message, Failure> {
-        let as_file = runtime.rendering.attachments_as_files;
+        // The core's hint (plan 087) over this connector's own setting.
+        let as_file = rendering::as_file(hint, attachment, runtime.rendering.attachments_as_files);
         let media = outbound_media(attachment, caption, as_file)?;
         let bytes = self
             .media
@@ -369,7 +372,7 @@ impl<C: WaClient, M: CoreMedia, S: StickerConverter> WhatsAppSender<C, M, S> {
             let caption = if index == 0 { text } else { "" };
             let part = async {
                 let mut message = self
-                    .attachment_message(attachment, caption, runtime)
+                    .attachment_message(attachment, caption, dispatch.rendering.as_ref(), runtime)
                     .await?;
                 if let Some(context) = context.take() {
                     message.set_context_info(context);
@@ -460,8 +463,18 @@ impl<C: WaClient, M: CoreMedia, S: StickerConverter> Sender for WhatsAppSender<C
         } else {
             let text = dispatch.text.as_deref().unwrap_or_default();
             let mut message = match dispatch.attachments.first() {
-                Some(attachment) => self.attachment_message(attachment, text, &runtime).await?,
-                None if text_exceeds_limit(text, runtime.rendering.max_message_length) => {
+                Some(attachment) => {
+                    self.attachment_message(attachment, text, dispatch.rendering.as_ref(), &runtime)
+                        .await?
+                }
+                None if text_exceeds_limit(
+                    text,
+                    rendering::max_message_length(
+                        dispatch.rendering.as_ref(),
+                        runtime.rendering.max_message_length,
+                    ),
+                ) =>
+                {
                     self.client
                         .upload(text.as_bytes().to_vec(), text_file_media())
                         .await?

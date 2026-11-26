@@ -102,8 +102,8 @@ log_level = "info"
 # only).
 # session_file = "./telegram-panel.session.json"
 
-# How replicated copies are rendered on Telegram: this connector's own policy;
-# the core dispatches content only.
+# How replicated copies are rendered on Telegram: the defaults. A [chats] block
+# in the core's config can change them for one chat or for this connector.
 [rendering]
 
 # Send every attachment as a file, whatever its kind

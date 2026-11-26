@@ -16,6 +16,7 @@ import (
 	"github.com/gotd/td/telegram/message/styling"
 	"github.com/gotd/td/tg"
 	coreclient "github.com/wuphf-rs/wuphf-ai/connectors/shared/coreclient"
+	render "github.com/wuphf-rs/wuphf-ai/connectors/shared/rendering"
 	"github.com/wuphf-rs/wuphf-ai/connectors/shared/settings"
 	"github.com/wuphf-rs/wuphf-ai/connectors/telegram/internal/config"
 	"github.com/wuphf-rs/wuphf-ai/proto/go/connector/v1"
@@ -135,10 +136,10 @@ func (s Sender) SendMessage(ctx context.Context, dispatch *wuphfpb.MessageCreate
 	var updates tg.UpdatesClass
 	switch {
 	case len(dispatch.Attachments) > 1:
-		updates, err = s.sendAlbum(ctx, builder, dispatch.Attachments, body, rendering.AttachmentsAsFiles)
+		updates, err = s.sendAlbum(ctx, builder, dispatch.Attachments, body, render.AnyAsFile(dispatch.GetRendering(), dispatch.Attachments, rendering.AttachmentsAsFiles))
 	case len(dispatch.Attachments) > 0:
-		updates, err = s.sendAttachment(ctx, builder, target, dispatch.Attachments[0], body, senderLabel(senderName, participant), rendering.AttachmentsAsFiles)
-	case textExceedsLimit(dispatch.GetText(), rendering.MaxMessageLength):
+		updates, err = s.sendAttachment(ctx, builder, target, dispatch.Attachments[0], body, senderLabel(senderName, participant), render.AsFile(dispatch.GetRendering(), dispatch.Attachments[0], rendering.AttachmentsAsFiles))
+	case textExceedsLimit(dispatch.GetText(), render.MaxMessageLength(dispatch.GetRendering(), rendering.MaxMessageLength)):
 		updates, err = s.sendTextAsFile(ctx, builder, senderName, participant, dispatch.GetText())
 	default:
 		updates, err = builder.StyledText(ctx, body...)
@@ -167,11 +168,12 @@ func (s Sender) EditMessage(ctx context.Context, dispatch *wuphfpb.MessageEditDi
 	if err != nil {
 		return "", coreclient.Permanent(fmt.Errorf("invalid Telegram target message id %q: %w", dispatch.TargetPlatformMessageId, err))
 	}
-	if s.rendering().EditMode == config.EditModeRepost {
+	rendering := s.rendering()
+	if render.Repost(dispatch.GetRendering(), rendering.EditMode == config.EditModeRepost) {
 		reply := s.sender.To(peer).CloneBuilder().Reply(messageID)
 		name, participant, text := dispatch.GetSenderName(), dispatch.GetParticipant(), dispatch.GetText()
 		var err error
-		if textExceedsLimit(text, s.rendering().MaxMessageLength) {
+		if textExceedsLimit(text, render.MaxMessageLength(dispatch.GetRendering(), rendering.MaxMessageLength)) {
 			_, err = s.sendTextAsFile(ctx, reply, name, participant, text+"\n\n(edited)")
 		} else {
 			body := append(attributedText(name, participant, text), styling.Italic("\n(edited)"))
@@ -201,7 +203,7 @@ func (s Sender) DeleteMessage(ctx context.Context, dispatch *wuphfpb.MessageDele
 	if err != nil {
 		return "", coreclient.Permanent(fmt.Errorf("invalid Telegram target message id %q: %w", dispatch.TargetPlatformMessageId, err))
 	}
-	if s.rendering().DeleteMode == config.DeleteModeTombstone {
+	if render.Tombstone(dispatch.GetRendering(), s.rendering().DeleteMode == config.DeleteModeTombstone) {
 		if _, err := s.sender.To(peer).CloneBuilder().Reply(messageID).StyledText(ctx, styling.Italic("🗑 message deleted")); err != nil {
 			return "", fmt.Errorf("post Telegram tombstone: %w", err)
 		}

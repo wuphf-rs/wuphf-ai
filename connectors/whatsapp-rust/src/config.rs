@@ -127,8 +127,9 @@ pub struct Runtime {
     /// appended to the publisher text (visible, not clickable).
     #[serde(default)]
     pub sticker_metadata: StickerMetadata,
-    /// How replicated copies are rendered on WhatsApp: this connector's own
-    /// policy; the core dispatches content only.
+    /// How replicated copies are rendered on WhatsApp: the defaults. A [chats]
+    /// block in the core's config can change them for one chat or for this
+    /// connector.
     #[serde(default)]
     pub rendering: Rendering,
 }
@@ -187,8 +188,8 @@ impl RuntimeSettings for Runtime {
     }
 }
 
-/// How mirrored copies are rendered on WhatsApp: this connector's own policy;
-/// the core dispatches content only.
+/// How mirrored copies are rendered on WhatsApp: the defaults; a core [chats]
+/// block can change them per chat (plan 087).
 #[derive(Clone, Debug, Default, Deserialize, Serialize, PartialEq, Eq, Describe)]
 pub struct Rendering {
     /// Send every attachment as a file, whatever its kind

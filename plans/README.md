@@ -104,7 +104,7 @@ code).
 | 084 | Post your own WhatsApp stories from Telegram (`/status`, `/status!`, note button, panel; preview + confirm); story mutes; story-copy expiry | P2 | L | 083 | DONE (migration 0024; botconf go/v0.18.0; live test pending the owner; see notes) |
 | 085 | WhatsApp channels (mirror, post to owned, edits/deletes, polled reaction counts as a footer), communities, broadcast-list tag | P2 | L | 083, 084, 086 | DONE (migration 0025; live test pending the owner; see notes) |
 | 086 | Telegram edits that no longer fit as text swap the copy in place (spilled `.txt`, too long, long captions) | P2 | S–M | — | DONE (live test pending the owner; see notes) |
-| 087 | Per-chat settings in one `[chats.<name>]` block (chat / community / connector), rendering hints (media as files), event options (skip kinds, senders, follow-up toggles), typing before a send, mark read, their typing in the topic | P1 | XL | 088 | IN PROGRESS (phase 1 done: migration 0027; branch `chat-state-override-aliases`; see notes) |
+| 087 | Per-chat settings in one `[chats.<name>]` block (chat / community / connector), rendering hints (media as files), event options (skip kinds, senders, follow-up toggles), typing before a send, mark read, their typing in the topic | P1 | XL | 088 | IN PROGRESS (phases 1–2 done: migration 0027; branch `chat-state-override-aliases`; see notes) |
 | 088 | Chat pickers offer every chat a connector can see (connectors push their chat list; the panel merges it with observed chats), not only chats with messages since start | P1 | M | — | DONE (migration 0026; branch `chat-state-override-aliases`; live test pending the owner; see notes) |
 
 Status values: TODO | IN PROGRESS | DONE | BLOCKED (with one-line reason) |
@@ -2251,3 +2251,27 @@ From the 2026-10-22 remote-functions design:
   - Tests: model +4, core +7 (resolver, notice end to end), settings +4
     (live block, selector errors, moved options, panel draft), storage +1
     (migration). Workspace 605, clippy clean.
+- **087 phase 2 (2026-11-26).** Rendering hints, on branch
+  `chat-state-override-aliases`. Wire change (`Rendering` on create, edit and
+  delete dispatches); no migration (`Dispatch.rendering` defaults to none).
+  Live test pending the owner.
+  - `[chats]` gains `files` (`image`, `video`, `gif`, `audio`; `[]` sends
+    none), `max_message_length`, `edit_mode`, `delete_mode`, each in the
+    panel form.
+  - Planner decision: rendering is read from the side a copy goes to
+    (`Scope::Target`): the target chat's block, the conversation's other
+    chats' blocks, the target's community, the target's connector, but not
+    the other chats' connectors. So a block on a WhatsApp group covers its
+    Telegram copies and what you send into it, and a `telegram-main` block
+    never changes what is sent to WhatsApp.
+  - Core: `save_dispatches` stamps each send, post, edit and delete with
+    `stamp_rendering` (one resolve per conversation and target; nothing when
+    no block exists). `chats_around` builds the chats for either scope.
+  - Connectors: `connectors/shared/rendering` (Go) and
+    `whatsapp-rust/src/rendering.rs` apply the hint field by field over the
+    connector's `[rendering]`. Telegram: files per attachment (an album goes
+    as files when any of it would), length on sends and edits, edit and
+    delete modes. Both WhatsApp: files per attachment, length. Instagram has
+    no rendering options and ignores it.
+  - Tests: model +0 (fields listed), core +1, runtime +1, settings +1,
+    shared rendering +2, Telegram +1, WhatsApp Go +1, whatsapp-rust +2.

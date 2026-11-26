@@ -13,10 +13,10 @@ use uuid::Uuid;
 use wuphf_model::{
     Action, Attachment, AttachmentKind, ChatAddress, ChatCommunity, ChatListPage, ChatPosting,
     ChatUpdate, Connector, ConnectorCapabilities, ConnectorId, ConnectorInput, ConnectorOutput,
-    DirectoryChatKind, DisappearingTimer, DispatchAck, DispatchFailed, Event, EventKind,
-    InboundWork, ListedChat, MediaId, MuteState, NewMessage, NoticeKind, ParticipantChange,
-    ParticipantChangeKind, Platform, ReactionCount, ReactorReaction, ReceiptKind, ReplyContext,
-    ReportedAvatar, SourceAddress,
+    DeleteMode, DirectoryChatKind, DisappearingTimer, DispatchAck, DispatchFailed, EditMode, Event,
+    EventKind, InboundWork, ListedChat, MediaId, MediaKind, MuteState, NewMessage, NoticeKind,
+    ParticipantChange, ParticipantChangeKind, Platform, ReactionCount, ReactorReaction,
+    ReceiptKind, Rendering, ReplyContext, ReportedAvatar, SourceAddress,
 };
 use wuphf_proto::connector as pb;
 use wuphf_proto::connector::connector_transport_server::ConnectorTransport;
@@ -493,6 +493,7 @@ fn output_to_proto(output: ConnectorOutput) -> pb::ServerFrame {
         ConnectorOutput::Dispatch(dispatch) => {
             let dispatch_id = dispatch.id.to_string();
             let target = dispatch.to;
+            let rendering = dispatch.rendering.map(rendering_to_proto);
             match dispatch.action {
                 Action::Send {
                     message,
@@ -526,6 +527,7 @@ fn output_to_proto(output: ConnectorOutput) -> pb::ServerFrame {
                         disappearing: disappearing.map(timer_to_proto),
                         system_note: false,
                         post: false,
+                        rendering,
                     }))
                 }
                 // A note is a plain create with no author, reply or timer; the
@@ -553,6 +555,7 @@ fn output_to_proto(output: ConnectorOutput) -> pb::ServerFrame {
                         disappearing: None,
                         system_note: false,
                         post: true,
+                        rendering,
                     }))
                 }
                 Action::OpenPanel { actor } => {
@@ -583,6 +586,7 @@ fn output_to_proto(output: ConnectorOutput) -> pb::ServerFrame {
                         disappearing: None,
                         system_note: true,
                         post: false,
+                        rendering: None,
                     }))
                 }
                 Action::Edit { message, native_id } => {
@@ -594,6 +598,7 @@ fn output_to_proto(output: ConnectorOutput) -> pb::ServerFrame {
                         text: message.text,
                         sender_name: message.author_name,
                         participant: message.participant,
+                        rendering,
                     })
                 }
                 Action::Delete { native_id, .. } => {
@@ -602,6 +607,7 @@ fn output_to_proto(output: ConnectorOutput) -> pb::ServerFrame {
                         target_chat_id: target.address.chat_id,
                         target_thread_id: target.address.thread_id,
                         target_platform_message_id: native_id,
+                        rendering,
                     })
                 }
                 Action::SetChatState {
@@ -781,6 +787,36 @@ fn timer_from_proto(timer: pb::DisappearingTimer) -> DisappearingTimer {
     }
 }
 
+/// A dispatch's rendering hint (plan 087), as the connector reads it.
+fn rendering_to_proto(rendering: Rendering) -> pb::Rendering {
+    let kind = |kind: MediaKind| match kind {
+        MediaKind::Image => pb::MediaKind::Image,
+        MediaKind::Video => pb::MediaKind::Video,
+        MediaKind::Gif => pb::MediaKind::Gif,
+        MediaKind::Audio => pb::MediaKind::Audio,
+    };
+    pb::Rendering {
+        files: rendering.files.map(|kinds| pb::MediaKinds {
+            kinds: kinds.into_iter().map(|k| kind(k).into()).collect(),
+        }),
+        max_message_length: rendering.max_message_length,
+        edit_mode: rendering.edit_mode.map(|mode| {
+            match mode {
+                EditMode::InPlace => pb::EditMode::InPlace,
+                EditMode::Repost => pb::EditMode::Repost,
+            }
+            .into()
+        }),
+        delete_mode: rendering.delete_mode.map(|mode| {
+            match mode {
+                DeleteMode::Revoke => pb::DeleteMode::Revoke,
+                DeleteMode::Tombstone => pb::DeleteMode::Tombstone,
+            }
+            .into()
+        }),
+    }
+}
+
 fn timer_to_proto(timer: DisappearingTimer) -> pb::DisappearingTimer {
     pb::DisappearingTimer {
         seconds: timer.seconds,
@@ -902,6 +938,49 @@ mod tests {
             native_id: "wa-1".into(),
             kind,
         }
+    }
+
+    /// Plan 087: a dispatch's rendering hint reaches the connector; one
+    /// without a hint carries none.
+    #[test]
+    fn a_rendering_hint_crosses_the_wire() {
+        let mut delete = dispatch(
+            Action::Delete {
+                message_id: MessageId::new(),
+                native_id: "tg-1".into(),
+            },
+            None,
+        );
+        delete.rendering = Some(Rendering {
+            files: Some(vec![MediaKind::Image, MediaKind::Gif]),
+            max_message_length: Some(0),
+            delete_mode: Some(DeleteMode::Tombstone),
+            ..Rendering::default()
+        });
+        let pb::server_frame::Body::MessageDelete(frame) = body(delete) else {
+            panic!("a delete is a MessageDelete frame");
+        };
+        assert_eq!(
+            frame.rendering,
+            Some(pb::Rendering {
+                files: Some(pb::MediaKinds {
+                    kinds: vec![pb::MediaKind::Image.into(), pb::MediaKind::Gif.into()],
+                }),
+                max_message_length: Some(0),
+                edit_mode: None,
+                delete_mode: Some(pb::DeleteMode::Tombstone.into()),
+            })
+        );
+        let pb::server_frame::Body::MessageDelete(plain) = body(dispatch(
+            Action::Delete {
+                message_id: MessageId::new(),
+                native_id: "tg-2".into(),
+            },
+            None,
+        )) else {
+            panic!("a delete is a MessageDelete frame");
+        };
+        assert_eq!(plain.rendering, None);
     }
 
     /// The model folds delivery acks and seen receipts into one action; the

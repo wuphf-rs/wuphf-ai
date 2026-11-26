@@ -17,11 +17,12 @@
 //! the other its LID) clash: neither applies for that field, the next rank
 //! does, and the owner hears about it once ([`Core::settings_notices`]).
 
-use std::collections::HashSet;
+use std::collections::{HashMap, HashSet};
 
 use thiserror::Error;
 use wuphf_model::{
-    ChatRef, ChatSelector, ChatSettings, ChatSettingsBlock, Conversation, Dispatch, KnownChat,
+    Action, ChatRef, ChatSelector, ChatSettings, ChatSettingsBlock, Conversation, ConversationId,
+    Dispatch, EndpointId, KnownChat, Rendering,
 };
 use wuphf_storage::Storage;
 
@@ -58,6 +59,19 @@ pub struct ConversationChats {
     pub mirrors: Vec<KnownChat>,
     /// The community the source chat belongs to, if the connector reported one.
     pub community: Option<ChatRef>,
+}
+
+/// What settings are resolved for.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Scope {
+    /// A conversation, from its source chat: chat state, receive-only, story
+    /// mutes, mirror deletes.
+    Conversation,
+    /// One chat a copy goes to (rendering): its own blocks, the blocks of
+    /// the conversation's other chats, its community's and its connector's,
+    /// but not the other chats' connectors', so that a block on one
+    /// connector never changes how another renders.
+    Target,
 }
 
 /// Two blocks of one rank that both set `field` for one conversation.
@@ -110,8 +124,15 @@ impl ChatSettingsTable {
         self.blocks.iter().any(|block| matches(&block.settings))
     }
 
-    /// The settings of `chats`, rank by rank (see the module docs).
+    /// The settings of a conversation, rank by rank (see the module docs).
     pub fn resolve(&self, chats: &ConversationChats) -> ResolvedSettings {
+        self.resolve_in(chats, Scope::Conversation)
+    }
+
+    /// The settings of `chats` in `scope`: with [`Scope::Target`],
+    /// `chats.source` is the chat a copy goes to, and the connectors of the
+    /// other chats do not count.
+    pub fn resolve_in(&self, chats: &ConversationChats, scope: Scope) -> ResolvedSettings {
         let names_source = |selector: &ChatSelector| matches!(selector, ChatSelector::Chat(chat) if chats.source.is_named_by(chat));
         let names_mirror = |selector: &ChatSelector| {
             matches!(selector, ChatSelector::Chat(chat)
@@ -125,8 +146,9 @@ impl ChatSettingsTable {
         };
         let source_connector = |selector: &ChatSelector| matches!(selector, ChatSelector::Connector(id) if *id == chats.source.connector_id);
         let mirror_connector = |selector: &ChatSelector| {
-            matches!(selector, ChatSelector::Connector(id)
-                if chats.mirrors.iter().any(|mirror| mirror.connector_id == *id))
+            scope == Scope::Conversation
+                && matches!(selector, ChatSelector::Connector(id)
+                    if chats.mirrors.iter().any(|mirror| mirror.connector_id == *id))
         };
         let ranks: [&dyn Fn(&ChatSelector) -> bool; 5] = [
             &names_source,
@@ -206,48 +228,120 @@ where
         routing: &RoutingConfig,
         conversation: &Conversation,
     ) -> Result<ChatSettings, CoreError> {
-        let source = known_chat(&*self.storage, &conversation.source).await?;
-        let mut mirrors = Vec::new();
+        let chats = self
+            .chats_around(&conversation.source, conversation)
+            .await?;
+        Ok(self.resolve_settings(routing, &chats, Scope::Conversation))
+    }
+
+    /// How `target` (a chat of `conversation`) renders a copy: the rendering
+    /// settings resolved from its side ([`Scope::Target`]).
+    pub(crate) async fn target_rendering(
+        &self,
+        routing: &RoutingConfig,
+        conversation: &Conversation,
+        target: &ChatRef,
+    ) -> Result<Rendering, CoreError> {
+        let chats = self.chats_around(target, conversation).await?;
+        Ok(self
+            .resolve_settings(routing, &chats, Scope::Target)
+            .rendering())
+    }
+
+    /// Stamp each copy, edit and delete with how its target renders it,
+    /// from the `[chats]` blocks. Other dispatches carry none.
+    pub(crate) async fn stamp_rendering(
+        &self,
+        routing: &RoutingConfig,
+        dispatches: &mut [Dispatch],
+    ) -> Result<(), CoreError> {
+        if routing.chat_settings().blocks().is_empty() {
+            return Ok(());
+        }
+        let mut known: HashMap<(ConversationId, EndpointId), Rendering> = HashMap::new();
+        for dispatch in dispatches {
+            if dispatch.rendering.is_some()
+                || !matches!(
+                    dispatch.action,
+                    Action::Send { .. }
+                        | Action::Post { .. }
+                        | Action::Edit { .. }
+                        | Action::Delete { .. }
+                )
+            {
+                continue;
+            }
+            let key = (dispatch.conversation_id, dispatch.to.endpoint_id);
+            let rendering = match known.get(&key) {
+                Some(rendering) => rendering.clone(),
+                None => {
+                    let Some(conversation) =
+                        self.storage.conversation(dispatch.conversation_id).await?
+                    else {
+                        continue;
+                    };
+                    let target = ChatRef {
+                        connector_id: dispatch.to.connector_id.clone(),
+                        address: dispatch.to.address.clone(),
+                    };
+                    let rendering = self
+                        .target_rendering(routing, &conversation, &target)
+                        .await?;
+                    known.insert(key, rendering.clone());
+                    rendering
+                }
+            };
+            dispatch.rendering = (!rendering.is_empty()).then_some(rendering);
+        }
+        Ok(())
+    }
+
+    /// `center` with every address form known for it, the conversation's
+    /// other chats (not `center` under another form), and the community
+    /// `center` belongs to.
+    async fn chats_around(
+        &self,
+        center: &ChatRef,
+        conversation: &Conversation,
+    ) -> Result<ConversationChats, CoreError> {
+        let source = known_chat(&*self.storage, center).await?;
+        let mut others = vec![conversation.source.clone()];
         for endpoint_id in &conversation.endpoints {
             let endpoint = self.storage.endpoint(*endpoint_id).await?;
-            let chat = known_chat(
-                &*self.storage,
-                &ChatRef {
-                    connector_id: endpoint.connector_id.clone(),
-                    address: endpoint.address(),
-                },
-            )
-            .await?;
-            // The source's own endpoint, under whichever form it was minted.
-            let is_source = chat.connector_id == source.connector_id
-                && chat
-                    .addresses
-                    .iter()
-                    .any(|form| source.addresses.iter().any(|known| known == form));
-            if !is_source {
+            others.push(ChatRef {
+                connector_id: endpoint.connector_id.clone(),
+                address: endpoint.address(),
+            });
+        }
+        let mut mirrors: Vec<KnownChat> = Vec::new();
+        for other in others {
+            let chat = known_chat(&*self.storage, &other).await?;
+            // `center` itself, under whichever form it was minted; or a
+            // chat already listed (the source is also an endpoint).
+            let same = |a: &KnownChat, b: &KnownChat| {
+                a.connector_id == b.connector_id
+                    && a.addresses
+                        .iter()
+                        .any(|form| b.addresses.iter().any(|known| known == form))
+            };
+            if !same(&chat, &source) && !mirrors.iter().any(|listed| same(listed, &chat)) {
                 mirrors.push(chat);
             }
         }
         let community = self
             .storage
-            .chat_profile(
-                &conversation.source.connector_id,
-                &conversation.source.address.chat_id,
-            )
+            .chat_profile(&center.connector_id, &center.address.chat_id)
             .await?
             .and_then(|profile| profile.community)
             .map(|community| ChatRef {
-                connector_id: conversation.source.connector_id.clone(),
+                connector_id: center.connector_id.clone(),
                 address: community.address(),
             });
-        Ok(self.resolve_settings(
-            routing,
-            &ConversationChats {
-                source,
-                mirrors,
-                community,
-            },
-        ))
+        Ok(ConversationChats {
+            source,
+            mirrors,
+            community,
+        })
     }
 
     /// The settings of one chat on its own (a story author's direct chat):
@@ -265,11 +359,17 @@ where
                 mirrors: Vec::new(),
                 community: None,
             },
+            Scope::Conversation,
         ))
     }
 
-    fn resolve_settings(&self, routing: &RoutingConfig, chats: &ConversationChats) -> ChatSettings {
-        let resolved = routing.chat_settings().resolve(chats);
+    fn resolve_settings(
+        &self,
+        routing: &RoutingConfig,
+        chats: &ConversationChats,
+        scope: Scope,
+    ) -> ChatSettings {
+        let resolved = routing.chat_settings().resolve_in(chats, scope);
         if !resolved.clashes.is_empty() {
             self.clashes
                 .lock()

@@ -3550,6 +3550,103 @@ async fn a_clash_found_late_is_reported_once_and_neither_block_applies() {
     assert!(core.settings_notices(2).await.unwrap().is_empty());
 }
 
+/// A `[chats]` block on a connector, for the rendering tests.
+fn connector_block(name: &str, connector: &str, settings: ChatSettings) -> ChatSettingsBlock {
+    ChatSettingsBlock {
+        name: name.into(),
+        selector: ChatSelector::Connector(ConnectorId(connector.into())),
+        settings,
+    }
+}
+
+/// The rendering hint of the one send in `dispatches`.
+fn send_rendering(dispatches: &[Dispatch]) -> Option<wuphf_model::Rendering> {
+    let sends: Vec<&Dispatch> = dispatches
+        .iter()
+        .filter(|dispatch| matches!(dispatch.action, Action::Send { .. }))
+        .collect();
+    assert_eq!(sends.len(), 1, "{dispatches:?}");
+    sends[0].rendering.clone()
+}
+
+/// Plan 087 phase 2: a copy carries how its target renders it. The group's
+/// block covers both its topic copies and what is sent into it; a connector's
+/// block changes only that connector's copies.
+#[tokio::test]
+async fn a_copy_carries_its_targets_rendering() {
+    use wuphf_model::{DeleteMode, MediaKind, Rendering};
+    let core = state_core_with(
+        ChatStatePolicy::default(),
+        vec![
+            block(
+                "family",
+                &format!("{WHATSAPP}:{GROUP}"),
+                ChatSettings {
+                    files: Some(vec![MediaKind::Image]),
+                    ..ChatSettings::default()
+                },
+            ),
+            connector_block(
+                "tg",
+                TELEGRAM,
+                ChatSettings {
+                    max_message_length: Some(100),
+                    ..ChatSettings::default()
+                },
+            ),
+            connector_block(
+                "wa",
+                WHATSAPP,
+                ChatSettings {
+                    delete_mode: Some(DeleteMode::Tombstone),
+                    ..ChatSettings::default()
+                },
+            ),
+        ],
+    );
+    provision_group(&core, GROUP, "777").await;
+
+    let to_topic = core
+        .ingest(event(WHATSAPP, GROUP, "wa-2", None))
+        .await
+        .unwrap();
+    assert_eq!(
+        send_rendering(to_topic.dispatches()),
+        Some(Rendering {
+            files: Some(vec![MediaKind::Image]),
+            max_message_length: Some(100),
+            ..Rendering::default()
+        })
+    );
+
+    let to_group = core
+        .ingest(event_in(TELEGRAM, MIRROR_CHAT, Some("777"), "tg-2", None))
+        .await
+        .unwrap();
+    assert_eq!(
+        send_rendering(to_group.dispatches()),
+        Some(Rendering {
+            files: Some(vec![MediaKind::Image]),
+            delete_mode: Some(DeleteMode::Tombstone),
+            ..Rendering::default()
+        })
+    );
+
+    // A chat no block names carries none.
+    provision_group(&core, OTHER_GROUP, "778").await;
+    let plain = core
+        .ingest(event(WHATSAPP, OTHER_GROUP, "wa-3", None))
+        .await
+        .unwrap();
+    assert_eq!(
+        send_rendering(plain.dispatches()),
+        Some(Rendering {
+            max_message_length: Some(100),
+            ..Rendering::default()
+        })
+    );
+}
+
 #[tokio::test]
 async fn a_snapshot_sets_the_baseline_silently() {
     let core = state_core(ChatStatePolicy::default());

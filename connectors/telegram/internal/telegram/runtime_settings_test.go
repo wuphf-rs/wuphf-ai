@@ -48,6 +48,49 @@ func TestEditModeChangeAppliesToNextDispatch(t *testing.T) {
 	}
 }
 
+// Plan 087: the core's rendering hint wins over the connector's own
+// [rendering] for that dispatch only.
+func TestARenderingHintOverridesTheConnectorsModes(t *testing.T) {
+	invoker := &recordingInvoker{}
+	api := tg.NewClient(invoker)
+	live := settings.NewLive(config.Runtime{}.WithDefaults())
+	sender := Sender{api: api, sender: message.NewSender(api), peers: NewPeerCache(), runtime: live}
+	text := "revised"
+	edit := &wuphfpb.MessageEditDispatch{
+		TargetChatId:            "telegram:chat:5",
+		TargetPlatformMessageId: "7",
+		Text:                    &text,
+		Rendering:               &wuphfpb.Rendering{EditMode: wuphfpb.EditMode_EDIT_MODE_REPOST.Enum()},
+	}
+	if _, err := sender.EditMessage(context.Background(), edit); err != nil {
+		t.Fatalf("EditMessage() error = %v", err)
+	}
+	if _, ok := last(invoker.requests).(*tg.MessagesSendMessageRequest); !ok {
+		t.Fatalf("a repost hint: last request = %T, want a new message", last(invoker.requests))
+	}
+
+	del := &wuphfpb.MessageDeleteDispatch{
+		TargetChatId:            "telegram:chat:5",
+		TargetPlatformMessageId: "7",
+		Rendering:               &wuphfpb.Rendering{DeleteMode: wuphfpb.DeleteMode_DELETE_MODE_TOMBSTONE.Enum()},
+	}
+	if _, err := sender.DeleteMessage(context.Background(), del); err != nil {
+		t.Fatalf("DeleteMessage() error = %v", err)
+	}
+	if _, ok := last(invoker.requests).(*tg.MessagesSendMessageRequest); !ok {
+		t.Fatalf("a tombstone hint: last request = %T, want a notice", last(invoker.requests))
+	}
+
+	// Without a hint the connector's own modes apply again.
+	edit.Rendering = nil
+	if _, err := sender.EditMessage(context.Background(), edit); err != nil {
+		t.Fatalf("EditMessage() error = %v", err)
+	}
+	if _, ok := last(invoker.requests).(*tg.MessagesEditMessageRequest); !ok {
+		t.Fatalf("no hint: last request = %T, want an edit", last(invoker.requests))
+	}
+}
+
 func last(requests []bin.Encoder) bin.Encoder {
 	if len(requests) == 0 {
 		return nil

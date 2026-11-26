@@ -64,6 +64,48 @@ message MessageCreateDispatch {
   // messages (WhatsApp status@broadcast); anything else sent there is
   // refused.
   bool post = 15;
+  // How to render it, over the connector's own `[rendering]` (plan 087).
+  optional Rendering rendering = 16;
+}
+
+// How a dispatch is rendered, over the connector's own `[rendering]` defaults
+// (plan 087): each field set replaces the connector's value, from the core's
+// `[chats]` blocks. A connector ignores a field it has no use for.
+message Rendering {
+  // The media kinds sent as files (documents), so the platform does not
+  // recompress them. Set and empty: none, whatever `attachments_as_files` says.
+  optional MediaKinds files = 1;
+  // Longer text is sent as a file; 0 means no limit.
+  optional uint32 max_message_length = 2;
+  optional EditMode edit_mode = 3;
+  optional DeleteMode delete_mode = 4;
+}
+
+message MediaKinds {
+  repeated MediaKind kinds = 1;
+}
+
+// A kind of media that can be sent as a file. GIF is an animated video.
+enum MediaKind {
+  MEDIA_KIND_UNSPECIFIED = 0;
+  MEDIA_KIND_IMAGE = 1;
+  MEDIA_KIND_VIDEO = 2;
+  MEDIA_KIND_GIF = 3;
+  MEDIA_KIND_AUDIO = 4;
+}
+
+// How an edit reaches a copy: revised in place, or a reply with the new text.
+enum EditMode {
+  EDIT_MODE_UNSPECIFIED = 0;
+  EDIT_MODE_IN_PLACE = 1;
+  EDIT_MODE_REPOST = 2;
+}
+
+// How a delete reaches a copy: deleted, or a reply notice (a tombstone).
+enum DeleteMode {
+  DELETE_MODE_UNSPECIFIED = 0;
+  DELETE_MODE_REVOKE = 1;
+  DELETE_MODE_TOMBSTONE = 2;
 }
 
 // Open the settings panel in the target chat (or thread) for `actor`, an
@@ -87,6 +129,7 @@ message MessageEditDispatch {
   optional string text = 5;
   optional string sender_name = 6;
   optional string participant = 7;
+  optional Rendering rendering = 8;
 }
 
 // Instruction to revoke an already-delivered copy. `target_platform_message_id`
@@ -96,6 +139,7 @@ message MessageDeleteDispatch {
   string target_chat_id = 2;
   optional string target_thread_id = 3;
   string target_platform_message_id = 4;
+  optional Rendering rendering = 5;
 }
 
 // Instruction to rename an already-provisioned mirror thread when its source

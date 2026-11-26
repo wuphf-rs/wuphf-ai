@@ -107,8 +107,8 @@ log_level = "info"
 # Default: "".
 # link = "https://github.com/wuphf-rs/wuphf-ai"
 
-# How replicated copies are rendered on WhatsApp: this connector's own policy;
-# the core dispatches content only.
+# How replicated copies are rendered on WhatsApp: the defaults. A [chats] block
+# in the core's config can change them for one chat or for this connector.
 [rendering]
 
 # Send every attachment as a file, whatever its kind

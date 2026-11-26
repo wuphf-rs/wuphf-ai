@@ -81,6 +81,71 @@ chat_settings! {
     #[serde(deserialize_with = "switch")]
     #[cfg_attr(feature = "describe", botconf(kind = botconf::describe::ValueKind::Bool))]
     keep_mirror_deletes: bool,
+    /// The media sent as files (documents), so the platform does not
+    /// recompress them, in the copies of this chat's messages and in what
+    /// you send into it. `[]` sends none as files, whatever the connector's
+    /// `attachments_as_files` says.
+    files: Vec<MediaKind>,
+    /// Longer text is sent as a file; 0 means no limit. Counted in
+    /// characters.
+    max_message_length: u32,
+    /// How an edit reaches a copy: `in_place` revises it, `repost` replies
+    /// to it with the new text (Telegram).
+    edit_mode: EditMode,
+    /// How a delete reaches a copy: `revoke` deletes it, `tombstone` replies
+    /// to it with a notice (Telegram).
+    delete_mode: DeleteMode,
+}
+
+/// A kind of media that can be sent as a file.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[cfg_attr(feature = "describe", derive(botconf::Describe))]
+#[serde(rename_all = "snake_case")]
+pub enum MediaKind {
+    Image,
+    Video,
+    /// An animated video (a GIF).
+    Gif,
+    Audio,
+}
+
+/// How an edit reaches a copy.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "describe", derive(botconf::Describe))]
+#[serde(rename_all = "snake_case")]
+pub enum EditMode {
+    InPlace,
+    Repost,
+}
+
+/// How a delete reaches a copy.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "describe", derive(botconf::Describe))]
+#[serde(rename_all = "snake_case")]
+pub enum DeleteMode {
+    Revoke,
+    Tombstone,
+}
+
+/// How a target renders one dispatch, over its connector's own `[rendering]`
+/// (plan 087): each field set replaces the connector's value.
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Rendering {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub files: Option<Vec<MediaKind>>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub max_message_length: Option<u32>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub edit_mode: Option<EditMode>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub delete_mode: Option<DeleteMode>,
+}
+
+impl Rendering {
+    /// Whether it changes nothing.
+    pub fn is_empty(&self) -> bool {
+        *self == Self::default()
+    }
 }
 
 /// An on/off setting, as the config file writes it (`true`) or as a settings
@@ -112,6 +177,16 @@ impl ChatSettings {
             pin: self.pin.unwrap_or(global.pin),
             mute: self.mute.unwrap_or(global.mute),
             archive: self.archive.unwrap_or(global.archive),
+        }
+    }
+
+    /// The rendering settings, for a dispatch's hint.
+    pub fn rendering(&self) -> Rendering {
+        Rendering {
+            files: self.files.clone(),
+            max_message_length: self.max_message_length,
+            edit_mode: self.edit_mode,
+            delete_mode: self.delete_mode,
         }
     }
 }
@@ -188,7 +263,11 @@ mod tests {
                 "archive",
                 "receive_only",
                 "stories",
-                "keep_mirror_deletes"
+                "keep_mirror_deletes",
+                "files",
+                "max_message_length",
+                "edit_mode",
+                "delete_mode",
             ]
         );
     }

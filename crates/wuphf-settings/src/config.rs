@@ -69,8 +69,9 @@ pub struct Configuration {
     /// function provider's token.
     ///
     /// How a connector renders replicated copies (attachments as files, text
-    /// spillover, edit and delete rendering) is configured in each
-    /// connector's own config file under `[rendering]`, not here.
+    /// spillover, edit and delete rendering) is set in each connector's own
+    /// config file under `[rendering]`; a `[chats]` block changes it for one
+    /// chat or one connector.
     #[serde(default)]
     #[botconf(example = [
         {
@@ -166,6 +167,14 @@ pub struct Configuration {
     /// `keep_mirror_deletes = true`: deleting your message's mirror copy
     /// leaves it on the source (by default it is deleted there too, a story
     /// included).
+    ///
+    /// `files`, `max_message_length`, `edit_mode` and `delete_mode` change
+    /// how copies are rendered, over the target connector's own
+    /// `[rendering]`: `files = ["image", "video"]` sends those as documents,
+    /// so the platform does not recompress them. They are read from the side
+    /// a copy goes to: a block on a chat covers its copies in the mirror and
+    /// what you send into it, and a connector's block only that connector's
+    /// copies.
     ///
     /// For each setting the most specific block wins: one naming the source
     /// chat, then its mirror topic, then its community, then the source's

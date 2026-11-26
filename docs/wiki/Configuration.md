@@ -184,7 +184,27 @@ stories = false                 # don't mirror her stories
 [chats.whatsapp]
 connector = "whatsapp-main"     # every chat of the connector
 keep_mirror_deletes = true      # deleting a mirror copy keeps the source message
+
+[chats.photos]
+chat = "whatsapp-main:120363022222222222@g.us"
+files = ["image", "video"]      # send them as documents: no recompression
+
+[chats.telegram]
+connector = "telegram-main"
+max_message_length = 0          # never turn long text into a file there
+edit_mode = "repost"            # in_place or repost
+delete_mode = "tombstone"       # revoke or tombstone
 ```
+
+- `files` (`image`, `video`, `gif`, `audio`), `max_message_length`,
+  `edit_mode` and `delete_mode` change how copies look, over the target
+  connector's `[rendering]`. They are read from the side a copy goes to: a
+  block on a chat covers its copies in the mirror and what you send into
+  it; a connector's block covers only that connector's copies. An album
+  that cannot mix files and photos goes as files when any of it would.
+  `files = []` sends none as files, even with `attachments_as_files` on.
+  Only Telegram has edit and delete modes; Instagram has no rendering
+  options.
 
 - A block names a `chat` or a `connector`, never both. A chat may be the
   source chat, its mirror topic (with `#thread`), or a WhatsApp community,
@@ -274,7 +294,8 @@ Shared by the connectors:
 - `[rendering]`: how copies look on that platform. `attachments_as_files`,
   `max_message_length` (longer text becomes a file), and on Telegram
   `edit_mode` (`in_place` or `repost`) and `delete_mode` (`revoke` or
-  `tombstone`).
+  `tombstone`). A core `[chats]` block can change each of them for one chat
+  or for the connector.
 - `media_convert_timeout_ms` and `functions_token_env` for sticker
   conversion.
 

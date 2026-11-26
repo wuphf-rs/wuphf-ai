@@ -9,6 +9,7 @@ import (
 	"github.com/gotd/td/telegram/message"
 	"github.com/gotd/td/telegram/message/styling"
 	"github.com/gotd/td/tg"
+	render "github.com/wuphf-rs/wuphf-ai/connectors/shared/rendering"
 	wuphfpb "github.com/wuphf-rs/wuphf-ai/proto/go/connector/v1"
 )
 
@@ -108,7 +109,7 @@ func (s Sender) editInPlace(ctx context.Context, peer tg.InputPeerClass, id int,
 	case copyMedia:
 		return s.editCaption(ctx, peer, id, name, participant, text)
 	default:
-		if textExceedsLimit(text, s.rendering().MaxMessageLength) {
+		if textExceedsLimit(text, render.MaxMessageLength(dispatch.GetRendering(), s.rendering().MaxMessageLength)) {
 			return s.replaceWithFile(ctx, peer, id, name, participant, text)
 		}
 		if _, err := s.sender.To(peer).Edit(id).StyledText(ctx, attributedText(name, participant, text)...); err != nil {

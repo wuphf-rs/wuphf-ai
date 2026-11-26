@@ -858,6 +858,7 @@ fn sample_dispatches() -> Vec<Dispatch> {
         to: target(None),
         conversation_id: conversation_id(),
         action,
+        rendering: None,
     };
     let send = Dispatch {
         id: DispatchId(Uuid::from_u128(100)),
@@ -880,6 +881,7 @@ fn sample_dispatches() -> Vec<Dispatch> {
             }),
             disappearing: None,
         },
+        rendering: None,
     };
     vec![
         send,

@@ -26,7 +26,7 @@ mod stories;
 mod summaries;
 
 pub use chat_settings::{
-    ChatSettingsError, ChatSettingsTable, ConversationChats, ResolvedSettings, SettingsClash,
+    ChatSettingsError, ChatSettingsTable, ConversationChats, ResolvedSettings, Scope, SettingsClash,
 };
 pub use config::{
     ChannelsSettings, MatchedRule, RoutingConfig, RoutingConfigError, RoutingSource,

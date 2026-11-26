@@ -63,8 +63,9 @@ notify = ["telegram-main:telegram:user:704338780"]
 # accept any connector's or function provider's token.
 #
 # How a connector renders replicated copies (attachments as files, text
-# spillover, edit and delete rendering) is configured in each connector's own
-# config file under `[rendering]`, not here.
+# spillover, edit and delete rendering) is set in each connector's own config
+# file under `[rendering]`; a `[chats]` block changes it for one chat or one
+# connector.
 [[connectors]]
 
 # The connector's id, as its own config names it (`connector_id`).
@@ -259,6 +260,13 @@ destination = "telegram-main:telegram:channel:2060340733"
 # `keep_mirror_deletes = true`: deleting your message's mirror copy leaves it on
 # the source (by default it is deleted there too, a story included).
 #
+# `files`, `max_message_length`, `edit_mode` and `delete_mode` change how copies
+# are rendered, over the target connector's own `[rendering]`: `files =
+# ["image", "video"]` sends those as documents, so the platform does not
+# recompress them. They are read from the side a copy goes to: a block on a chat
+# covers its copies in the mirror and what you send into it, and a connector's
+# block only that connector's copies.
+#
 # For each setting the most specific block wins: one naming the source chat,
 # then its mirror topic, then its community, then the source's connector, then
 # the mirror's connector, then the global value. A chat may be written in any of
@@ -300,6 +308,24 @@ stories = false
 
 # Deleting a mirror copy leaves the message on the source.
 # keep_mirror_deletes = false
+
+# The media sent as files (documents), so the platform does not recompress them,
+# in the copies of this chat's messages and in what you send into it. `[]` sends
+# none as files, whatever the connector's `attachments_as_files` says.
+# files = []
+
+# Longer text is sent as a file; 0 means no limit. Counted in characters.
+# max_message_length = 0
+
+# How an edit reaches a copy: `in_place` revises it, `repost` replies to it with
+# the new text (Telegram).
+# One of: in_place, repost.
+# edit_mode = "in_place"
+
+# How a delete reaches a copy: `revoke` deletes it, `tombstone` replies to it
+# with a notice (Telegram).
+# One of: revoke, tombstone.
+# delete_mode = "revoke"
 [chats.family]
 
 # The chat, in any of its address forms: a source chat, its mirror topic (with
@@ -332,6 +358,24 @@ receive_only = true
 
 # Deleting a mirror copy leaves the message on the source.
 # keep_mirror_deletes = false
+
+# The media sent as files (documents), so the platform does not recompress them,
+# in the copies of this chat's messages and in what you send into it. `[]` sends
+# none as files, whatever the connector's `attachments_as_files` says.
+# files = []
+
+# Longer text is sent as a file; 0 means no limit. Counted in characters.
+# max_message_length = 0
+
+# How an edit reaches a copy: `in_place` revises it, `repost` replies to it with
+# the new text (Telegram).
+# One of: in_place, repost.
+# edit_mode = "in_place"
+
+# How a delete reaches a copy: `revoke` deletes it, `tombstone` replies to it
+# with a notice (Telegram).
+# One of: revoke, tombstone.
+# delete_mode = "revoke"
 [chats.whatsapp]
 
 # The chat, in any of its address forms: a source chat, its mirror topic (with
@@ -364,6 +408,24 @@ connector = "whatsapp-main"
 
 # Deleting a mirror copy leaves the message on the source.
 keep_mirror_deletes = true
+
+# The media sent as files (documents), so the platform does not recompress them,
+# in the copies of this chat's messages and in what you send into it. `[]` sends
+# none as files, whatever the connector's `attachments_as_files` says.
+# files = []
+
+# Longer text is sent as a file; 0 means no limit. Counted in characters.
+# max_message_length = 0
+
+# How an edit reaches a copy: `in_place` revises it, `repost` replies to it with
+# the new text (Telegram).
+# One of: in_place, repost.
+# edit_mode = "in_place"
+
+# How a delete reaches a copy: `revoke` deletes it, `tombstone` replies to it
+# with a notice (Telegram).
+# One of: revoke, tombstone.
+# delete_mode = "revoke"
 
 # Pin, mute and archive sync between a source chat and its mirror topic
 # (Telegram: a pinned topic, the topic's notifications, a closed topic). Muting

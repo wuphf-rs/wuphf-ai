@@ -8,6 +8,7 @@ import (
 	"unicode/utf8"
 
 	coreclient "github.com/wuphf-rs/wuphf-ai/connectors/shared/coreclient"
+	render "github.com/wuphf-rs/wuphf-ai/connectors/shared/rendering"
 	"github.com/wuphf-rs/wuphf-ai/connectors/shared/settings"
 	"github.com/wuphf-rs/wuphf-ai/connectors/whatsapp/internal/config"
 	wuphfpb "github.com/wuphf-rs/wuphf-ai/proto/go/connector/v1"
@@ -138,11 +139,11 @@ func (s Sender) SendMessage(ctx context.Context, dispatch *wuphfpb.MessageCreate
 	var message *waE2E.Message
 	switch {
 	case len(dispatch.Attachments) > 0:
-		message, err = s.attachmentMessage(ctx, dispatch.Attachments[0], dispatch.GetText(), s.settings().Rendering.AttachmentsAsFiles)
+		message, err = s.attachmentMessage(ctx, dispatch.Attachments[0], dispatch.GetText(), render.AsFile(dispatch.GetRendering(), dispatch.Attachments[0], s.settings().Rendering.AttachmentsAsFiles))
 		if err != nil {
 			return "", "", err
 		}
-	case textExceedsLimit(dispatch.GetText(), s.settings().Rendering.MaxMessageLength):
+	case textExceedsLimit(dispatch.GetText(), render.MaxMessageLength(dispatch.GetRendering(), s.settings().Rendering.MaxMessageLength)):
 		message, err = s.textFileMessage(ctx, dispatch.GetText())
 		if err != nil {
 			return "", "", err
@@ -183,7 +184,7 @@ func (s Sender) sendAttachments(
 		if i == 0 {
 			caption = dispatch.GetText()
 		}
-		message, err := s.attachmentMessage(ctx, attachment, caption, s.settings().Rendering.AttachmentsAsFiles)
+		message, err := s.attachmentMessage(ctx, attachment, caption, render.AsFile(dispatch.GetRendering(), attachment, s.settings().Rendering.AttachmentsAsFiles))
 		if err != nil {
 			return "", attachmentGroupError(err, i)
 		}

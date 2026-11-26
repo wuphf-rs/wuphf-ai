@@ -1471,6 +1471,60 @@ fn a_chats_block_is_live() {
     });
 }
 
+/// Plan 087 phase 2: rendering settings load from what the panel stores (a
+/// list of kinds, a number, a mode) and resolve from the target's side.
+#[test]
+fn a_rendering_block_is_live() {
+    Jail::expect_with(|_| {
+        runtime().block_on(async {
+            let (store, _) = live_store(&temp_database()).await;
+            let live = LiveRouting::new(Arc::clone(&store));
+            store
+                .set(
+                    "chats.tg",
+                    serde_json::json!({
+                        "connector": "telegram-main",
+                        "files": ["image", "video"],
+                        "max_message_length": 0,
+                        "edit_mode": "repost",
+                        "delete_mode": "tombstone",
+                    }),
+                    None,
+                )
+                .await
+                .unwrap();
+            let routing = live.routing();
+            let topic = wuphf_core::ConversationChats {
+                source: "telegram-main:-100123#57"
+                    .parse::<wuphf_model::ChatRef>()
+                    .unwrap()
+                    .into(),
+                mirrors: vec![
+                    "whatsapp-main:1@g.us"
+                        .parse::<wuphf_model::ChatRef>()
+                        .unwrap()
+                        .into(),
+                ],
+                community: None,
+            };
+            let rendering = routing
+                .chat_settings()
+                .resolve_in(&topic, wuphf_core::Scope::Target)
+                .settings
+                .rendering();
+            use wuphf_model::{DeleteMode, EditMode, MediaKind};
+            assert_eq!(
+                rendering.files,
+                Some(vec![MediaKind::Image, MediaKind::Video])
+            );
+            assert_eq!(rendering.max_message_length, Some(0));
+            assert_eq!(rendering.edit_mode, Some(EditMode::Repost));
+            assert_eq!(rendering.delete_mode, Some(DeleteMode::Tombstone));
+        });
+        Ok(())
+    });
+}
+
 #[test]
 fn a_chats_block_names_a_chat_or_a_connector() {
     Jail::expect_with(|_| {
