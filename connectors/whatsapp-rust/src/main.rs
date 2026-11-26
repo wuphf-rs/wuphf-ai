@@ -5,6 +5,7 @@
 
 mod addressing;
 mod avatars;
+mod chat_list;
 mod chat_state;
 mod chats;
 mod commands;
@@ -57,7 +58,7 @@ use crate::groups::GroupDirectory;
 use crate::identity::Identity;
 use crate::linking::Linking;
 use crate::sender::WhatsAppSender;
-use crate::session::{CurrentResync, LinkedClient, Shared};
+use crate::session::{CurrentContacts, CurrentResync, LinkedClient, Shared};
 use crate::supervise::{Stop, supervise};
 use crate::wa_client::LiveClient;
 
@@ -176,6 +177,7 @@ async fn main() -> anyhow::Result<()> {
         config.login_method(),
     ));
     let resync = CurrentResync::default();
+    let contacts = CurrentContacts::default();
 
     let core_client = wuphf_connector::Client::new(wuphf_connector::Options {
         core_address: config.core_address.clone(),
@@ -196,6 +198,13 @@ async fn main() -> anyhow::Result<()> {
             resync.clone(),
         ))),
         prober: Some(Arc::new(probe::WhatsAppProber::new(linked.clone()))),
+        // Every chat the account sees, for the panel's pickers (plan 088).
+        chats: Some(Arc::new(chat_list::WhatsAppChats::new(
+            config.connector_id.clone(),
+            linked.clone(),
+            contacts.clone(),
+            Arc::clone(&identity),
+        ))),
     });
     // With the flag off the sender stamps only what the core sends: no group
     // lookups, no owner notices.
@@ -245,6 +254,7 @@ async fn main() -> anyhow::Result<()> {
         linked,
         resync_all: AtomicBool::new(cli.resync_app_state),
         resync,
+        contacts,
         identity,
         addresses,
         migrations: Arc::default(),

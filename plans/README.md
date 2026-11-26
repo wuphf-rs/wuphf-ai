@@ -105,7 +105,7 @@ code).
 | 085 | WhatsApp channels (mirror, post to owned, edits/deletes, polled reaction counts as a footer), communities, broadcast-list tag | P2 | L | 083, 084, 086 | DONE (migration 0025; live test pending the owner; see notes) |
 | 086 | Telegram edits that no longer fit as text swap the copy in place (spilled `.txt`, too long, long captions) | P2 | S–M | — | DONE (live test pending the owner; see notes) |
 | 087 | Per-chat settings in one `[chats.<name>]` block (chat / community / connector), rendering hints (media as files), event options (skip kinds, senders, follow-up toggles), typing before a send, mark read, their typing in the topic | P1 | XL | 088 | TODO (branch `chat-state-override-aliases`) |
-| 088 | Chat pickers offer every chat a connector can see (connectors push their chat list; the panel merges it with observed chats and profiles), not only chats with messages since start | P1 | M | — | TODO (branch `chat-state-override-aliases`; lands before 087 phase 1) |
+| 088 | Chat pickers offer every chat a connector can see (connectors push their chat list; the panel merges it with observed chats), not only chats with messages since start | P1 | M | — | DONE (migration 0026; branch `chat-state-override-aliases`; live test pending the owner; see notes) |
 
 Status values: TODO | IN PROGRESS | DONE | BLOCKED (with one-line reason) |
 REJECTED (with one-line rationale).
@@ -2187,3 +2187,35 @@ From the 2026-10-22 remote-functions design:
   - Deviation: each over-long caption edit posts a new reply; earlier ones
     stay (the connector keeps no record of them).
   - Tests: Telegram +7.
+- **088 (2026-11-26).** Chat pickers offer every chat a connector can see,
+  on branch `chat-state-override-aliases`. Migration 0026; wire change
+  (`ChatListEvent`, client frame 16). Live test pending the owner.
+  - Protocol: `ChatListEvent { chats: ListedChat[], list_id, last }`. A full
+    list is pages sharing a `list_id`; the `last` page forgets the
+    connector's chats it left out. No `list_id`: chats added, nothing
+    forgotten.
+  - Core: `InboundWork::ChatList` on the connector's ordered worker →
+    `Core::record_chat_list` → `known_chats` (behind `ChatProfileStore`:
+    `put_known_chats`, `list_known_chats`, `known_chat`).
+  - Panel (`WuphfNames`): candidates are the observed chats (most recent
+    first, titled by the list when it names them), then the listed chats
+    without messages; a listed DM whose linked phone/LID form is already
+    offered is left out; a chat a rule mirrors is marked 🔁 (`· mirrored` in
+    full). A listed chat is named by its listed title. wuphf-misc's
+    `instagram` chats use the same `wuphf.chat` domain, so they get it too.
+  - SDKs: Go `coreclient.Options.Chats` and Rust `Options::chats` take a
+    `ChatLister`, asked after each registration on a session-scoped task,
+    paged by 500, retried from 30 s doubling to 10 min while it errors.
+  - Connectors: Instagram pages the whole inbox (`recordInbox`, now with a
+    progress func); WhatsApp Go and whatsapp-rust list what their setups'
+    directories do (shared `accountChats` / `account_chats`); Telegram lists
+    a user session's dialogs (`dialogEntry`, shared with setup); a bot lists
+    nothing.
+  - Deviations: no connector sends incremental `ChatsAdded` yet (a new chat
+    arrives with a message, so it is observed; the next session lists it).
+    The community picker (P4) moves to 087 phase 1, where the `community`
+    selector needs it. Chat profiles are not merged into the candidates
+    (the lists cover the chats they report).
+  - Tests: storage +2, runtime +4, coreclient +4, Instagram +2, WhatsApp Go
+    +2, Telegram +1, SDK +3, whatsapp-rust +1. Clippy and vet clean. Every
+    Go `vendorHash` moved (proto, coreclient).

@@ -153,6 +153,7 @@ fn sdk_client(address: &str) -> Client {
         settings: None,
         commands: None,
         prober: None,
+        chats: None,
     })
 }
 
@@ -359,6 +360,7 @@ async fn inbound_event_frames_are_forwarded_to_the_core() {
             settings: None,
             commands: None,
             prober: None,
+            chats: None,
         });
         let received = Arc::new(StdMutex::new(Vec::new()));
         let sender = HarnessSender::succeeding(received);
@@ -438,6 +440,7 @@ async fn the_registration_carries_the_disappearing_capability() {
             settings: None,
             commands: None,
             prober: None,
+            chats: None,
         });
         let sender = HarnessSender::succeeding(Arc::new(StdMutex::new(Vec::new())));
         async move { client.run(sender, inputs_rx, cancel).await }

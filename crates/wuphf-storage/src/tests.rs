@@ -1274,6 +1274,115 @@ fn chat_profile(connector: &str, chat_id: &str, seconds: Option<u32>) -> ChatPro
     }
 }
 
+fn listed(chat_id: &str, title: &str) -> ListedChat {
+    ListedChat {
+        chat_id: chat_id.into(),
+        title: title.into(),
+        kind: wuphf_model::DirectoryChatKind::Group,
+    }
+}
+
+fn page(list_id: &str, last: bool) -> ChatListPage {
+    ChatListPage {
+        list_id: list_id.into(),
+        last,
+    }
+}
+
+#[tokio::test]
+async fn memory_known_chats_follow_full_lists() {
+    known_chats_follow_full_lists(InMemoryStorage::default()).await;
+}
+
+#[tokio::test]
+async fn sqlite_known_chats_follow_full_lists() {
+    known_chats_follow_full_lists(temp_sqlite().await).await;
+}
+
+/// A full list arrives in pages; its last page forgets the connector's chats
+/// no page named, and only that connector's. A chat added between lists
+/// stays until a full list leaves it out; a rename replaces the title.
+async fn known_chats_follow_full_lists<S: ChatProfileStore>(storage: S) {
+    let whatsapp = ConnectorId("whatsapp".into());
+    let telegram = ConnectorId("telegram".into());
+    let names = |chats: Vec<(ConnectorId, ListedChat)>| -> Vec<(String, String)> {
+        chats
+            .into_iter()
+            .map(|(connector, chat)| (connector.0, chat.title))
+            .collect()
+    };
+
+    storage
+        .put_known_chats(
+            &telegram,
+            &[listed("-100", "Forum")],
+            Some(&page("t", true)),
+        )
+        .await
+        .unwrap();
+    storage
+        .put_known_chats(
+            &whatsapp,
+            &[listed("1@g.us", "Family")],
+            Some(&page("a", false)),
+        )
+        .await
+        .unwrap();
+    storage
+        .put_known_chats(
+            &whatsapp,
+            &[listed("2@g.us", "Work")],
+            Some(&page("a", true)),
+        )
+        .await
+        .unwrap();
+    // Added since: kept, renamed in place.
+    storage
+        .put_known_chats(&whatsapp, &[listed("3@g.us", "Gym")], None)
+        .await
+        .unwrap();
+    storage
+        .put_known_chats(&whatsapp, &[listed("1@g.us", "Family ❤️")], None)
+        .await
+        .unwrap();
+    assert_eq!(
+        names(storage.list_known_chats().await.unwrap()),
+        [
+            ("telegram".into(), "Forum".into()),
+            ("whatsapp".into(), "Family ❤️".into()),
+            ("whatsapp".into(), "Gym".into()),
+            ("whatsapp".into(), "Work".into()),
+        ]
+    );
+
+    assert_eq!(
+        storage
+            .known_chat(&whatsapp, "3@g.us")
+            .await
+            .unwrap()
+            .map(|chat| chat.title),
+        Some("Gym".into())
+    );
+    assert_eq!(storage.known_chat(&telegram, "3@g.us").await.unwrap(), None);
+
+    // A new full list without Work or Gym forgets both; Telegram's stay.
+    storage
+        .put_known_chats(
+            &whatsapp,
+            &[listed("1@g.us", "Family")],
+            Some(&page("b", true)),
+        )
+        .await
+        .unwrap();
+    assert_eq!(
+        names(storage.list_known_chats().await.unwrap()),
+        [
+            ("telegram".into(), "Forum".into()),
+            ("whatsapp".into(), "Family".into()),
+        ]
+    );
+}
+
 #[tokio::test]
 async fn memory_chat_profiles_round_trip() {
     chat_profiles_round_trip(InMemoryStorage::default()).await;

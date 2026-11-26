@@ -128,7 +128,7 @@ func (a *setupAccount) chats(ctx context.Context, screen tui.Session) ([]chatdir
 	}
 	threads := NewThreadDirectory(a.client, a.client.GetOwnFBID())
 	threads.RecordMailbox(a.mailbox)
-	if err := recordInbox(ctx, screen, a.client, a.client.GetOwnFBID(), a.mailbox, threads); err != nil {
+	if err := recordInbox(ctx, screen.Progress, a.client, a.client.GetOwnFBID(), a.mailbox, threads); err != nil {
 		// The first page is still worth saving.
 		screen.Say("Only the inbox's first threads were fetched: " + err.Error())
 	}
@@ -148,15 +148,18 @@ type mailboxPager interface {
 }
 
 // recordInbox records the inbox's threads past the first page (mailbox's),
-// page after page, until the last or inboxPages.
-func recordInbox(ctx context.Context, screen tui.Session, pager mailboxPager, viewer int64,
+// page after page, until the last or inboxPages, telling progress (when set)
+// how many it has.
+func recordInbox(ctx context.Context, progress func(string), pager mailboxPager, viewer int64,
 	mailbox *slidetypes.Mailbox, threads *ThreadDirectory) error {
 	if mailbox == nil {
 		return nil
 	}
 	page := mailbox.ThreadsByFolder.PageInfo
 	for fetched := 0; page.HasNextPage && page.EndCursor != "" && fetched < inboxPages; fetched++ {
-		screen.Progress(fmt.Sprintf("Fetching the inbox… %d threads", len(threads.Threads())))
+		if progress != nil {
+			progress(fmt.Sprintf("Fetching the inbox… %d threads", len(threads.Threads())))
+		}
 		request := slidetypes.MakePaginateMailboxRequest(viewer, page.EndCursor, "INBOX", nil)
 		request.Count = inboxPageSize
 		response, err := pager.PaginateMailbox(ctx, request)

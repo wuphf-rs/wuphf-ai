@@ -304,6 +304,22 @@ where
             );
             Ok(dispatches)
         }
+        InboundWork::ChatList {
+            connector_id,
+            chats,
+            page,
+        } => {
+            core.record_chat_list(&connector_id, &chats, page.as_ref())
+                .await?;
+            debug!(
+                connector = %connector_id.0,
+                chats = chats.len(),
+                list = page.as_ref().map(|page| page.list_id.as_str()),
+                last = page.as_ref().is_some_and(|page| page.last),
+                "known chats recorded",
+            );
+            Ok(Vec::new())
+        }
     }
 }
 

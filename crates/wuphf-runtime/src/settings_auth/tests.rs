@@ -2,7 +2,7 @@ use super::*;
 use botconf_panel::Names;
 use std::path::{Path, PathBuf};
 use wuphf_model::{
-    AddressLink, Alias, Conversation, ConversationId, EndpointId, ObservedDirection,
+    AddressLink, Alias, ChatListPage, Conversation, ConversationId, EndpointId, ObservedDirection,
     ObservedMessage, Platform, RuleId,
 };
 use wuphf_settings::{WuphfSchema, base, load};
@@ -366,6 +366,123 @@ async fn chat_candidates_are_recent_and_filtered() {
             .candidates_page(domains::CHAT, "", 3, 10)
             .await
             .is_empty()
+    );
+}
+
+fn listed(chat_id: &str, title: &str, kind: DirectoryChatKind) -> ListedChat {
+    ListedChat {
+        chat_id: chat_id.into(),
+        title: title.into(),
+        kind,
+    }
+}
+
+/// Plan 088: chats nobody wrote in since the core started are offered too,
+/// after those with messages; a listed DM that is another form of an
+/// observed one is offered once; a mirrored chat says so.
+#[tokio::test]
+async fn chat_candidates_include_every_listed_chat() {
+    let (names, storage) = names().await;
+    storage
+        .log_observed(observed("98765@lid", "m1", 5), Some("Mom".into()))
+        .await
+        .unwrap();
+    storage
+        .log_observed(observed("family@g.us", "m2", 3), None)
+        .await
+        .unwrap();
+    storage
+        .put_address_link(AddressLink {
+            connector_id: whatsapp(),
+            address: ChatAddress::new("12345@s.whatsapp.net", None),
+            linked_address: ChatAddress::new("98765@lid", None),
+        })
+        .await
+        .unwrap();
+    storage
+        .put_known_chats(
+            &whatsapp(),
+            &[
+                listed("12345@s.whatsapp.net", "Mom", DirectoryChatKind::Direct),
+                listed("family@g.us", "Family", DirectoryChatKind::Group),
+                listed("quiet@g.us", "Book club", DirectoryChatKind::Group),
+            ],
+            Some(&ChatListPage {
+                list_id: "1".into(),
+                last: true,
+            }),
+        )
+        .await
+        .unwrap();
+    // family@g.us is mirrored: a rule's conversation has it as its source.
+    let endpoint = EndpointId::new();
+    storage
+        .put_alias(Alias {
+            connector_id: whatsapp(),
+            address: ChatAddress::new("family@g.us", None),
+            endpoint_id: endpoint,
+            is_canonical: true,
+        })
+        .await
+        .unwrap();
+    storage
+        .put_conversation(Conversation {
+            id: ConversationId::new(),
+            rule_id: Some(RuleId("wa-to-telegram".into())),
+            source: ChatRef {
+                connector_id: whatsapp(),
+                address: ChatAddress::new("family@g.us", None),
+            },
+            endpoints: vec![endpoint],
+            title: None,
+            introduced: false,
+        })
+        .await
+        .unwrap();
+
+    let labels: Vec<(String, String)> = names
+        .candidates(domains::CHAT, "", 10)
+        .await
+        .into_iter()
+        .map(|(id, name)| (id.as_str().unwrap().to_owned(), name.short))
+        .collect();
+    assert_eq!(
+        labels,
+        [
+            (
+                "whatsapp-main:98765@lid".into(),
+                "Mom · whatsapp-main".into()
+            ),
+            (
+                "whatsapp-main:family@g.us".into(),
+                "🔁 Family · whatsapp-main".into()
+            ),
+            (
+                "whatsapp-main:quiet@g.us".into(),
+                "Book club · whatsapp-main".into()
+            ),
+        ]
+    );
+    // The listed title is searchable.
+    assert_eq!(names.candidates(domains::CHAT, "book", 10).await.len(), 1);
+}
+
+#[tokio::test]
+async fn a_listed_chat_has_a_name() {
+    let (names, storage) = names().await;
+    storage
+        .put_known_chats(
+            &whatsapp(),
+            &[listed("quiet@g.us", "Book club", DirectoryChatKind::Group)],
+            None,
+        )
+        .await
+        .unwrap();
+    assert_eq!(
+        chat_name(&names, "whatsapp-main:quiet@g.us")
+            .await
+            .as_deref(),
+        Some("Book club · whatsapp-main")
     );
 }
 

@@ -370,13 +370,25 @@ fn directory_groups<'a>(
         .collect()
 }
 
-/// The joined groups, the followed channels and the saved contacts, with the
-/// ids the connector reports to the core; and why the channels could not be
-/// listed, when they could not (the rest is still worth saving).
+/// The setup's directory: see [`account_chats`].
 async fn fetch(
     config: &Config,
     client: &Arc<Client>,
     contacts: &Contacts,
+) -> anyhow::Result<(Vec<DirectoryChat>, Option<String>)> {
+    account_chats(&config.connector_id, client, contacts, &Identity::default()).await
+}
+
+/// The joined groups, the followed channels and the saved contacts, with the
+/// ids the connector reports to the core (`identity` canonicalizes them); and
+/// why the channels could not be listed, when they could not (the rest is
+/// still worth listing). Shared by the setup's directory and the chat list
+/// sent to the core (plan 088).
+pub(crate) async fn account_chats(
+    connector_id: &str,
+    client: &Arc<Client>,
+    contacts: &Contacts,
+    identity: &Identity,
 ) -> anyhow::Result<(Vec<DirectoryChat>, Option<String>)> {
     let groups = client
         .groups()
@@ -401,7 +413,6 @@ async fn fetch(
         .run(contacts::saved)
         .await
         .context("read the contacts")?;
-    let identity = Identity::default();
     for contact in saved {
         if let Ok(jid) = contact.jid.parse::<Jid>() {
             chats.push((
@@ -411,10 +422,7 @@ async fn fetch(
             ));
         }
     }
-    Ok((
-        directory_chats(&config.connector_id, chats),
-        channels_failed,
-    ))
+    Ok((directory_chats(connector_id, chats), channels_failed))
 }
 
 /// The directory's chats from (id, title, kind), each id once (a contact

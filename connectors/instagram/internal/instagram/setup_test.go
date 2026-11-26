@@ -86,7 +86,7 @@ func TestTheWholeInboxIsListed(t *testing.T) {
 	}}
 	threads := NewThreadDirectory(nil, 1)
 	threads.RecordMailbox(first)
-	if err := recordInbox(context.Background(), &nopScreen{}, pager, 1, first, threads); err != nil {
+	if err := recordInbox(context.Background(), nil, pager, 1, first, threads); err != nil {
 		t.Fatal(err)
 	}
 	if got := len(threads.Threads()); got != 4 {
@@ -96,7 +96,7 @@ func TestTheWholeInboxIsListed(t *testing.T) {
 	broken := &pages{byCursor: map[string]*slidetypes.MailboxPage{}}
 	partial := NewThreadDirectory(nil, 1)
 	partial.RecordMailbox(first)
-	if err := recordInbox(context.Background(), &nopScreen{}, broken, 1, first, partial); err == nil || len(partial.Threads()) != 2 {
+	if err := recordInbox(context.Background(), nil, broken, 1, first, partial); err == nil || len(partial.Threads()) != 2 {
 		t.Fatalf("broken: %v, %d threads", err, len(partial.Threads()))
 	}
 }

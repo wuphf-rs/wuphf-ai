@@ -20,9 +20,9 @@ use sha2::{Digest, Sha256};
 use std::collections::HashSet;
 use std::sync::Arc;
 use wuphf_model::{
-    Attachment, ChatAddress, ChatAvatar, ChatProfile, ChatUpdate, ConnectorId, Conversation,
-    ConversationId, DisappearingTimer, Dispatch, EndpointId, ParticipantChange,
-    ParticipantChangeKind, SourceAddress, Target,
+    Attachment, ChatAddress, ChatAvatar, ChatListPage, ChatProfile, ChatUpdate, ConnectorId,
+    Conversation, ConversationId, DisappearingTimer, Dispatch, EndpointId, ListedChat,
+    ParticipantChange, ParticipantChangeKind, SourceAddress, Target,
 };
 use wuphf_storage::{ChatProfileStore, Storage, StorageError, TopologyStore};
 
@@ -207,6 +207,21 @@ impl<S> Core<S>
 where
     S: Storage,
 {
+    /// Record the chats a connector reported its account can see (plan 088):
+    /// a page of a full list, or chats added since. Only the settings
+    /// panel's pickers read them; nothing is routed or dispatched.
+    pub async fn record_chat_list(
+        &self,
+        connector_id: &ConnectorId,
+        chats: &[ListedChat],
+        page: Option<&ChatListPage>,
+    ) -> Result<(), CoreError> {
+        self.storage
+            .put_known_chats(connector_id, chats, page)
+            .await?;
+        Ok(())
+    }
+
     /// Record chat properties a connector reported and return the dispatches
     /// they cause: thread renames for a new title, and (unless `snapshot`)
     /// one note per real change in every other endpoint of each conversation

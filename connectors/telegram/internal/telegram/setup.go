@@ -118,9 +118,26 @@ func (a setupAccount) chats(ctx context.Context, screen tui.Session) ([]chatdir.
 // dialogChat is a dialog as the directory holds it, with the chat id the
 // connector reports to the core (formatPeer); false for a folder.
 func dialogChat(connectorID string, dialog tg.DialogClass, entities peer.Entities) (chatdir.Chat, bool) {
-	d, ok := dialog.(*tg.Dialog)
+	entry, ok := dialogEntry(dialog, entities)
 	if !ok {
 		return chatdir.Chat{}, false
+	}
+	return chatdir.Chat{Chat: chatdir.ChatRef(connectorID, entry.id), Title: entry.title, Kind: entry.kind}, true
+}
+
+// listedDialog is a dialog by the chat id the connector reports to the core.
+type listedDialog struct {
+	id    string
+	title string
+	kind  chatdir.Kind
+}
+
+// dialogEntry is a dialog's chat id, title and kind, shared by the setup's
+// directory and the chat list sent to the core (plan 088); false for a folder.
+func dialogEntry(dialog tg.DialogClass, entities peer.Entities) (listedDialog, bool) {
+	d, ok := dialog.(*tg.Dialog)
+	if !ok {
+		return listedDialog{}, false
 	}
 	var title string
 	var kind chatdir.Kind
@@ -144,13 +161,13 @@ func dialogChat(connectorID string, dialog tg.DialogClass, entities peer.Entitie
 			}
 		}
 	default:
-		return chatdir.Chat{}, false
+		return listedDialog{}, false
 	}
 	id := formatPeer(d.Peer)
 	if strings.TrimSpace(title) == "" {
 		title = id
 	}
-	return chatdir.Chat{Chat: chatdir.ChatRef(connectorID, id), Title: title, Kind: kind}, true
+	return listedDialog{id: id, title: title, kind: kind}, true
 }
 
 // userTitle is how a person reads in a chat list.

@@ -15,10 +15,10 @@ use sqlx::{Row, SqlitePool};
 use std::collections::BTreeSet;
 use std::str::FromStr;
 use wuphf_model::{
-    AddressLink, Alias, ChatAddress, ChatProfile, ConnectorId, Conversation, ConversationId,
-    DedupKey, Dispatch, DispatchId, DispatchState, Endpoint, EndpointId, HealthPause, MediaBlob,
-    MediaId, Message, MessageCopy, MessageId, ObservedChat, ObservedDirection, ObservedMessage,
-    RuleId,
+    AddressLink, Alias, ChatAddress, ChatListPage, ChatProfile, ConnectorId, Conversation,
+    ConversationId, DedupKey, Dispatch, DispatchId, DispatchState, Endpoint, EndpointId,
+    HealthPause, ListedChat, MediaBlob, MediaId, Message, MessageCopy, MessageId, ObservedChat,
+    ObservedDirection, ObservedMessage, RuleId,
 };
 
 /// The schema migrations, embedded at build time. Shared with the migration
@@ -1216,6 +1216,76 @@ impl ChatProfileStore for SqliteStorage {
         .execute(&self.pool)
         .await?;
         Ok(())
+    }
+
+    async fn put_known_chats(
+        &self,
+        connector_id: &ConnectorId,
+        chats: &[ListedChat],
+        page: Option<&ChatListPage>,
+    ) -> StorageResult<()> {
+        let list_id = page.map(|page| page.list_id.as_str());
+        let mut tx = self.pool.begin().await?;
+        for chat in chats {
+            // A chat only added keeps the list that last named it.
+            sqlx::query(
+                "INSERT INTO known_chats (connector_id, chat_id, payload, list_id)
+                 VALUES (?, ?, ?, ?)
+                 ON CONFLICT(connector_id, chat_id) DO UPDATE SET payload = excluded.payload,
+                 list_id = COALESCE(excluded.list_id, known_chats.list_id)",
+            )
+            .bind(&connector_id.0)
+            .bind(&chat.chat_id)
+            .bind(serde_json::to_string(chat)?)
+            .bind(list_id)
+            .execute(&mut *tx)
+            .await?;
+        }
+        if let Some(page) = page.filter(|page| page.last) {
+            sqlx::query(
+                "DELETE FROM known_chats
+                 WHERE connector_id = ? AND (list_id IS NULL OR list_id != ?)",
+            )
+            .bind(&connector_id.0)
+            .bind(&page.list_id)
+            .execute(&mut *tx)
+            .await?;
+        }
+        tx.commit().await?;
+        Ok(())
+    }
+
+    async fn list_known_chats(&self) -> StorageResult<Vec<(ConnectorId, ListedChat)>> {
+        let rows = sqlx::query("SELECT connector_id, payload FROM known_chats")
+            .fetch_all(&self.pool)
+            .await?;
+        let mut chats = rows
+            .into_iter()
+            .map(|row| {
+                let chat: ListedChat = serde_json::from_str(row.get("payload"))?;
+                Ok((ConnectorId(row.get("connector_id")), chat))
+            })
+            .collect::<StorageResult<Vec<_>>>()?;
+        chats.sort_by(|(a, x), (b, y)| {
+            (&a.0, &x.title, &x.chat_id).cmp(&(&b.0, &y.title, &y.chat_id))
+        });
+        Ok(chats)
+    }
+
+    async fn known_chat(
+        &self,
+        connector_id: &ConnectorId,
+        chat_id: &str,
+    ) -> StorageResult<Option<ListedChat>> {
+        let row =
+            sqlx::query("SELECT payload FROM known_chats WHERE connector_id = ? AND chat_id = ?")
+                .bind(&connector_id.0)
+                .bind(chat_id)
+                .fetch_optional(&self.pool)
+                .await?;
+        row.map(|row| serde_json::from_str(row.get("payload")))
+            .transpose()
+            .map_err(Into::into)
     }
 }
 

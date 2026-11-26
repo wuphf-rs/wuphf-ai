@@ -28,6 +28,7 @@ use botconf_panel::{
     SectionAction,
 };
 use serde_json::Value;
+use std::collections::{HashMap, HashSet};
 use std::future::Future;
 use std::pin::Pin;
 use std::str::FromStr;
@@ -35,9 +36,11 @@ use std::sync::Arc;
 use tonic::Status;
 use tonic::metadata::MetadataMap;
 use tracing::warn;
-use wuphf_model::{ChatAddress, ChatRef, ConnectorId};
+use wuphf_model::{ChatAddress, ChatRef, ConnectorId, DirectoryChatKind, ListedChat, ObservedChat};
 use wuphf_settings::{PanelTokenStore, SettingsStore, WuphfSchema, domains};
-use wuphf_storage::{ObservationStore, PanelTokens, StorageResult, TopologyStore};
+use wuphf_storage::{
+    ChatProfileStore, ObservationStore, PanelTokens, StorageResult, TopologyStore,
+};
 
 type BoxFuture<'a, T> = Pin<Box<dyn Future<Output = T> + Send + 'a>>;
 
@@ -62,7 +65,7 @@ pub fn settings_server<S>(
     pages: Option<(&str, Arc<dyn DataSource>)>,
 ) -> SettingsServer<SettingsService<WuphfSchema>>
 where
-    S: ObservationStore + TopologyStore + PanelTokens,
+    S: ObservationStore + TopologyStore + ChatProfileStore + PanelTokens,
 {
     let panel = domains::all().into_iter().fold(
         Panel::new(Arc::clone(&settings))
@@ -219,7 +222,7 @@ pub struct WuphfNames<S> {
 
 impl<S> WuphfNames<S>
 where
-    S: ObservationStore + TopologyStore,
+    S: ObservationStore + TopologyStore + ChatProfileStore,
 {
     pub fn new(storage: Arc<S>, store: Arc<SettingsStore>) -> Self {
         Self { storage, store }
@@ -243,23 +246,42 @@ where
         })
     }
 
-    /// A chat's title: the observation log's, under this address or one of
-    /// its linked forms, else the title of the conversation it is the source
-    /// of.
+    /// A chat's title: the connector's chat list's or the observation log's,
+    /// under this address or one of its linked forms, else the title of the
+    /// conversation it is the source of.
     async fn chat_title(
         &self,
         connector: &ConnectorId,
         address: &ChatAddress,
     ) -> StorageResult<Option<String>> {
-        if let Some(title) = self.observed_title(connector, address).await? {
+        if let Some(title) = self.listed_title(connector, address).await? {
             return Ok(Some(title));
         }
         for linked in self.storage.linked_addresses(connector, address).await? {
-            if let Some(title) = self.observed_title(connector, &linked).await? {
+            if let Some(title) = self.listed_title(connector, &linked).await? {
                 return Ok(Some(title));
             }
         }
         self.conversation_title(connector, address).await
+    }
+
+    /// The title the connector listed the chat with (plan 088), else the
+    /// observation log's.
+    async fn listed_title(
+        &self,
+        connector: &ConnectorId,
+        address: &ChatAddress,
+    ) -> StorageResult<Option<String>> {
+        let listed = self
+            .storage
+            .known_chat(connector, &address.chat_id)
+            .await?
+            .map(|chat| chat.title)
+            .filter(|title| !title.is_empty());
+        match listed {
+            Some(title) => Ok(Some(title)),
+            None => self.observed_title(connector, address).await,
+        }
     }
 
     async fn observed_title(
@@ -301,18 +323,64 @@ where
         Some(format!("{id} ({})", connector.platform))
     }
 
-    /// The known chats matching `query` (in their id or title), most recent
-    /// first, from the `offset`th: at most `limit`.
+    /// Every chat a picker offers (plan 088), before any query: the chats
+    /// with messages, most recent first, then the chats the connectors listed
+    /// that have none. A listed direct chat whose linked form (a WhatsApp
+    /// phone JID or LID) is already offered is left out.
+    async fn picker_chats(&self) -> StorageResult<Vec<PickerChat>> {
+        let observed = self.storage.list_observed_chats().await?;
+        let listed = self.storage.list_known_chats().await?;
+        let mut chats = merge_picker_chats(observed, listed);
+        let offered: HashSet<(ConnectorId, String)> = chats
+            .iter()
+            .map(|chat| (chat.connector_id.clone(), chat.chat_id.clone()))
+            .collect();
+        let mut kept = Vec::with_capacity(chats.len());
+        for chat in chats.drain(..) {
+            if chat.direct_listed_only {
+                let address = ChatAddress::new(chat.chat_id.clone(), None);
+                let linked = self
+                    .storage
+                    .linked_addresses(&chat.connector_id, &address)
+                    .await?;
+                if linked.iter().any(|form| {
+                    offered.contains(&(chat.connector_id.clone(), form.chat_id.clone()))
+                }) {
+                    continue;
+                }
+            }
+            kept.push(chat);
+        }
+        Ok(kept)
+    }
+
+    /// Whether a rule mirrors this chat: it is the source (or a mirror) of a
+    /// conversation a rule created.
+    async fn is_mirrored(&self, connector: &ConnectorId, chat_id: &str) -> StorageResult<bool> {
+        let address = ChatAddress::new(chat_id, None);
+        let Some(endpoint) = self.storage.resolve_endpoint(connector, &address).await? else {
+            return Ok(false);
+        };
+        Ok(self
+            .storage
+            .conversation_for_endpoint(endpoint)
+            .await?
+            .is_some_and(|conversation| conversation.rule_id.is_some()))
+    }
+
+    /// The chats matching `query` (in their id or title) on configured
+    /// connectors, in [`Self::picker_chats`] order, from the `offset`th: at
+    /// most `limit`.
     async fn chat_candidates(
         &self,
         query: &str,
         offset: usize,
         limit: usize,
     ) -> Vec<(Value, Name)> {
-        let chats = match self.storage.list_observed_chats().await {
+        let chats = match self.picker_chats().await {
             Ok(chats) => chats,
             Err(error) => {
-                warn!(%error, "settings panel: failed to list observed chats");
+                warn!(%error, "settings panel: failed to list chats");
                 return Vec::new();
             }
         };
@@ -325,34 +393,30 @@ where
                 .any(|connector| &connector.id == id)
         };
         let query = query.to_lowercase();
-        chats
+        let page: Vec<PickerChat> = chats
             .into_iter()
-            .filter(|chat| configured(&chat.connector_id))
-            .filter_map(|chat| {
-                let connector = chat.connector_id.clone();
-                let id = ChatRef {
-                    connector_id: chat.connector_id,
-                    address: ChatAddress::new(chat.chat_id, None),
-                }
-                .to_string();
-                let matches = query.is_empty()
-                    || id.to_lowercase().contains(&query)
-                    || chat
-                        .title
-                        .as_ref()
-                        .is_some_and(|title| title.to_lowercase().contains(&query));
-                matches.then(|| {
-                    // The id names its connector already.
-                    let label = match chat.title {
-                        Some(title) => chat_label(&title, &connector),
-                        None => name(id.clone()),
-                    };
-                    (Value::String(id), label)
-                })
-            })
+            .filter(|chat| configured(&chat.connector_id) && chat.matches(&query))
             .skip(offset)
             .take(limit)
-            .collect()
+            .collect();
+        let mut candidates = Vec::with_capacity(page.len());
+        for chat in page {
+            let mirrored = self
+                .is_mirrored(&chat.connector_id, &chat.chat_id)
+                .await
+                .unwrap_or_else(|error| {
+                    warn!(%error, "settings panel: failed to look up a chat's mirror");
+                    false
+                });
+            let id = chat.id();
+            // The id names its connector already.
+            let label = match &chat.title {
+                Some(title) => chat_label(title, &chat.connector_id, mirrored),
+                None => name(id.clone()),
+            };
+            candidates.push((Value::String(id), label));
+        }
+        candidates
     }
 
     /// One page of the references of `domain` matching `query`.
@@ -409,22 +473,106 @@ fn name(label: String) -> Name {
 
 /// A chat's name with its connector, since one chat can be on two accounts
 /// of a platform: `Family · whatsapp-main`. On buttons a long title is cut.
-fn chat_label(title: &str, connector: &ConnectorId) -> Name {
+/// A chat a rule mirrors says so (`🔁 Family · whatsapp-main` on a button,
+/// `Family · whatsapp-main · mirrored` in full), so a picker tells the chats
+/// that have a topic from those that do not.
+fn chat_label(title: &str, connector: &ConnectorId, mirrored: bool) -> Name {
     let short = if title.chars().count() > BUTTON_TITLE_CHARS {
         let cut: String = title.chars().take(BUTTON_TITLE_CHARS - 1).collect();
         format!("{}…", cut.trim_end())
     } else {
         title.to_owned()
     };
+    let (mark, suffix) = if mirrored {
+        ("🔁 ", " · mirrored")
+    } else {
+        ("", "")
+    };
     Name {
-        full: format!("{title} · {connector}"),
-        short: format!("{short} · {connector}"),
+        full: format!("{title} · {connector}{suffix}"),
+        short: format!("{mark}{short} · {connector}"),
     }
+}
+
+/// One chat a picker offers.
+#[derive(Debug, Clone, PartialEq, Eq)]
+struct PickerChat {
+    connector_id: ConnectorId,
+    chat_id: String,
+    title: Option<String>,
+    /// Only a connector listed it, as a direct chat: it may be another form
+    /// of a chat already offered.
+    direct_listed_only: bool,
+}
+
+impl PickerChat {
+    /// `connector:chat`.
+    fn id(&self) -> String {
+        ChatRef {
+            connector_id: self.connector_id.clone(),
+            address: ChatAddress::new(self.chat_id.clone(), None),
+        }
+        .to_string()
+    }
+
+    /// Whether `query` (lowercased) is part of the id or the title. An empty
+    /// query matches every chat.
+    fn matches(&self, query: &str) -> bool {
+        query.is_empty()
+            || self.id().to_lowercase().contains(query)
+            || self
+                .title
+                .as_ref()
+                .is_some_and(|title| title.to_lowercase().contains(query))
+    }
+}
+
+/// The chats with messages (most recent first, titled by the connector's
+/// list when it names them), then the listed chats without messages (by
+/// connector, then title). Each chat once.
+fn merge_picker_chats(
+    observed: Vec<ObservedChat>,
+    listed: Vec<(ConnectorId, ListedChat)>,
+) -> Vec<PickerChat> {
+    let mut titles: HashMap<(ConnectorId, String), String> = HashMap::new();
+    let mut listed_only = Vec::new();
+    let observed_ids: HashSet<(ConnectorId, String)> = observed
+        .iter()
+        .map(|chat| (chat.connector_id.clone(), chat.chat_id.clone()))
+        .collect();
+    for (connector_id, chat) in listed {
+        let key = (connector_id.clone(), chat.chat_id.clone());
+        if observed_ids.contains(&key) {
+            if !chat.title.is_empty() {
+                titles.insert(key, chat.title);
+            }
+            continue;
+        }
+        listed_only.push(PickerChat {
+            direct_listed_only: chat.kind == DirectoryChatKind::Direct,
+            title: (!chat.title.is_empty()).then_some(chat.title),
+            chat_id: chat.chat_id,
+            connector_id,
+        });
+    }
+    observed
+        .into_iter()
+        .map(|chat| {
+            let key = (chat.connector_id.clone(), chat.chat_id.clone());
+            PickerChat {
+                title: titles.remove(&key).or(chat.title),
+                connector_id: chat.connector_id,
+                chat_id: chat.chat_id,
+                direct_listed_only: false,
+            }
+        })
+        .chain(listed_only)
+        .collect()
 }
 
 impl<S> Names for WuphfNames<S>
 where
-    S: ObservationStore + TopologyStore,
+    S: ObservationStore + TopologyStore + ChatProfileStore,
 {
     fn name<'a>(&'a self, domain: &'a str, id: &'a Value) -> BoxFuture<'a, Option<Name>> {
         Box::pin(async move {
@@ -436,7 +584,9 @@ where
                 domains::CHAT => {
                     let chat = ChatRef::from_str(id).ok()?;
                     match self.chat_name(&chat).await {
-                        Ok(found) => found.map(|title| chat_label(&title, &chat.connector_id)),
+                        Ok(found) => {
+                            found.map(|title| chat_label(&title, &chat.connector_id, false))
+                        }
                         Err(error) => {
                             warn!(%error, chat = id, "settings panel: failed to name a chat");
                             None

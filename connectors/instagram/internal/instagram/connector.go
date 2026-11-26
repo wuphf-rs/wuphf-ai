@@ -131,6 +131,7 @@ func (c Connector) Run(ctx context.Context) error {
 			SupportsTopicCreate: c.cfg.SupportsTopicCreate,
 			Settings:            runtime.Declaration,
 			Prober:              prober{threads: ig.threads},
+			Chats:               chatLister{pager: client, viewer: ownUserID, mailbox: mailbox, threads: ig.threads},
 		}, logger).Run(ctx, NewSender(client, ig.threads), inputs)
 	}()
 	// The stream starts after the core consumer, so a burst of replayed

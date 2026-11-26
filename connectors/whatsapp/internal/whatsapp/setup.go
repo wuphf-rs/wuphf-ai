@@ -224,7 +224,26 @@ func waitWithProgress(ctx context.Context, screen tui.Session, l *latch, timeout
 // channels, by title.
 func directoryChats(connectorID string, groups []*types.GroupInfo, contacts map[types.JID]types.ContactInfo,
 	newsletters []*types.NewsletterMetadata, canonical func(types.JID) types.JID) []chatdir.Chat {
-	var out []chatdir.Chat
+	listed := accountChats(groups, contacts, newsletters, canonical)
+	out := make([]chatdir.Chat, 0, len(listed))
+	for _, chat := range listed {
+		out = append(out, chatdir.Chat{Chat: chatdir.ChatRef(connectorID, chat.id), Title: chat.title, Kind: chat.kind})
+	}
+	return out
+}
+
+// accountChat is one of the account's chats, by its canonical chat id.
+type accountChat struct {
+	id    string
+	title string
+	kind  chatdir.Kind
+}
+
+// accountChats are the account's chats (see directoryChats), by title; shared
+// by the setup's directory and the chat list sent to the core (plan 088).
+func accountChats(groups []*types.GroupInfo, contacts map[types.JID]types.ContactInfo,
+	newsletters []*types.NewsletterMetadata, canonical func(types.JID) types.JID) []accountChat {
+	var out []accountChat
 	seen := map[string]bool{}
 	add := func(jid types.JID, title string, kind chatdir.Kind) {
 		id := canonical(jid.ToNonAD()).String()
@@ -235,7 +254,7 @@ func directoryChats(connectorID string, groups []*types.GroupInfo, contacts map[
 		if strings.TrimSpace(title) == "" {
 			title = jid.User
 		}
-		out = append(out, chatdir.Chat{Chat: chatdir.ChatRef(connectorID, id), Title: title, Kind: kind})
+		out = append(out, accountChat{id: id, title: title, kind: kind})
 	}
 	names := groupNames(groups)
 	for _, group := range groups {
@@ -258,8 +277,8 @@ func directoryChats(connectorID string, groups []*types.GroupInfo, contacts map[
 	for _, newsletter := range newsletters {
 		add(newsletter.ID, newsletter.ThreadMeta.Name.Text, chatdir.Channel)
 	}
-	slices.SortFunc(out, func(a, b chatdir.Chat) int {
-		return cmp.Or(cmp.Compare(strings.ToLower(a.Title), strings.ToLower(b.Title)), cmp.Compare(a.Chat, b.Chat))
+	slices.SortFunc(out, func(a, b accountChat) int {
+		return cmp.Or(cmp.Compare(strings.ToLower(a.title), strings.ToLower(b.title)), cmp.Compare(a.id, b.id))
 	})
 	return out
 }

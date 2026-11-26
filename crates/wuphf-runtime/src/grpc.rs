@@ -11,11 +11,12 @@ use tokio_stream::{Stream, wrappers::ReceiverStream};
 use tonic::{Request, Response, Status};
 use uuid::Uuid;
 use wuphf_model::{
-    Action, Attachment, AttachmentKind, ChatAddress, ChatCommunity, ChatPosting, ChatUpdate,
-    Connector, ConnectorCapabilities, ConnectorId, ConnectorInput, ConnectorOutput,
-    DisappearingTimer, DispatchAck, DispatchFailed, Event, EventKind, InboundWork, MediaId,
-    MuteState, NewMessage, NoticeKind, ParticipantChange, ParticipantChangeKind, Platform,
-    ReactionCount, ReactorReaction, ReceiptKind, ReplyContext, ReportedAvatar, SourceAddress,
+    Action, Attachment, AttachmentKind, ChatAddress, ChatCommunity, ChatListPage, ChatPosting,
+    ChatUpdate, Connector, ConnectorCapabilities, ConnectorId, ConnectorInput, ConnectorOutput,
+    DirectoryChatKind, DisappearingTimer, DispatchAck, DispatchFailed, Event, EventKind,
+    InboundWork, ListedChat, MediaId, MuteState, NewMessage, NoticeKind, ParticipantChange,
+    ParticipantChangeKind, Platform, ReactionCount, ReactorReaction, ReceiptKind, ReplyContext,
+    ReportedAvatar, SourceAddress,
 };
 use wuphf_proto::connector as pb;
 use wuphf_proto::connector::connector_transport_server::ConnectorTransport;
@@ -376,6 +377,20 @@ fn input_from_proto(
                     .into_iter()
                     .map(chat_update_from_proto)
                     .collect::<Result<_, WireError>>()?,
+            })))
+        }
+        Some(pb::client_frame::Body::ChatList(event)) => {
+            Ok(ConnectorInput::Work(Box::new(InboundWork::ChatList {
+                connector_id: connector_id.clone(),
+                chats: event
+                    .chats
+                    .into_iter()
+                    .map(listed_chat_from_proto)
+                    .collect::<Result<_, WireError>>()?,
+                page: (!event.list_id.is_empty()).then_some(ChatListPage {
+                    list_id: event.list_id,
+                    last: event.last,
+                }),
             })))
         }
         Some(pb::client_frame::Body::Reaction(event)) => {
@@ -831,6 +846,23 @@ fn parse_uuid(value: &str, name: &str) -> Result<Uuid, WireError> {
     Uuid::parse_str(value).map_err(|_| WireError(format!("{name} must be valid UUID")))
 }
 
+fn listed_chat_from_proto(chat: pb::ListedChat) -> Result<ListedChat, WireError> {
+    let kind = match pb::ChatKind::try_from(chat.kind) {
+        Ok(pb::ChatKind::Direct) => DirectoryChatKind::Direct,
+        Ok(pb::ChatKind::Group) => DirectoryChatKind::Group,
+        Ok(pb::ChatKind::Channel) => DirectoryChatKind::Channel,
+        Ok(pb::ChatKind::Community) => DirectoryChatKind::Community,
+        Ok(pb::ChatKind::Unspecified) | Err(_) => {
+            return Err(WireError(format!("listed chat kind {} unknown", chat.kind)));
+        }
+    };
+    Ok(ListedChat {
+        chat_id: required_string(chat.chat_id, "chat_id")?,
+        title: chat.title,
+        kind,
+    })
+}
+
 fn required_string(value: String, name: &str) -> Result<String, WireError> {
     if value.is_empty() {
         Err(WireError(format!("{name} required")))
@@ -1032,6 +1064,51 @@ mod tests {
             panic!("a send is a MessageCreate frame");
         };
         *create
+    }
+
+    #[test]
+    fn a_chat_list_page_crosses_the_wire() {
+        let chat = |chat_id: &str, kind: pb::ChatKind| pb::ListedChat {
+            chat_id: chat_id.into(),
+            title: "Family".into(),
+            kind: kind as i32,
+        };
+        let page = work(pb::client_frame::Body::ChatList(pb::ChatListEvent {
+            chats: vec![chat("1@g.us", pb::ChatKind::Group)],
+            list_id: "l1".into(),
+            last: true,
+        }));
+        assert_eq!(
+            page,
+            InboundWork::ChatList {
+                connector_id: whatsapp(),
+                chats: vec![ListedChat {
+                    chat_id: "1@g.us".into(),
+                    title: "Family".into(),
+                    kind: DirectoryChatKind::Group,
+                }],
+                page: Some(ChatListPage {
+                    list_id: "l1".into(),
+                    last: true,
+                }),
+            }
+        );
+
+        // No list id: chats added since, not a page.
+        let added = work(pb::client_frame::Body::ChatList(pb::ChatListEvent {
+            chats: vec![chat("2@s.whatsapp.net", pb::ChatKind::Direct)],
+            ..Default::default()
+        }));
+        assert!(matches!(added, InboundWork::ChatList { page: None, .. }));
+
+        // A chat without a kind is a connector bug.
+        let frame = pb::ClientFrame {
+            body: Some(pb::client_frame::Body::ChatList(pb::ChatListEvent {
+                chats: vec![chat("3@g.us", pb::ChatKind::Unspecified)],
+                ..Default::default()
+            })),
+        };
+        assert!(input_from_proto(frame, &whatsapp()).is_err());
     }
 
     #[test]

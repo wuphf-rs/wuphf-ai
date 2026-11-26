@@ -18,6 +18,7 @@ use tracing::{debug, error, info, warn};
 use wuphf_proto::connector as pb;
 use wuphf_proto::connector::connector_transport_client::ConnectorTransportClient;
 
+use crate::chat_list::{self, ChatLister};
 use crate::commands::{self, Commands};
 use crate::probe::{self, Prober};
 use crate::sender::{Delivery, Failure, Sender};
@@ -67,6 +68,9 @@ pub struct Options {
     /// Answers the core's health probes (see [`crate::probe`]). `None`
     /// answers every chat as unknown.
     pub prober: Option<Arc<dyn Prober>>,
+    /// Lists the account's chats after each registration (see
+    /// [`crate::chat_list`]). `None` lists none.
+    pub chats: Option<Arc<dyn ChatLister>>,
 }
 
 #[derive(Debug, Error)]
@@ -184,6 +188,15 @@ impl Client {
         let mut frames = transport.open_session(request).await?.into_inner();
         on_connected();
         info!(connector_id = %self.opts.connector_id, "connector session registered with core");
+
+        // The account's chats, listed once per session (plan 088); the
+        // listing ends with the session.
+        let _listing = self.opts.chats.clone().map(|lister| {
+            let outbound = outbound_tx.clone();
+            AbortOnDrop(tokio::spawn(async move {
+                chat_list::send(lister.as_ref(), &outbound, chat_list::FIRST_RETRY).await;
+            }))
+        });
 
         let mut inputs_open = true;
         loop {
@@ -427,6 +440,15 @@ impl Client {
             }
         }
         Err(last_failure.expect("at least one attempt ran"))
+    }
+}
+
+/// A task aborted when this is dropped: work that ends with its session.
+struct AbortOnDrop(tokio::task::JoinHandle<()>);
+
+impl Drop for AbortOnDrop {
+    fn drop(&mut self) {
+        self.0.abort();
     }
 }
 

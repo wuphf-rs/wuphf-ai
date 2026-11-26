@@ -62,20 +62,37 @@ impl LinkedClient {
     }
 }
 
-/// The current session's [`Resync`], replaced by each new session. Cheap to
+/// Something of the current session, replaced by each new session. Cheap to
 /// clone.
-#[derive(Clone, Default)]
-pub struct CurrentResync(Arc<Mutex<Option<Resync>>>);
+pub struct Current<T>(Arc<Mutex<Option<T>>>);
 
-impl CurrentResync {
-    fn set(&self, resync: Resync) {
-        *self.0.lock().unwrap() = Some(resync);
+impl<T> Default for Current<T> {
+    fn default() -> Self {
+        Self(Arc::new(Mutex::new(None)))
+    }
+}
+
+impl<T> Clone for Current<T> {
+    fn clone(&self) -> Self {
+        Self(Arc::clone(&self.0))
+    }
+}
+
+impl<T: Clone> Current<T> {
+    fn set(&self, value: T) {
+        *self.0.lock().unwrap() = Some(value);
     }
 
-    pub fn get(&self) -> Option<Resync> {
+    pub fn get(&self) -> Option<T> {
         self.0.lock().unwrap().clone()
     }
 }
+
+/// The current session's [`Resync`].
+pub type CurrentResync = Current<Resync>;
+
+/// The current session's contact names, for the chat list (plan 088).
+pub type CurrentContacts = Current<Arc<Contacts>>;
 
 /// What every session of the process shares.
 pub struct Shared {
@@ -95,6 +112,8 @@ pub struct Shared {
     pub resync_all: AtomicBool,
     /// The current session's resyncs, for the panel's "resync app state".
     pub resync: CurrentResync,
+    /// The current session's contact names, for the chat list.
+    pub contacts: CurrentContacts,
     /// Canonical ids for every frame the sessions send, and the identity
     /// migrations already reported; process-wide, as a mapping outlives a
     /// session.
@@ -151,6 +170,7 @@ async fn run_once(shared: &Shared, cancel: &CancellationToken) -> anyhow::Result
             .await
             .context("prepare the WhatsApp contacts table")?,
     );
+    shared.contacts.set(Arc::clone(&contacts));
     let inputs = &shared.inputs;
     let titles = Arc::new(ChatTitles::new(Arc::clone(&shared.groups), contacts));
     let normalizer = Normalizer::new(

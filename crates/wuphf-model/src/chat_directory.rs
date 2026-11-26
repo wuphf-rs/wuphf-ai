@@ -66,6 +66,24 @@ impl fmt::Display for DirectoryChatKind {
     }
 }
 
+/// One chat a running connector reported its account can see (plan 088),
+/// keyed by its connector elsewhere: what the settings panel's pickers offer
+/// besides the chats with messages.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ListedChat {
+    pub chat_id: String,
+    pub title: String,
+    pub kind: DirectoryChatKind,
+}
+
+/// Which full list a page of listed chats belongs to. The page with `last`
+/// ends the list: the connector's chats no page of it named are forgotten.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ChatListPage {
+    pub list_id: String,
+    pub last: bool,
+}
+
 impl DirectoryChat {
     /// Whether the chat matches what a picker's user typed: a part of its
     /// title (any case) or of its id. Empty text matches every chat.

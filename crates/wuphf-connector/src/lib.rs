@@ -8,6 +8,7 @@
 //! ([`logging`]), declares and follows runtime settings ([`settings`]), and runs
 //! the owner's commands ([`commands`]).
 
+pub mod chat_list;
 mod client;
 pub mod commands;
 mod functions;
@@ -19,6 +20,7 @@ mod sender;
 pub mod session_lock;
 pub mod settings;
 
+pub use chat_list::ChatLister;
 pub use client::{Client, Options, PermanentFailureClassifier, SessionError};
 pub use commands::Commands;
 pub use functions::{

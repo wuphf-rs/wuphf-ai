@@ -129,6 +129,13 @@ pub enum InboundWork {
         updates: Vec<ChatUpdate>,
         snapshot: bool,
     },
+    /// The chats the connector's account can see (plan 088): a page of a full
+    /// list (`page`), or chats added since (`page` absent).
+    ChatList {
+        connector_id: ConnectorId,
+        chats: Vec<ListedChat>,
+        page: Option<ChatListPage>,
+    },
 }
 
 impl InboundWork {
@@ -139,6 +146,7 @@ impl InboundWork {
             InboundWork::Migration { connector_id, .. } => connector_id,
             InboundWork::Notice { connector_id, .. } => connector_id,
             InboundWork::ChatUpdate { connector_id, .. } => connector_id,
+            InboundWork::ChatList { connector_id, .. } => connector_id,
         }
     }
 
@@ -150,7 +158,8 @@ impl InboundWork {
             InboundWork::Event(event) => event.source.connector_id = id,
             InboundWork::Migration { connector_id, .. }
             | InboundWork::Notice { connector_id, .. }
-            | InboundWork::ChatUpdate { connector_id, .. } => *connector_id = id,
+            | InboundWork::ChatUpdate { connector_id, .. }
+            | InboundWork::ChatList { connector_id, .. } => *connector_id = id,
         }
     }
 }

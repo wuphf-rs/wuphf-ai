@@ -139,7 +139,9 @@ func (c Connector) Run(ctx context.Context) error {
 			Prober:   newProber(deps.client),
 			// Channel posts' reaction counts, when the core polls (plan 085).
 			Reactions: newChannelReactions(deps.client),
-			Tools:     tools,
+			// Every chat the account sees, for the panel's pickers (plan 088).
+			Chats: newChatLister(deps.client),
+			Tools: tools,
 		}, c.logger).Run(ctx, deps.linked, inputs)
 	}()
 	sessionResult := make(chan error, 1)

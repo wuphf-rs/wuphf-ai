@@ -149,6 +149,7 @@ async fn session(
         settings: None,
         commands,
         prober: None,
+        chats: None,
     });
     let (_inputs, inputs_rx) = mpsc::channel(1);
     let cancel = CancellationToken::new();

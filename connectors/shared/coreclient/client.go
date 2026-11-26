@@ -94,6 +94,9 @@ type Options struct {
 	// Reactions, when set, reads the reaction counts the core polls for (see
 	// ReactionReader). Nil reads none.
 	Reactions ReactionReader
+	// Chats, when set, lists the account's chats after each registration (see
+	// ChatLister). Nil lists none.
+	Chats ChatLister
 	// Tools, when set, reports the external programs the connector runs, at
 	// registration and in every probe's answer.
 	Tools Tools
@@ -314,6 +317,12 @@ func (c Client) runSession(
 	// dispatches; their results are written here, as a stream takes one
 	// writer.
 	commandResults := make(chan *wuphfpb.ClientFrame)
+
+	// The account's chats, listed once per session (plan 088); the listing
+	// stops with the session.
+	session, endSession := context.WithCancel(ctx)
+	defer endSession()
+	go sendChatList(session, c.opts.Chats, commandResults, c.logger, chatListRetry)
 
 	for {
 		select {

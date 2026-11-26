@@ -144,6 +144,18 @@ connection dies silently; the SDKs keep retrying with backoff until then.
   copies the bridge wrote with a footer line under the post's text
   (`❤️ 120 · 👍 34`, most first); a later edit of the post keeps it. Posts
   older than `channels.counts_max_age_days` are not updated.
+- `ChatListEvent` (plan 088) — every chat the account can see, mirrored or
+  not (`ListedChat`: `chat_id`, `title`, `kind` direct / group / channel /
+  community), so the settings panel's chat pickers offer them all. Send a
+  full list after each registration, in pages sharing a fresh `list_id`; the
+  page with `last` ends it, and the core forgets the connector's chats no page
+  of it named. An event without a `list_id` adds or renames chats and forgets
+  nothing. Only the pickers read the list: nothing is routed. The shared Go
+  client (`coreclient.Options.Chats`) and the Rust SDK (`Options::chats`) ask
+  a `ChatLister` after each registration, page the answer and ask again while
+  it fails; a lister returns an error while the account cannot be read, since
+  an empty list forgets every chat. A Telegram bot lists nothing (it cannot
+  read its dialogs).
 - `Acknowledgement` — echoes the `dispatch_id`, supplies the resulting native
   `platform_message_id`, and sets `thread_id` only when the dispatch provisioned
   a new thread.

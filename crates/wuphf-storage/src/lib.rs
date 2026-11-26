@@ -13,9 +13,10 @@ use async_trait::async_trait;
 use std::collections::BTreeSet;
 use thiserror::Error;
 use wuphf_model::{
-    AddressLink, Alias, ChatAddress, ChatProfile, ConnectorId, Conversation, ConversationId,
-    DedupKey, Dispatch, DispatchId, Endpoint, EndpointId, HealthPause, MediaBlob, MediaId, Message,
-    MessageCopy, MessageId, ObservedChat, ObservedMessage, Problem, ReactionCount, RuleId,
+    AddressLink, Alias, ChatAddress, ChatListPage, ChatProfile, ConnectorId, Conversation,
+    ConversationId, DedupKey, Dispatch, DispatchId, Endpoint, EndpointId, HealthPause, ListedChat,
+    MediaBlob, MediaId, Message, MessageCopy, MessageId, ObservedChat, ObservedMessage, Problem,
+    ReactionCount, RuleId,
 };
 
 #[derive(Debug, Error)]
@@ -285,6 +286,24 @@ pub trait ChatProfileStore: Send + Sync + 'static {
     ) -> StorageResult<Option<ChatProfile>>;
     /// Insert or replace the profile.
     async fn put_chat_profile(&self, profile: &ChatProfile) -> StorageResult<()>;
+    /// Record chats a connector reported its account can see (plan 088). With
+    /// a `page`, they belong to that full list; its `last` page also forgets
+    /// the connector's chats no page of the list named. Without one, they are
+    /// added or renamed and nothing is forgotten.
+    async fn put_known_chats(
+        &self,
+        connector_id: &ConnectorId,
+        chats: &[ListedChat],
+        page: Option<&ChatListPage>,
+    ) -> StorageResult<()>;
+    /// Every known chat, by connector, then title.
+    async fn list_known_chats(&self) -> StorageResult<Vec<(ConnectorId, ListedChat)>>;
+    /// One known chat, if the connector listed it.
+    async fn known_chat(
+        &self,
+        connector_id: &ConnectorId,
+        chat_id: &str,
+    ) -> StorageResult<Option<ListedChat>>;
 }
 
 /// One stored runtime settings override.

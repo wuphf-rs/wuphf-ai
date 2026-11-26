@@ -12,10 +12,10 @@ use async_trait::async_trait;
 use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 use tokio::sync::RwLock;
 use wuphf_model::{
-    AddressLink, Alias, ChatAddress, ChatProfile, ConnectorId, Conversation, ConversationId,
-    DedupKey, Dispatch, DispatchId, DispatchState, Endpoint, EndpointId, HealthPause, MediaBlob,
-    MediaId, Message, MessageCopy, MessageId, ObservedChat, ObservedDirection, ObservedMessage,
-    RuleId,
+    AddressLink, Alias, ChatAddress, ChatListPage, ChatProfile, ConnectorId, Conversation,
+    ConversationId, DedupKey, Dispatch, DispatchId, DispatchState, Endpoint, EndpointId,
+    HealthPause, ListedChat, MediaBlob, MediaId, Message, MessageCopy, MessageId, ObservedChat,
+    ObservedDirection, ObservedMessage, RuleId,
 };
 
 #[derive(Default)]
@@ -57,6 +57,8 @@ struct State {
     /// Chat profiles by connector and native chat id, mirroring the SQLite
     /// `chat_profiles` table.
     chat_profiles: HashMap<(ConnectorId, String), ChatProfile>,
+    /// Known chats with the full list that last named each (plan 088).
+    known_chats: HashMap<(ConnectorId, String), (ListedChat, Option<String>)>,
     /// Open health problems by key, mirroring `health_problems`.
     health_problems: BTreeMap<String, StoredProblem>,
     /// Ignored problem keys, mirroring `health_ignores`.
@@ -921,6 +923,61 @@ impl ChatProfileStore for InMemoryStorage {
             profile.clone(),
         );
         Ok(())
+    }
+
+    async fn put_known_chats(
+        &self,
+        connector_id: &ConnectorId,
+        chats: &[ListedChat],
+        page: Option<&ChatListPage>,
+    ) -> StorageResult<()> {
+        let mut state = self.state.write().await;
+        for chat in chats {
+            let key = (connector_id.clone(), chat.chat_id.clone());
+            let list_id = match page {
+                Some(page) => Some(page.list_id.clone()),
+                None => state
+                    .known_chats
+                    .get(&key)
+                    .and_then(|(_, list_id)| list_id.clone()),
+            };
+            state.known_chats.insert(key, (chat.clone(), list_id));
+        }
+        if let Some(page) = page.filter(|page| page.last) {
+            state.known_chats.retain(|(connector, _), (_, list_id)| {
+                connector != connector_id || list_id.as_deref() == Some(page.list_id.as_str())
+            });
+        }
+        Ok(())
+    }
+
+    async fn list_known_chats(&self) -> StorageResult<Vec<(ConnectorId, ListedChat)>> {
+        let mut chats: Vec<_> = self
+            .state
+            .read()
+            .await
+            .known_chats
+            .iter()
+            .map(|((connector, _), (chat, _))| (connector.clone(), chat.clone()))
+            .collect();
+        chats.sort_by(|(a, x), (b, y)| {
+            (&a.0, &x.title, &x.chat_id).cmp(&(&b.0, &y.title, &y.chat_id))
+        });
+        Ok(chats)
+    }
+
+    async fn known_chat(
+        &self,
+        connector_id: &ConnectorId,
+        chat_id: &str,
+    ) -> StorageResult<Option<ListedChat>> {
+        Ok(self
+            .state
+            .read()
+            .await
+            .known_chats
+            .get(&(connector_id.clone(), chat_id.to_owned()))
+            .map(|(chat, _)| chat.clone()))
     }
 }
 

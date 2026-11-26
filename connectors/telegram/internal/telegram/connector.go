@@ -141,6 +141,12 @@ func (c Connector) Run(ctx context.Context) error {
 			return c.serve(ctx, client, peers, panel, stickers, panelClient, helperReady, startHelper, func(ctx context.Context, self *tg.User) error {
 				reactions.SetSelf(self.ID)
 				sender := NewSender(client.API(), peers, media, converter, runtime.Live, self.Bot).WithInlineStickers(stickers).WithPanel(panel)
+				// Every dialog, for the panel's pickers (plan 088); a bot
+				// cannot list its dialogs.
+				var chats coreclient.ChatLister
+				if !self.Bot {
+					chats = dialogLister{api: client.API()}
+				}
 				return coreclient.New(coreclient.Options{
 					CoreAddress:         c.cfg.CoreAddress,
 					Token:               coreToken,
@@ -152,6 +158,7 @@ func (c Connector) Run(ctx context.Context) error {
 					RetryAfter:          telegramRetryAfter,
 					Settings:            runtime.Declaration,
 					Prober:              NewProber(client.API(), peers),
+					Chats:               chats,
 				}, c.logger).Run(ctx, sender, inputs)
 			})
 		})

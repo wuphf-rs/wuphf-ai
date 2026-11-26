@@ -325,6 +325,38 @@ message OwnerNotice {
   // text still goes out.
   repeated string media_ids = 3;
 }
+// What a listed chat is.
+enum ChatKind {
+  CHAT_KIND_UNSPECIFIED = 0;
+  CHAT_KIND_DIRECT = 1;
+  CHAT_KIND_GROUP = 2;
+  CHAT_KIND_CHANNEL = 3;
+  // A chat grouping others (a WhatsApp community, plan 085).
+  CHAT_KIND_COMMUNITY = 4;
+}
+
+// One chat the connector's account can see, whether or not it is mirrored.
+message ListedChat {
+  string chat_id = 1;
+  string title = 2;
+  ChatKind kind = 3;
+}
+
+// The chats the connector's account can see (plan 088), so the settings
+// panel's pickers offer every chat, not only those with messages. Not a
+// dispatch and never answered.
+//
+// A full list comes in pages that share a `list_id` (any id, fresh for each
+// list); the page with `last` ends it, and the connector's chats that no page
+// of it named are forgotten. Send one after each registration. An event with
+// no `list_id` adds or renames the chats it carries (a group joined, a new DM)
+// and forgets nothing.
+message ChatListEvent {
+  repeated ListedChat chats = 1;
+  string list_id = 2;
+  bool last = 3;
+}
+
 message ClientFrame {
   oneof body {
     Registration registration = 1;
@@ -342,6 +374,7 @@ message ClientFrame {
     ProbeResult probe_result = 13;
     ReactionsEvent reactions_set = 14;
     ReactionSummaryEvent reaction_summary = 15;
+    ChatListEvent chat_list = 16;
   }
 }
 
