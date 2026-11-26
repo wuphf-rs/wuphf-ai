@@ -12,7 +12,8 @@
 - **Priority**: P1
 - **Effort**: XL (four phases, each M–L)
 - **Depends on**: the branch's first commit (`chat_state` overrides match
-  any known address form: `KnownChat`, `resolve::known_chat`)
+  any known address form: `KnownChat`, `resolve::known_chat`); plan 088
+  (pickers offer every chat) before phase 1
 - **Category**: settings / core / protocol / connectors (Telegram, both
   WhatsApp, Instagram)
 
@@ -45,6 +46,7 @@ and only `chat_state` has per-chat overrides. The owner wants:
 | 10 | **Typing before a send**: the bridge shows "typing…" (text), "recording…" (voice) or "uploading…"-style presence for a random time in a fixed range, then sends. Range per chat, default 1–3 s. |
 | 11 | **Mark read**: automatically when the owner sends in the chat from the mirror (everything before it), and a "mark read" button on new mirrored messages. Only when the app's read receipts are on. |
 | 12 | **Their typing → the topic**: a WhatsApp contact or member typing shows "typing…" in the mirror topic, only for topics the owner sent to through the mirror in the last N minutes (WhatsApp reports typing only for subscribed chats). |
+| 13 | **Everything is configurable from the Telegram panel** (`/wuphf`): adding, editing and removing a `[chats]` block, its selector (chat / community / connector pickers offering every chat the connector sees, plan 088) and every field of every phase. A field added by a later phase is in the panel in that same phase. |
 
 Planner decisions (no owner input needed; change them in review if wrong):
 
@@ -93,7 +95,7 @@ come from the connector's `[rendering]`; `[chats]` only overrides.
    decision 3 clashes. Old keys (`chat_state.chats`, `receive_only`,
    `stories.muted`, `mirror_deletes_kept`) fail with a message naming the
    new key.
-2. Migration `0026`: move stored runtime overrides of the old keys into
+2. Migration (next free number; 088 takes one first): move stored runtime overrides of the old keys into
    `chats.<name>` entries (generated names: `chat-1`, … or the old override
    name). Add a `migration_tests` case.
 3. `wuphf-core`: a `ChatSettings` resolver on `RoutingConfig` that takes a
@@ -103,7 +105,9 @@ come from the connector's `[rendering]`; `[chats]` only overrides.
    Runtime clash → owner notice once per (blocks, field) and a fallback
    (decision 4).
 4. botconf: `chats` as a `per_entry` runtime map; panel form with the
-   selector and every field. Regenerate `config/example.toml`.
+   selector (chat, community and connector pickers from plan 088) and every
+   field (decision 13). Each later phase adds its fields to this form and a
+   panel test for them. Regenerate `config/example.toml`.
 5. Tests: specificity order, merge, static clash error, runtime clash
    notice and fallback, migration, each folded setting still works.
 6. Docs: Configuration (one `[chats]` section replaces four), Concepts,
