@@ -301,7 +301,8 @@ pub struct ChatStateConfig {
     #[botconf(runtime, title = "Archive", panel = crate::schema::DIRECTION)]
     pub archive: ChatStateDirection,
     /// Per-conversation overrides of chat_state; the chat is the source chat
-    /// or its mirror topic.
+    /// or its mirror topic. Any of the chat's address forms works once the
+    /// connector has reported them (a WhatsApp phone JID or its LID).
     ///
     /// An override's name is free (`[chat_state.chats.family]`); it cannot be
     /// the chat id, which may contain `.`. An absent state takes the global
@@ -319,7 +320,8 @@ pub struct ChatStateConfig {
 /// mirror topic. An absent state takes the global value.
 #[derive(Debug, Clone, Deserialize, Serialize, Describe)]
 pub struct ChatStateOverride {
-    /// The source chat or its mirror topic.
+    /// The source chat or its mirror topic, in any of its address forms. A
+    /// thread must match exactly: a forum without one names no topic in it.
     #[botconf(domain = "wuphf.chat")]
     pub chat: ChatTarget,
     #[serde(default, skip_serializing_if = "Option::is_none")]

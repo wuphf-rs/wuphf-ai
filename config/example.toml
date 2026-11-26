@@ -278,7 +278,8 @@ destination = "telegram-main:telegram:channel:2060340733"
 # archive = "both"
 
 # Per-conversation overrides of chat_state; the chat is the source chat or its
-# mirror topic.
+# mirror topic. Any of the chat's address forms works once the connector has
+# reported them (a WhatsApp phone JID or its LID).
 #
 # An override's name is free (`[chat_state.chats.family]`); it cannot be the
 # chat id, which may contain `.`. An absent state takes the global value.

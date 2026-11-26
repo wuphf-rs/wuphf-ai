@@ -5,7 +5,7 @@ use std::sync::Arc;
 use thiserror::Error;
 use wuphf_model::{
     AddressSet, ChatRef, ChatStateDirection, ChatStatePolicy, ChatStatePolicyOverride, Connector,
-    ConnectorId, Conversation, Rule, RuleEnd, RuleId,
+    ConnectorId, Conversation, KnownChat, Rule, RuleEnd, RuleId,
 };
 
 /// The rule set plus connector metadata that drives address resolution and
@@ -170,20 +170,16 @@ impl RoutingConfig {
         self
     }
 
-    /// The chat-state policy of one conversation: the first override whose
-    /// chat is the conversation's source or one of its endpoints, field by
-    /// field over the global policy.
-    pub fn chat_state_policy(
-        &self,
-        conversation: &Conversation,
-        endpoints: &[ChatRef],
-    ) -> ChatStatePolicy {
-        let names = |chat: &ChatRef| *chat == conversation.source || endpoints.contains(chat);
+    /// The chat-state policy of one conversation, given its chats (the source
+    /// and its endpoints) with every address form known for each: the first
+    /// override naming any form of any of them, field by field over the global
+    /// policy.
+    pub fn chat_state_policy(&self, chats: &[KnownChat]) -> ChatStatePolicy {
         match self
             .chat_state
             .overrides
             .iter()
-            .find(|(chat, _)| names(chat))
+            .find(|(named, _)| chats.iter().any(|chat| chat.is_named_by(named)))
         {
             Some((_, override_)) => self.chat_state.global.with(override_),
             None => self.chat_state.global,
@@ -386,7 +382,7 @@ impl RoutingSource for Arc<RoutingConfig> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use wuphf_model::{ChatAddress, ChatStateDirection, ConversationId};
+    use wuphf_model::{ChatAddress, ChatStateDirection};
 
     fn chat(connector: &str, chat_id: &str, thread: Option<&str>) -> ChatRef {
         ChatRef {
@@ -395,14 +391,26 @@ mod tests {
         }
     }
 
-    fn conversation(source: ChatRef) -> Conversation {
-        Conversation {
-            id: ConversationId::new(),
-            rule_id: None,
-            source,
-            endpoints: Vec::new(),
-            title: None,
-            introduced: false,
+    /// A conversation's chats, each with no alternate forms.
+    fn chats(chats: impl IntoIterator<Item = ChatRef>) -> Vec<KnownChat> {
+        chats.into_iter().map(KnownChat::from).collect()
+    }
+
+    /// Pins cross to the mirror only, unless an override says otherwise.
+    fn with_overrides(overrides: Vec<(ChatRef, ChatStatePolicyOverride)>) -> RoutingConfig {
+        RoutingConfig::new(Vec::new(), Vec::new()).with_chat_state(ChatStateSettings {
+            global: ChatStatePolicy {
+                pin: ChatStateDirection::ToMirror,
+                ..ChatStatePolicy::default()
+            },
+            overrides,
+        })
+    }
+
+    fn mute_off() -> ChatStatePolicyOverride {
+        ChatStatePolicyOverride {
+            mute: Some(ChatStateDirection::Off),
+            ..ChatStatePolicyOverride::default()
         }
     }
 
@@ -411,39 +419,26 @@ mod tests {
         let family = chat("whatsapp", "1@g.us", None);
         let family_topic = chat("telegram", "-100", Some("57"));
         let work_topic = chat("telegram", "-100", Some("58"));
-        let config =
-            RoutingConfig::new(Vec::new(), Vec::new()).with_chat_state(ChatStateSettings {
-                global: ChatStatePolicy {
-                    pin: ChatStateDirection::ToMirror,
-                    ..ChatStatePolicy::default()
+        let config = with_overrides(vec![
+            (family.clone(), mute_off()),
+            (
+                work_topic.clone(),
+                ChatStatePolicyOverride {
+                    archive: Some(ChatStateDirection::ToSource),
+                    ..ChatStatePolicyOverride::default()
                 },
-                overrides: vec![
-                    (
-                        family.clone(),
-                        ChatStatePolicyOverride {
-                            mute: Some(ChatStateDirection::Off),
-                            ..ChatStatePolicyOverride::default()
-                        },
-                    ),
-                    (
-                        work_topic.clone(),
-                        ChatStatePolicyOverride {
-                            archive: Some(ChatStateDirection::ToSource),
-                            ..ChatStatePolicyOverride::default()
-                        },
-                    ),
-                ],
-            });
+            ),
+        ]);
 
         // Named by its source: the override's field wins, the rest is global.
-        let policy = config.chat_state_policy(&conversation(family), &[family_topic]);
+        let policy = config.chat_state_policy(&chats([family, family_topic]));
         assert_eq!(policy.mute, ChatStateDirection::Off);
         assert_eq!(policy.pin, ChatStateDirection::ToMirror);
         assert_eq!(policy.archive, ChatStateDirection::Both);
 
         // Named by its mirror topic.
         let work = chat("whatsapp", "2@g.us", None);
-        let policy = config.chat_state_policy(&conversation(work), &[work_topic]);
+        let policy = config.chat_state_policy(&chats([work, work_topic]));
         assert_eq!(policy.archive, ChatStateDirection::ToSource);
         assert_eq!(policy.mute, ChatStateDirection::Both);
 
@@ -451,11 +446,43 @@ mod tests {
         let other = chat("whatsapp", "3@g.us", None);
         let topic = chat("telegram", "-100", Some("59"));
         assert_eq!(
-            config.chat_state_policy(&conversation(other), &[topic]),
+            config.chat_state_policy(&chats([other, topic])),
             ChatStatePolicy {
                 pin: ChatStateDirection::ToMirror,
                 ..ChatStatePolicy::default()
             }
         );
+    }
+
+    #[test]
+    fn an_override_matches_any_known_form_of_the_chat() {
+        let phone = chat("whatsapp", "15550001111@s.whatsapp.net", None);
+        let config = with_overrides(vec![(phone.clone(), mute_off())]);
+        let source = KnownChat {
+            connector_id: phone.connector_id.clone(),
+            addresses: AddressSet::new(
+                ChatAddress::new("88887777@lid", None),
+                vec![phone.address.clone()],
+            ),
+        };
+        let topic = chat("telegram", "-100", Some("57"));
+
+        let policy = config.chat_state_policy(&[source, topic.into()]);
+        assert_eq!(policy.mute, ChatStateDirection::Off);
+    }
+
+    #[test]
+    fn an_override_needs_the_same_connector_and_thread() {
+        let config = with_overrides(vec![
+            // The same chat id on another connector.
+            (chat("whatsapp-other", "1@g.us", None), mute_off()),
+            // The forum itself, not any of its topics.
+            (chat("telegram", "-100", None), mute_off()),
+        ]);
+        let policy = config.chat_state_policy(&chats([
+            chat("whatsapp", "1@g.us", None),
+            chat("telegram", "-100", Some("57")),
+        ]));
+        assert_eq!(policy.mute, ChatStateDirection::Both);
     }
 }

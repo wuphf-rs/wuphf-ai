@@ -4,7 +4,7 @@
 use crate::{Core, CoreError, RoutingConfig};
 use wuphf_model::{
     AddressSet, Alias, ChatAddress, ChatRef, ConnectorId, Conversation, ConversationId, Endpoint,
-    EndpointId, RuleEnd, RuleId, RuleKind, SourceAddress,
+    EndpointId, KnownChat, RuleEnd, RuleId, RuleKind, SourceAddress,
 };
 use wuphf_storage::{Storage, StorageError, TopologyStore};
 
@@ -320,4 +320,16 @@ pub(crate) async fn address_forms<S: TopologyStore>(
         }
     }
     Ok(addresses)
+}
+
+/// A chat with every address form known for it (see [`address_forms`]), for
+/// matching a setting that names one chat in whichever form the owner wrote.
+pub(crate) async fn known_chat<S: TopologyStore>(
+    storage: &S,
+    chat: &ChatRef,
+) -> Result<KnownChat, StorageError> {
+    Ok(KnownChat {
+        connector_id: chat.connector_id.clone(),
+        addresses: address_forms(storage, &chat.connector_id, &chat.address).await?,
+    })
 }

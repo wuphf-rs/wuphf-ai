@@ -7,6 +7,7 @@
 //! of a dispatch this module sent into nothing. There is no suppression window.
 
 use crate::config::RoutingConfig;
+use crate::resolve::known_chat;
 use crate::{Core, CoreError};
 use std::sync::Arc;
 use wuphf_model::{
@@ -293,20 +294,24 @@ where
             }))
     }
 
-    /// The conversation's policy, from the operation's routing snapshot.
+    /// The conversation's policy, from the operation's routing snapshot. Its
+    /// source and endpoints are named by every known address form, so an
+    /// override written with a chat's other form (a WhatsApp phone JID for a
+    /// chat routed under its LID) still applies.
     async fn policy(
         &self,
         routing: &Arc<RoutingConfig>,
         conversation: &Conversation,
     ) -> Result<ChatStatePolicy, CoreError> {
-        let mut endpoints = Vec::new();
+        let mut chats = vec![known_chat(&*self.storage, &conversation.source).await?];
         for endpoint_id in &conversation.endpoints {
             let endpoint = self.storage.endpoint(*endpoint_id).await?;
-            endpoints.push(ChatRef {
+            let chat = ChatRef {
                 connector_id: endpoint.connector_id.clone(),
                 address: endpoint.address(),
-            });
+            };
+            chats.push(known_chat(&*self.storage, &chat).await?);
         }
-        Ok(routing.chat_state_policy(conversation, &endpoints))
+        Ok(routing.chat_state_policy(&chats))
     }
 }

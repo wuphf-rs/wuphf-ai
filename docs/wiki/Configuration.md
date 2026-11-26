@@ -170,7 +170,8 @@ mute = "off"
 ```
 
 Directions are named from the source chat: `to_mirror` means WhatsApp →
-Telegram only.
+Telegram only. An override's `chat` may be either of a WhatsApp contact's
+forms (phone or LID) once the connector has seen both, like a rule's chats.
 
 ### `[functions]`: providers
 

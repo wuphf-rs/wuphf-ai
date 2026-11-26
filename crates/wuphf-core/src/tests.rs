@@ -3473,6 +3473,28 @@ async fn an_override_beats_the_global_setting() {
 }
 
 #[tokio::test]
+async fn an_override_written_with_the_phone_jid_covers_the_chat_routed_by_its_lid() {
+    const LID: &str = "88887777@lid";
+    let config = RoutingConfig::new(vec![group_rule("dm", LID)], connectors()).with_chat_state(
+        ChatStateSettings {
+            global: wuphf_model::ChatStatePolicy::default(),
+            overrides: vec![(
+                "whatsapp-main:15550001111@s.whatsapp.net".parse().unwrap(),
+                wuphf_model::ChatStatePolicyOverride {
+                    pin: Some(wuphf_model::ChatStateDirection::Off),
+                    ..Default::default()
+                },
+            )],
+        },
+    );
+    let core = Core::new(Arc::new(InMemoryStorage::default()), Arc::new(config));
+    link_phone_to_lid(&core).await;
+    provision_group(&core, LID, "779").await;
+
+    assert!(from_whatsapp(&core, LID, pin(true), false).await.is_empty());
+}
+
+#[tokio::test]
 async fn a_snapshot_sets_the_baseline_silently() {
     let core = state_core(ChatStateSettings::default());
     let (_, telegram) = provision_group(&core, GROUP, "777").await;

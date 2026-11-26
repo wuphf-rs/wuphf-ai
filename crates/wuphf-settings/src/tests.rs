@@ -1383,29 +1383,21 @@ fn switching_a_rules_kind_goes_through_a_draft() {
 
 // ---- Plan 047: chat_state ----
 
-/// A conversation sourced at a WhatsApp group with a Telegram topic.
-fn family_conversation() -> (wuphf_model::Conversation, Vec<wuphf_model::ChatRef>) {
-    let chat = |text: &str| text.parse::<wuphf_model::ChatRef>().unwrap();
-    (
-        wuphf_model::Conversation {
-            id: wuphf_model::ConversationId::new(),
-            rule_id: None,
-            source: chat("whatsapp-main:1@g.us"),
-            endpoints: Vec::new(),
-            title: None,
-            introduced: false,
-        },
-        vec![chat("telegram-main:-100123#57")],
-    )
+/// The chats of a conversation sourced at a WhatsApp group with a Telegram
+/// topic.
+fn family_chats() -> Vec<wuphf_model::KnownChat> {
+    ["whatsapp-main:1@g.us", "telegram-main:-100123#57"]
+        .into_iter()
+        .map(|text| text.parse::<wuphf_model::ChatRef>().unwrap().into())
+        .collect()
 }
 
 fn family_policy(store: &SettingsStore) -> wuphf_model::ChatStatePolicy {
-    let (conversation, endpoints) = family_conversation();
     store
         .current()
         .derived
         .routing
-        .chat_state_policy(&conversation, &endpoints)
+        .chat_state_policy(&family_chats())
 }
 
 #[test]
@@ -1433,14 +1425,13 @@ fn chat_state_is_live() {
         runtime().block_on(async {
             let (store, _) = live_store(&temp_database()).await;
             let live = LiveRouting::new(Arc::clone(&store));
-            let (conversation, endpoints) = family_conversation();
 
             store
                 .set("chat_state.mute", serde_json::json!("off"), None)
                 .await
                 .unwrap();
 
-            let policy = live.routing().chat_state_policy(&conversation, &endpoints);
+            let policy = live.routing().chat_state_policy(&family_chats());
             assert_eq!(policy.mute, wuphf_model::ChatStateDirection::Off);
             assert_eq!(policy.pin, wuphf_model::ChatStateDirection::Both);
         });

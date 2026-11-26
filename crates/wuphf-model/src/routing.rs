@@ -305,6 +305,37 @@ impl From<ChatAddress> for AddressSet {
     }
 }
 
+/// A chat on a connector, named by every address form known for it. What a
+/// setting that names one chat (a `chat_state` override) is matched against,
+/// so it applies whichever of the chat's forms the owner wrote.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct KnownChat {
+    pub connector_id: ConnectorId,
+    pub addresses: AddressSet,
+}
+
+impl KnownChat {
+    /// Whether `chat` is one of this chat's forms. The thread must match
+    /// exactly: a chat without one names the chat itself, not its threads.
+    pub fn is_named_by(&self, chat: &ChatRef) -> bool {
+        chat.connector_id == self.connector_id
+            && self
+                .addresses
+                .iter()
+                .any(|address| *address == chat.address)
+    }
+}
+
+impl From<ChatRef> for KnownChat {
+    /// A chat with no known alternate forms.
+    fn from(chat: ChatRef) -> Self {
+        Self {
+            connector_id: chat.connector_id,
+            addresses: AddressSet::single(chat.address),
+        }
+    }
+}
+
 /// A platform-reported equivalence between two addresses on one connector (e.g.
 /// a WhatsApp phone JID and the LID for the same contact). Recorded whether or
 /// not either address has an [`Endpoint`] yet, which is what lets rule matching

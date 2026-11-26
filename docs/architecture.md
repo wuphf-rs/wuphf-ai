@@ -327,7 +327,9 @@ topics (`wuphf-core/src/chat_state.rs`).
 - **Directions** are named from the source: `chat_state.pin`, `.mute` and
   `.archive` are each `off`, `to_mirror`, `to_source` or `both` (default),
   with per-conversation overrides in `chat_state.chats.<name> = { chat, … }`
-  naming the source chat or the mirror topic. A source-side report is always
+  naming the source chat or the mirror topic, in any address form known for
+  it (matched against the transitive closure of address links, as rule
+  filters are; the thread must match exactly). A source-side report is always
   stored (the profile mirrors the source) and goes to each mirror topic that
   exists when its direction allows `to_mirror`; a mirror-side report is stored
   and goes to the source only when its direction allows `to_source`,
