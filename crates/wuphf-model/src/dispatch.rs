@@ -271,6 +271,12 @@ pub enum IgnoreReason {
     /// Reaction counts equal to those last read, or of a post too old to
     /// update (plan 085).
     UnchangedSummary,
+    /// A message of a kind or from a sender the chat's `[chats]` blocks do
+    /// not mirror (plan 087): dropped before it is stored.
+    Skipped,
+    /// An edit, delete, reaction or receipt the chat's `[chats]` blocks do
+    /// not let cross in this direction (plan 087): recorded, not sent on.
+    Held,
 }
 
 /// The `author_id` stamped on owner messages. Platforms deliver the message

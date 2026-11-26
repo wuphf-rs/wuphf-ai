@@ -21,8 +21,9 @@ use std::collections::{HashMap, HashSet};
 
 use thiserror::Error;
 use wuphf_model::{
-    Action, ChatRef, ChatSelector, ChatSettings, ChatSettingsBlock, Conversation, ConversationId,
-    Dispatch, EndpointId, KnownChat, Rendering,
+    Action, ChatAddress, ChatRef, ChatSelector, ChatSettings, ChatSettingsBlock,
+    ChatStateDirection, ChatTarget, Conversation, ConversationId, Dispatch, Endpoint, EndpointId,
+    KnownChat, MessageKind, NewMessage, OWNER_AUTHOR, Rendering,
 };
 use wuphf_storage::Storage;
 
@@ -294,6 +295,100 @@ where
             dispatch.rendering = (!rendering.is_empty()).then_some(rendering);
         }
         Ok(())
+    }
+
+    /// Whether a new message from `origin` is not mirrored (phase 3): it
+    /// comes from the conversation's source side and is a kind the
+    /// conversation's blocks `skip`, or from a sender they leave out. The
+    /// owner's own messages are never left out by sender.
+    pub(crate) async fn message_skipped(
+        &self,
+        routing: &RoutingConfig,
+        conversation_id: ConversationId,
+        origin: &Endpoint,
+        message: &NewMessage,
+    ) -> Result<bool, CoreError> {
+        if routing.chat_settings().blocks().is_empty() {
+            return Ok(false);
+        }
+        let Some(conversation) = self.storage.conversation(conversation_id).await? else {
+            return Ok(false);
+        };
+        if !self.is_source_side(&conversation, origin).await? {
+            return Ok(false);
+        }
+        let settings = self.conversation_settings(routing, &conversation).await?;
+        if let Some(skip) = &settings.skip
+            && MessageKind::of(&message.attachments)
+                .iter()
+                .all(|kind| skip.contains(kind))
+        {
+            return Ok(true);
+        }
+        if settings.senders_only.is_none() && settings.senders_except.is_none() {
+            return Ok(false);
+        }
+        let sender = message
+            .participant
+            .as_deref()
+            .filter(|participant| !participant.is_empty())
+            .unwrap_or(&message.author_id);
+        let account = message.author_account.as_deref().unwrap_or(sender);
+        if sender == OWNER_AUTHOR || routing.is_owner(&origin.connector_id, account, false) {
+            return Ok(false);
+        }
+        let sender = known_chat(
+            &*self.storage,
+            &ChatRef {
+                connector_id: origin.connector_id.clone(),
+                address: ChatAddress::new(sender, None),
+            },
+        )
+        .await?;
+        let listed = |chats: &[ChatTarget]| chats.iter().any(|chat| sender.is_named_by(&chat.0));
+        Ok(settings
+            .senders_only
+            .as_deref()
+            .is_some_and(|only| !listed(only))
+            || settings.senders_except.as_deref().is_some_and(listed))
+    }
+
+    /// Whether a follow-up (an edit, a delete, a reaction, a receipt) from
+    /// `origin` crosses to the conversation's other chats: as the direction
+    /// `pick` reads from its settings allows, both ways when none is set.
+    pub(crate) async fn follow_up_crosses(
+        &self,
+        routing: &RoutingConfig,
+        conversation_id: ConversationId,
+        origin: &Endpoint,
+        pick: fn(&ChatSettings) -> Option<ChatStateDirection>,
+    ) -> Result<bool, CoreError> {
+        if routing.chat_settings().blocks().is_empty() {
+            return Ok(true);
+        }
+        let Some(conversation) = self.storage.conversation(conversation_id).await? else {
+            return Ok(true);
+        };
+        let settings = self.conversation_settings(routing, &conversation).await?;
+        let Some(direction) = pick(&settings) else {
+            return Ok(true);
+        };
+        let from_source = self.is_source_side(&conversation, origin).await?;
+        Ok(direction.allows(from_source))
+    }
+
+    /// Whether `origin` is the conversation's source chat, in any of its
+    /// address forms, rather than one of its mirror chats.
+    async fn is_source_side(
+        &self,
+        conversation: &Conversation,
+        origin: &Endpoint,
+    ) -> Result<bool, CoreError> {
+        let source = known_chat(&*self.storage, &conversation.source).await?;
+        Ok(source.is_named_by(&ChatRef {
+            connector_id: origin.connector_id.clone(),
+            address: origin.address(),
+        }))
     }
 
     /// `center` with every address form known for it, the conversation's

@@ -133,6 +133,29 @@ pub struct ChatRef {
 /// chat ids often do). Inside the chat and thread parts `%` is written `%25`
 /// and `#` is written `%23`, so the thread separator is unambiguous. Stored
 /// JSON does not use this form: `ChatRef` still serializes as fields.
+/// A chat as the config file and the settings store write it: one string,
+/// `connector:chat`, optionally `#thread` (see [`ChatRef`]'s `Display`).
+/// Stored message data keeps `ChatRef`'s field shape.
+#[derive(Debug, Clone, PartialEq, Eq)]
+#[cfg_attr(feature = "describe", derive(botconf::Describe))]
+#[cfg_attr(feature = "describe", botconf(kind = botconf::describe::ValueKind::Text))]
+pub struct ChatTarget(pub ChatRef);
+
+impl Serialize for ChatTarget {
+    fn serialize<S: serde::Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
+        serializer.collect_str(&self.0)
+    }
+}
+
+impl<'de> Deserialize<'de> for ChatTarget {
+    fn deserialize<D: serde::Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
+        let text = String::deserialize(deserializer)?;
+        text.parse()
+            .map(ChatTarget)
+            .map_err(serde::de::Error::custom)
+    }
+}
+
 impl fmt::Display for ChatRef {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         write!(

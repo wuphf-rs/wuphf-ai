@@ -212,7 +212,15 @@ kind = "many-to-one"
 # Required.
 source_connector = "instagram-main"
 
-# A chat, written `connector:chat`, optionally `#thread`.
+# The text form of a chat reference, `connector:chat` or
+# `connector:chat#thread`, as the config file and the settings panel write it.
+# The connector ends at the first `:` (connector ids may not contain one; chat
+# ids often do). Inside the chat and thread parts `%` is written `%25` and `#`
+# is written `%23`, so the thread separator is unambiguous. Stored JSON does not
+# use this form: `ChatRef` still serializes as fields. A chat as the config file
+# and the settings store write it: one string, `connector:chat`, optionally
+# `#thread` (see `ChatRef`'s `Display`). Stored message data keeps `ChatRef`'s
+# field shape.
 # Required.
 destination = "telegram-main:telegram:channel:2060340733"
 
@@ -233,7 +241,15 @@ kind = "many-to-one"
 # Required.
 source_connector = "whatsapp-main"
 
-# A chat, written `connector:chat`, optionally `#thread`.
+# The text form of a chat reference, `connector:chat` or
+# `connector:chat#thread`, as the config file and the settings panel write it.
+# The connector ends at the first `:` (connector ids may not contain one; chat
+# ids often do). Inside the chat and thread parts `%` is written `%25` and `#`
+# is written `%23`, so the thread separator is unambiguous. Stored JSON does not
+# use this form: `ChatRef` still serializes as fields. A chat as the config file
+# and the settings store write it: one string, `connector:chat`, optionally
+# `#thread` (see `ChatRef`'s `Display`). Stored message data keeps `ChatRef`'s
+# field shape.
 # Required.
 destination = "telegram-main:telegram:channel:2060340733"
 
@@ -259,6 +275,12 @@ destination = "telegram-main:telegram:channel:2060340733"
 #
 # `keep_mirror_deletes = true`: deleting your message's mirror copy leaves it on
 # the source (by default it is deleted there too, a story included).
+#
+# `skip = ["sticker"]` leaves those kinds of message out, and `senders_only` /
+# `senders_except` (people's direct chats) leave out some people's messages in a
+# group: dropped from the source side, not stored. Your own messages always go.
+# `edits`, `deletes`, `reactions` and `receipts` say which way each crosses,
+# like `pin`.
 #
 # `files`, `max_message_length`, `edit_mode` and `delete_mode` change how copies
 # are rendered, over the target connector's own `[rendering]`: `files =
@@ -326,6 +348,34 @@ stories = false
 # with a notice (Telegram).
 # One of: revoke, tombstone.
 # delete_mode = "revoke"
+
+# The kinds of message from the chat that are not mirrored (dropped, not
+# stored). A message is skipped when every part of it is a skipped kind: a photo
+# with a caption is a photo.
+# skip = []
+
+# In a group, mirror only the messages of these people (their direct chats, in
+# any address form). Your own messages always go.
+# senders_only = []
+
+# In a group, never mirror the messages of these people.
+# senders_except = []
+
+# Which way edits cross between the chat and its mirror.
+# One of: off, to_mirror, to_source, both.
+# edits = "off"
+
+# Which way deletes cross.
+# One of: off, to_mirror, to_source, both.
+# deletes = "off"
+
+# Which way reactions cross.
+# One of: off, to_mirror, to_source, both.
+# reactions = "off"
+
+# Which way delivery and read receipts (👍 / 👀) cross.
+# One of: off, to_mirror, to_source, both.
+# receipts = "off"
 [chats.family]
 
 # The chat, in any of its address forms: a source chat, its mirror topic (with
@@ -376,6 +426,34 @@ receive_only = true
 # with a notice (Telegram).
 # One of: revoke, tombstone.
 # delete_mode = "revoke"
+
+# The kinds of message from the chat that are not mirrored (dropped, not
+# stored). A message is skipped when every part of it is a skipped kind: a photo
+# with a caption is a photo.
+# skip = []
+
+# In a group, mirror only the messages of these people (their direct chats, in
+# any address form). Your own messages always go.
+# senders_only = []
+
+# In a group, never mirror the messages of these people.
+# senders_except = []
+
+# Which way edits cross between the chat and its mirror.
+# One of: off, to_mirror, to_source, both.
+# edits = "off"
+
+# Which way deletes cross.
+# One of: off, to_mirror, to_source, both.
+# deletes = "off"
+
+# Which way reactions cross.
+# One of: off, to_mirror, to_source, both.
+# reactions = "off"
+
+# Which way delivery and read receipts (👍 / 👀) cross.
+# One of: off, to_mirror, to_source, both.
+# receipts = "off"
 [chats.whatsapp]
 
 # The chat, in any of its address forms: a source chat, its mirror topic (with
@@ -426,6 +504,34 @@ keep_mirror_deletes = true
 # with a notice (Telegram).
 # One of: revoke, tombstone.
 # delete_mode = "revoke"
+
+# The kinds of message from the chat that are not mirrored (dropped, not
+# stored). A message is skipped when every part of it is a skipped kind: a photo
+# with a caption is a photo.
+# skip = []
+
+# In a group, mirror only the messages of these people (their direct chats, in
+# any address form). Your own messages always go.
+# senders_only = []
+
+# In a group, never mirror the messages of these people.
+# senders_except = []
+
+# Which way edits cross between the chat and its mirror.
+# One of: off, to_mirror, to_source, both.
+# edits = "off"
+
+# Which way deletes cross.
+# One of: off, to_mirror, to_source, both.
+# deletes = "off"
+
+# Which way reactions cross.
+# One of: off, to_mirror, to_source, both.
+# reactions = "off"
+
+# Which way delivery and read receipts (👍 / 👀) cross.
+# One of: off, to_mirror, to_source, both.
+# receipts = "off"
 
 # Pin, mute and archive sync between a source chat and its mirror topic
 # (Telegram: a pinned topic, the topic's notifications, a closed topic). Muting

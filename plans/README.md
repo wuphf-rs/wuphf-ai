@@ -104,7 +104,7 @@ code).
 | 084 | Post your own WhatsApp stories from Telegram (`/status`, `/status!`, note button, panel; preview + confirm); story mutes; story-copy expiry | P2 | L | 083 | DONE (migration 0024; botconf go/v0.18.0; live test pending the owner; see notes) |
 | 085 | WhatsApp channels (mirror, post to owned, edits/deletes, polled reaction counts as a footer), communities, broadcast-list tag | P2 | L | 083, 084, 086 | DONE (migration 0025; live test pending the owner; see notes) |
 | 086 | Telegram edits that no longer fit as text swap the copy in place (spilled `.txt`, too long, long captions) | P2 | S–M | — | DONE (live test pending the owner; see notes) |
-| 087 | Per-chat settings in one `[chats.<name>]` block (chat / community / connector), rendering hints (media as files), event options (skip kinds, senders, follow-up toggles), typing before a send, mark read, their typing in the topic | P1 | XL | 088 | IN PROGRESS (phases 1–2 done: migration 0027; branch `chat-state-override-aliases`; see notes) |
+| 087 | Per-chat settings in one `[chats.<name>]` block (chat / community / connector), rendering hints (media as files), event options (skip kinds, senders, follow-up toggles), typing before a send, mark read, their typing in the topic | P1 | XL | 088 | IN PROGRESS (phases 1–3 done: migration 0027; branch `chat-state-override-aliases`; see notes) |
 | 088 | Chat pickers offer every chat a connector can see (connectors push their chat list; the panel merges it with observed chats), not only chats with messages since start | P1 | M | — | DONE (migration 0026; branch `chat-state-override-aliases`; live test pending the owner; see notes) |
 
 Status values: TODO | IN PROGRESS | DONE | BLOCKED (with one-line reason) |
@@ -2275,3 +2275,27 @@ From the 2026-10-22 remote-functions design:
     no rendering options and ignores it.
   - Tests: model +0 (fields listed), core +1, runtime +1, settings +1,
     shared rendering +2, Telegram +1, WhatsApp Go +1, whatsapp-rust +2.
+- **087 phase 3 (2026-11-26).** Event options, on branch
+  `chat-state-override-aliases`. Core only: no wire change, no migration.
+  Live test pending the owner.
+  - `[chats]` gains `skip` (`text`, `image`, `video`, `gif`, `audio`,
+    `file`, `sticker`, `animated_sticker`), `senders_only` /
+    `senders_except` (people's direct chats, any address form) and the
+    directions `edits`, `deletes`, `reactions`, `receipts`; each in the
+    panel form.
+  - `Core::message_skipped` runs in `ingest_create` beside the story mute:
+    only for messages from the conversation's source side (its source
+    chat in any form); a message is skipped when every part is a skipped
+    kind; the owner (`me`, or an `owner_ids` account) is never left out by
+    sender. Skipped messages are not stored (`IgnoreReason::Skipped`).
+  - `Core::follow_up_crosses` gates edits, deletes, reactions (including a
+    lone-emoji reply) and receipts by `direction.allows(from_source)`;
+    a held one is recorded at its origin and not routed
+    (`IgnoreReason::Held`). A held reaction does not update the targets'
+    stored owner reactions.
+  - `ChatTarget` moved from wuphf-settings to wuphf-model (re-exported), so
+    the sender lists are typed chats.
+  - Not done (plan P3, step 4): voice notes, view-once and polls. The model
+    has no such flags and the connectors do not report them; skipping them
+    needs connector work first.
+  - Tests: model +1, core +3, settings +1.

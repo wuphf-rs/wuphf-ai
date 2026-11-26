@@ -3647,6 +3647,124 @@ async fn a_copy_carries_its_targets_rendering() {
     );
 }
 
+/// `event` from `participant` in a group.
+fn event_from(chat_id: &str, native_id: &str, participant: &str) -> Event {
+    let mut event = event(WHATSAPP, chat_id, native_id, None);
+    if let EventKind::NewMessage(message) = &mut event.payload {
+        message.participant = Some(participant.into());
+    }
+    event
+}
+
+/// Plan 087 phase 3: a skipped kind from the source is dropped before it is
+/// stored. (Which side a message comes from is the check the edits test
+/// covers both ways.)
+#[tokio::test]
+async fn a_skipped_kind_from_the_source_is_dropped() {
+    use wuphf_model::MessageKind;
+    let core = state_core_with(
+        ChatStatePolicy::default(),
+        vec![block(
+            "family",
+            &format!("{WHATSAPP}:{GROUP}"),
+            ChatSettings {
+                skip: Some(vec![MessageKind::Text]),
+                ..ChatSettings::default()
+            },
+        )],
+    );
+    provision_group(&core, OTHER_GROUP, "778").await;
+    // Skipped, and not stored: the same event again is skipped again rather
+    // than taken for a duplicate.
+    for _ in 0..2 {
+        assert_eq!(
+            core.ingest(event(WHATSAPP, GROUP, "wa-skip", None))
+                .await
+                .unwrap(),
+            IngestOutcome::Ignored(IgnoreReason::Skipped)
+        );
+    }
+    // Another group's text goes.
+    let other = core
+        .ingest(event(WHATSAPP, OTHER_GROUP, "wa-other", None))
+        .await
+        .unwrap();
+    assert_eq!(other.dispatches().len(), 1);
+}
+
+#[tokio::test]
+async fn a_sender_left_out_is_dropped_and_others_go() {
+    let core = state_core_with(
+        ChatStatePolicy::default(),
+        vec![block(
+            "family",
+            &format!("{WHATSAPP}:{GROUP}"),
+            ChatSettings {
+                senders_except: Some(vec![wuphf_model::ChatTarget(
+                    format!("{WHATSAPP}:bob@s.whatsapp.net").parse().unwrap(),
+                )]),
+                ..ChatSettings::default()
+            },
+        )],
+    );
+    provision_group(&core, GROUP, "777").await;
+    assert_eq!(
+        core.ingest(event_from(GROUP, "wa-bob", "bob@s.whatsapp.net"))
+            .await
+            .unwrap(),
+        IngestOutcome::Ignored(IgnoreReason::Skipped)
+    );
+    let alice = core
+        .ingest(event_from(GROUP, "wa-alice", "alice@s.whatsapp.net"))
+        .await
+        .unwrap();
+    assert_eq!(alice.dispatches().len(), 1);
+}
+
+/// `edits = "to_mirror"`: an edit on the source reaches the topic; one made
+/// in the topic stays there.
+#[tokio::test]
+async fn edits_cross_only_the_way_their_direction_allows() {
+    let core = state_core_with(
+        ChatStatePolicy::default(),
+        vec![block(
+            "family",
+            &format!("{WHATSAPP}:{GROUP}"),
+            ChatSettings {
+                edits: Some(wuphf_model::ChatStateDirection::ToMirror),
+                ..ChatSettings::default()
+            },
+        )],
+    );
+    provision_group(&core, GROUP, "777").await;
+    let from_topic = core
+        .ingest(edit_event(
+            TELEGRAM,
+            MIRROR_CHAT,
+            Some("777"),
+            &format!("{GROUP}-tg-1"),
+            Some("changed in the topic"),
+        ))
+        .await
+        .unwrap();
+    assert_eq!(from_topic, IngestOutcome::Ignored(IgnoreReason::Held));
+    let from_group = core
+        .ingest(edit_event(
+            WHATSAPP,
+            GROUP,
+            None,
+            &format!("{GROUP}-1"),
+            Some("changed in the group"),
+        ))
+        .await
+        .unwrap();
+    assert_eq!(from_group.dispatches().len(), 1);
+    assert!(matches!(
+        from_group.dispatches()[0].action,
+        Action::Edit { .. }
+    ));
+}
+
 #[tokio::test]
 async fn a_snapshot_sets_the_baseline_silently() {
     let core = state_core(ChatStatePolicy::default());

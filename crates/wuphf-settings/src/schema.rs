@@ -225,6 +225,36 @@ const CHAT_SETTINGS_FIELDS: &[Field] = &[
         "Deletes",
         Kind::one_of(Choices::fixed(DELETE_MODES), false, true),
     ),
+    Field::new(
+        "skip",
+        "Don't mirror",
+        Kind::set_of(Choices::fixed(MESSAGE_KINDS), false),
+    ),
+    Field::new(
+        "senders_only",
+        "Only these senders",
+        Kind::reference(domains::CHAT, true),
+    ),
+    Field::new(
+        "senders_except",
+        "Not these senders",
+        Kind::reference(domains::CHAT, true),
+    ),
+    Field::new("edits", "Edits cross", OPTIONAL_DIRECTION),
+    Field::new("deletes", "Deletes cross", OPTIONAL_DIRECTION),
+    Field::new("reactions", "Reactions cross", OPTIONAL_DIRECTION),
+    Field::new("receipts", "Receipts (👍 👀) cross", OPTIONAL_DIRECTION),
+];
+/// The kinds of message a block can leave out.
+const MESSAGE_KINDS: &[FixedChoice] = &[
+    FixedChoice::new("text", "Text"),
+    FixedChoice::new("image", "Photos"),
+    FixedChoice::new("video", "Videos"),
+    FixedChoice::new("gif", "GIFs"),
+    FixedChoice::new("audio", "Audio"),
+    FixedChoice::new("file", "Files"),
+    FixedChoice::new("sticker", "Stickers"),
+    FixedChoice::new("animated_sticker", "Animated stickers"),
 ];
 /// The media a block can send as files.
 const MEDIA_KINDS: &[FixedChoice] = &[

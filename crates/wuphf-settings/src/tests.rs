@@ -1525,6 +1525,42 @@ fn a_rendering_block_is_live() {
     });
 }
 
+/// Plan 087 phase 3: event options load from what the panel stores.
+#[test]
+fn an_event_options_block_is_live() {
+    Jail::expect_with(|_| {
+        runtime().block_on(async {
+            let (store, _) = live_store(&temp_database()).await;
+            let live = LiveRouting::new(Arc::clone(&store));
+            store
+                .set(
+                    "chats.family",
+                    serde_json::json!({
+                        "chat": "whatsapp-main:1@g.us",
+                        "skip": ["sticker", "animated_sticker"],
+                        "senders_except": ["whatsapp-main:15550001111@s.whatsapp.net"],
+                        "reactions": "to_mirror",
+                    }),
+                    None,
+                )
+                .await
+                .unwrap();
+            let settings = family_settings(&live.routing());
+            use wuphf_model::{ChatStateDirection, MessageKind};
+            assert_eq!(
+                settings.skip,
+                Some(vec![MessageKind::Sticker, MessageKind::AnimatedSticker])
+            );
+            assert_eq!(
+                settings.senders_except.map(|chats| chats[0].0.to_string()),
+                Some("whatsapp-main:15550001111@s.whatsapp.net".into())
+            );
+            assert_eq!(settings.reactions, Some(ChatStateDirection::ToMirror));
+        });
+        Ok(())
+    });
+}
+
 #[test]
 fn a_chats_block_names_a_chat_or_a_connector() {
     Jail::expect_with(|_| {

@@ -5,7 +5,10 @@
 
 use serde::{Deserialize, Serialize};
 
-use crate::{ChatRef, ChatStateDirection, ChatStatePolicy, ConnectorId};
+use crate::{
+    Attachment, AttachmentKind, ChatRef, ChatStateDirection, ChatStatePolicy, ChatTarget,
+    ConnectorId,
+};
 
 /// What a block applies to.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -95,6 +98,64 @@ chat_settings! {
     /// How a delete reaches a copy: `revoke` deletes it, `tombstone` replies
     /// to it with a notice (Telegram).
     delete_mode: DeleteMode,
+    /// The kinds of message from the chat that are not mirrored (dropped,
+    /// not stored). A message is skipped when every part of it is a skipped
+    /// kind: a photo with a caption is a photo.
+    skip: Vec<MessageKind>,
+    /// In a group, mirror only the messages of these people (their direct
+    /// chats, in any address form). Your own messages always go.
+    #[cfg_attr(feature = "describe", botconf(domain = "wuphf.chat"))]
+    senders_only: Vec<ChatTarget>,
+    /// In a group, never mirror the messages of these people.
+    #[cfg_attr(feature = "describe", botconf(domain = "wuphf.chat"))]
+    senders_except: Vec<ChatTarget>,
+    /// Which way edits cross between the chat and its mirror.
+    edits: ChatStateDirection,
+    /// Which way deletes cross.
+    deletes: ChatStateDirection,
+    /// Which way reactions cross.
+    reactions: ChatStateDirection,
+    /// Which way delivery and read receipts (👍 / 👀) cross.
+    receipts: ChatStateDirection,
+}
+
+/// A kind of message, for `skip`.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[cfg_attr(feature = "describe", derive(botconf::Describe))]
+#[serde(rename_all = "snake_case")]
+pub enum MessageKind {
+    /// Text only.
+    Text,
+    Image,
+    Video,
+    /// An animated video.
+    Gif,
+    Audio,
+    File,
+    Sticker,
+    AnimatedSticker,
+}
+
+impl MessageKind {
+    /// The kinds a message is made of: each attachment's, or text when it
+    /// has none.
+    pub fn of(attachments: &[Attachment]) -> Vec<Self> {
+        if attachments.is_empty() {
+            return vec![Self::Text];
+        }
+        attachments
+            .iter()
+            .map(|attachment| match (&attachment.kind, attachment.animated) {
+                (AttachmentKind::Image, _) => Self::Image,
+                (AttachmentKind::Video, true) => Self::Gif,
+                (AttachmentKind::Video, false) => Self::Video,
+                (AttachmentKind::Audio, _) => Self::Audio,
+                (AttachmentKind::File, _) => Self::File,
+                (AttachmentKind::Sticker, true) => Self::AnimatedSticker,
+                (AttachmentKind::Sticker, false) => Self::Sticker,
+            })
+            .collect()
+    }
 }
 
 /// A kind of media that can be sent as a file.
@@ -254,6 +315,33 @@ mod tests {
     }
 
     #[test]
+    fn a_message_is_its_attachments_kinds_or_text() {
+        let attachment = |kind, animated| Attachment {
+            media_id: crate::MediaId::new(),
+            kind,
+            file_name: None,
+            mime_type: None,
+            size_bytes: None,
+            animated,
+        };
+        assert_eq!(MessageKind::of(&[]), [MessageKind::Text]);
+        assert_eq!(
+            MessageKind::of(&[
+                attachment(AttachmentKind::Image, false),
+                attachment(AttachmentKind::Video, true),
+                attachment(AttachmentKind::Sticker, true),
+                attachment(AttachmentKind::Sticker, false),
+            ]),
+            [
+                MessageKind::Image,
+                MessageKind::Gif,
+                MessageKind::AnimatedSticker,
+                MessageKind::Sticker
+            ]
+        );
+    }
+
+    #[test]
     fn every_field_is_listed() {
         assert_eq!(
             ChatSettings::FIELDS,
@@ -268,6 +356,13 @@ mod tests {
                 "max_message_length",
                 "edit_mode",
                 "delete_mode",
+                "skip",
+                "senders_only",
+                "senders_except",
+                "edits",
+                "deletes",
+                "reactions",
+                "receipts",
             ]
         );
     }

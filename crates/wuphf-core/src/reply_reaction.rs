@@ -100,6 +100,13 @@ where
             .message(parent)
             .await?
             .ok_or(CoreError::ReactionTargetNotStored(parent))?;
+        // A reaction by reply follows the chat's `reactions` direction too.
+        if !self.reactions_cross(routing, origin, &parent).await? {
+            self.storage
+                .set_reaction(parent.id, origin.id, &change.key(), emoji)
+                .await?;
+            return Ok(IngestOutcome::Ignored(IgnoreReason::Held));
+        }
         let mut routed = self
             .reaction_changed(routing, origin, &parent, change)
             .await?;

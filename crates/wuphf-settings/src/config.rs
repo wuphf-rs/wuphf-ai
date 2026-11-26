@@ -3,13 +3,14 @@
 
 use botconf::Describe;
 use botconf::describe::Description;
-use serde::{Deserialize, Deserializer, Serialize, Serializer};
+use serde::{Deserialize, Serialize, Serializer};
 use std::collections::BTreeMap;
 use std::fmt;
 use std::net::SocketAddr;
 use wuphf_functions::FunctionsConfig;
+pub use wuphf_model::ChatTarget;
 use wuphf_model::{
-    ChatAddress, ChatFilter, ChatRef, ChatSettings, ChatStateDirection, ConnectorId, RuleKind,
+    ChatAddress, ChatFilter, ChatSettings, ChatStateDirection, ConnectorId, RuleKind,
 };
 use wuphf_update::config::UpdatesConfig;
 
@@ -167,6 +168,12 @@ pub struct Configuration {
     /// `keep_mirror_deletes = true`: deleting your message's mirror copy
     /// leaves it on the source (by default it is deleted there too, a story
     /// included).
+    ///
+    /// `skip = ["sticker"]` leaves those kinds of message out, and
+    /// `senders_only` / `senders_except` (people's direct chats) leave out
+    /// some people's messages in a group: dropped from the source side, not
+    /// stored. Your own messages always go. `edits`, `deletes`, `reactions`
+    /// and `receipts` say which way each crosses, like `pin`.
     ///
     /// `files`, `max_message_length`, `edit_mode` and `delete_mode` change
     /// how copies are rendered, over the target connector's own
@@ -366,28 +373,6 @@ pub struct ChatSettingsEntry {
     pub connector: Option<String>,
     #[serde(flatten)]
     pub settings: ChatSettings,
-}
-
-/// A chat, written `connector:chat`, optionally `#thread`.
-// The config file and the settings store's form (see `ChatRef`'s `Display`);
-// stored message data keeps `ChatRef`'s field shape.
-#[derive(Debug, Clone, PartialEq, Eq, Describe)]
-#[botconf(kind = ValueKind::Text)]
-pub struct ChatTarget(pub ChatRef);
-
-impl Serialize for ChatTarget {
-    fn serialize<S: Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
-        serializer.collect_str(&self.0)
-    }
-}
-
-impl<'de> Deserialize<'de> for ChatTarget {
-    fn deserialize<D: Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
-        let text = String::deserialize(deserializer)?;
-        text.parse()
-            .map(ChatTarget)
-            .map_err(serde::de::Error::custom)
-    }
 }
 
 /// One routing rule, as written under `[rules.<id>]`. The id is the key.

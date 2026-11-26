@@ -48,6 +48,14 @@ where
         if story && self.story_muted(routing, &origin, &inbound).await? {
             return Ok(IngestOutcome::Ignored(IgnoreReason::Muted));
         }
+        // A kind or a sender the chat's [chats] blocks leave out (plan 087)
+        // is dropped before it is stored too.
+        if self
+            .message_skipped(routing, conversation_id, &origin, &inbound)
+            .await?
+        {
+            return Ok(IngestOutcome::Ignored(IgnoreReason::Skipped));
+        }
 
         // Resolve the reply parent best-effort: a reply to a message the bridge
         // never saw (sent before startup, or never mirrored) simply loses its
@@ -504,6 +512,13 @@ where
                 .ingest_reply_reaction(routing, &origin, parent, &message, &native_id, emoji)
                 .await;
         }
+        let origin = self.storage.endpoint(origin_endpoint).await?;
+        if !self
+            .follow_up_crosses(routing, message.conversation_id, &origin, |s| s.edits)
+            .await?
+        {
+            return Ok(IngestOutcome::Ignored(IgnoreReason::Held));
+        }
 
         let mut routed = self
             .with_routing(routing)
@@ -553,6 +568,13 @@ where
                 .ingest_reply_reaction(routing, &origin, parent, &message, &native_id, None)
                 .await;
         }
+        let origin = self.storage.endpoint(origin_endpoint).await?;
+        if !self
+            .follow_up_crosses(routing, message.conversation_id, &origin, |s| s.deletes)
+            .await?
+        {
+            return Ok(IngestOutcome::Ignored(IgnoreReason::Held));
+        }
 
         let routed = self
             .with_routing(routing)
@@ -592,6 +614,17 @@ where
             .await?;
         if previous == change.emoji {
             return Ok(IngestOutcome::Ignored(IgnoreReason::RedundantReaction));
+        }
+        if !self.reactions_cross(routing, origin, &message).await? {
+            self.storage
+                .set_reaction(
+                    message_id,
+                    origin.id,
+                    &change.key(),
+                    change.emoji.as_deref(),
+                )
+                .await?;
+            return Ok(IngestOutcome::Ignored(IgnoreReason::Held));
         }
         let routed = self
             .reaction_changed(routing, origin, &message, change)
@@ -662,6 +695,19 @@ where
         if changes.is_empty() {
             return Ok(IngestOutcome::Ignored(IgnoreReason::RedundantReaction));
         }
+        if !self.reactions_cross(routing, origin, &message).await? {
+            for change in changes {
+                self.storage
+                    .set_reaction(
+                        message_id,
+                        origin.id,
+                        &change.key(),
+                        change.emoji.as_deref(),
+                    )
+                    .await?;
+            }
+            return Ok(IngestOutcome::Ignored(IgnoreReason::Held));
+        }
 
         let mut routed = Vec::new();
         for change in changes {
@@ -728,6 +774,18 @@ where
         Ok(kept)
     }
 
+    /// Whether reactions from `origin` cross to `message`'s other copies, as
+    /// the conversation's `reactions` direction allows (plan 087).
+    pub(crate) async fn reactions_cross(
+        &self,
+        routing: &Arc<RoutingConfig>,
+        origin: &Endpoint,
+        message: &Message,
+    ) -> Result<bool, CoreError> {
+        self.follow_up_crosses(routing, message.conversation_id, origin, |s| s.reactions)
+            .await
+    }
+
     /// `reactor`'s stored reaction on `message`'s copy at `endpoint`.
     pub(crate) async fn stored_reaction(
         &self,
@@ -776,6 +834,13 @@ where
         else {
             return Ok(IngestOutcome::Ignored(IgnoreReason::Unmatched));
         };
+        let observer = self.storage.endpoint(observer_endpoint).await?;
+        if !self
+            .follow_up_crosses(routing, message.conversation_id, &observer, |s| s.receipts)
+            .await?
+        {
+            return Ok(IngestOutcome::Ignored(IgnoreReason::Held));
+        }
 
         let routed = self
             .with_routing(routing)

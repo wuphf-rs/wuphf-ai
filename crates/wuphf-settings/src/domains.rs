@@ -135,6 +135,8 @@ mod tests {
                 "notify",
                 "chats.chat",
                 "chats.connector",
+                "chats.senders_only",
+                "chats.senders_except",
             ]
         );
     }

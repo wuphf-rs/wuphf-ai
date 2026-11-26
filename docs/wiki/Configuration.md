@@ -189,6 +189,12 @@ keep_mirror_deletes = true      # deleting a mirror copy keeps the source messag
 chat = "whatsapp-main:120363022222222222@g.us"
 files = ["image", "video"]      # send them as documents: no recompression
 
+[chats.neighbours]
+chat = "whatsapp-main:120363033333333333@g.us"
+skip = ["sticker", "animated_sticker"]   # text image video gif audio file sticker animated_sticker
+senders_except = ["whatsapp-main:15550009999@s.whatsapp.net"]  # or senders_only = [...]
+reactions = "to_mirror"         # edits, deletes, reactions, receipts: off, to_mirror, to_source, both
+
 [chats.telegram]
 connector = "telegram-main"
 max_message_length = 0          # never turn long text into a file there
@@ -196,6 +202,14 @@ edit_mode = "repost"            # in_place or repost
 delete_mode = "tombstone"       # revoke or tombstone
 ```
 
+- `skip`, `senders_only` and `senders_except` leave messages from the
+  source chat out: they are dropped, not stored, so changing the setting
+  later brings none back. A message is skipped when every part of it is a
+  skipped kind (a photo with a caption is a photo). Your own messages are
+  never left out by sender, and nothing you write in the mirror is skipped.
+- `edits`, `deletes`, `reactions` and `receipts` (the 👍 / 👀 on copies)
+  cross as their direction says; a held one is still recorded where it
+  happened. A reaction by lone-emoji reply counts as a reaction.
 - `files` (`image`, `video`, `gif`, `audio`), `max_message_length`,
   `edit_mode` and `delete_mode` change how copies look, over the target
   connector's `[rendering]`. They are read from the side a copy goes to: a
