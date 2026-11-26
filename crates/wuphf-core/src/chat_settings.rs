@@ -1,0 +1,555 @@
+//! Per-chat settings (plan 087): which `[chats.<name>]` blocks apply to a
+//! conversation, and what they set.
+//!
+//! A block names a chat (in any address form: a source chat, a mirror topic,
+//! or a community covering its members) or a connector. For each setting the
+//! most specific block wins, in this order:
+//!
+//! 1. a chat block naming the source chat;
+//! 2. a chat block naming one of its mirror chats (topics);
+//! 3. a chat block naming the source chat's community;
+//! 4. a connector block for the source chat's connector;
+//! 5. a connector block for a mirror chat's connector;
+//!
+//! then the global value. Two blocks with the same selector setting the same
+//! field are refused when the config loads ([`ChatSettingsTable::new`]). Two
+//! blocks of one rank that meet only here (one names the chat's phone JID,
+//! the other its LID) clash: neither applies for that field, the next rank
+//! does, and the owner hears about it once ([`Core::settings_notices`]).
+
+use std::collections::HashSet;
+
+use thiserror::Error;
+use wuphf_model::{
+    ChatRef, ChatSelector, ChatSettings, ChatSettingsBlock, Conversation, Dispatch, KnownChat,
+};
+use wuphf_storage::Storage;
+
+use crate::config::RoutingConfig;
+use crate::resolve::known_chat;
+use crate::{Core, CoreError};
+
+/// Every `[chats]` block, checked.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct ChatSettingsTable {
+    blocks: Vec<ChatSettingsBlock>,
+}
+
+/// Why the `[chats]` blocks cannot load.
+#[derive(Debug, Error, PartialEq, Eq)]
+pub enum ChatSettingsError {
+    #[error(
+        "[chats.{first}] and [chats.{second}] name the same chat and both set {field}: \
+         keep {field} in one of them"
+    )]
+    Clash {
+        first: String,
+        second: String,
+        field: &'static str,
+    },
+}
+
+/// The chats a conversation is made of, each with every address form known
+/// for it.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct ConversationChats {
+    pub source: KnownChat,
+    /// Its other chats (mirror topics), not the source under another form.
+    pub mirrors: Vec<KnownChat>,
+    /// The community the source chat belongs to, if the connector reported one.
+    pub community: Option<ChatRef>,
+}
+
+/// Two blocks of one rank that both set `field` for one conversation.
+#[derive(Clone, Debug, PartialEq, Eq, Hash)]
+pub struct SettingsClash {
+    pub field: &'static str,
+    /// The blocks' names, sorted.
+    pub blocks: Vec<String>,
+}
+
+/// The settings that apply to a conversation, and the clashes met on the way.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct ResolvedSettings {
+    pub settings: ChatSettings,
+    pub clashes: Vec<SettingsClash>,
+}
+
+impl ChatSettingsTable {
+    /// The blocks, refused when two with the same selector set one field.
+    pub fn new(blocks: Vec<ChatSettingsBlock>) -> Result<Self, ChatSettingsError> {
+        for (i, first) in blocks.iter().enumerate() {
+            for second in &blocks[i + 1..] {
+                if first.selector != second.selector {
+                    continue;
+                }
+                let theirs = second.settings.set_fields();
+                if let Some(field) = first
+                    .settings
+                    .set_fields()
+                    .into_iter()
+                    .find(|field| theirs.contains(field))
+                {
+                    return Err(ChatSettingsError::Clash {
+                        first: first.name.clone(),
+                        second: second.name.clone(),
+                        field,
+                    });
+                }
+            }
+        }
+        Ok(Self { blocks })
+    }
+
+    pub fn blocks(&self) -> &[ChatSettingsBlock] {
+        &self.blocks
+    }
+
+    /// Whether any block sets a setting `matches` accepts.
+    pub fn any(&self, matches: impl Fn(&ChatSettings) -> bool) -> bool {
+        self.blocks.iter().any(|block| matches(&block.settings))
+    }
+
+    /// The settings of `chats`, rank by rank (see the module docs).
+    pub fn resolve(&self, chats: &ConversationChats) -> ResolvedSettings {
+        let names_source = |selector: &ChatSelector| matches!(selector, ChatSelector::Chat(chat) if chats.source.is_named_by(chat));
+        let names_mirror = |selector: &ChatSelector| {
+            matches!(selector, ChatSelector::Chat(chat)
+                if chats.mirrors.iter().any(|mirror| mirror.is_named_by(chat)))
+        };
+        let names_community = |selector: &ChatSelector| {
+            matches!((selector, &chats.community), (ChatSelector::Chat(chat), Some(community))
+                if chat.connector_id == community.connector_id
+                    && chat.address.thread_id.is_none()
+                    && chat.address.chat_id == community.address.chat_id)
+        };
+        let source_connector = |selector: &ChatSelector| matches!(selector, ChatSelector::Connector(id) if *id == chats.source.connector_id);
+        let mirror_connector = |selector: &ChatSelector| {
+            matches!(selector, ChatSelector::Connector(id)
+                if chats.mirrors.iter().any(|mirror| mirror.connector_id == *id))
+        };
+        let ranks: [&dyn Fn(&ChatSelector) -> bool; 5] = [
+            &names_source,
+            &names_mirror,
+            &names_community,
+            &source_connector,
+            &mirror_connector,
+        ];
+
+        let mut resolved = ResolvedSettings::default();
+        let mut used = vec![false; self.blocks.len()];
+        for rank in ranks {
+            // A block counts at the first rank that matches it.
+            let indices: Vec<usize> = (0..self.blocks.len())
+                .filter(|&i| !used[i] && rank(&self.blocks[i].selector))
+                .collect();
+            let matched: Vec<&ChatSettingsBlock> = indices
+                .iter()
+                .map(|&i| {
+                    used[i] = true;
+                    &self.blocks[i]
+                })
+                .collect();
+            let mut clashing = Vec::new();
+            for &field in ChatSettings::FIELDS {
+                let mut setters: Vec<String> = matched
+                    .iter()
+                    .filter(|block| block.settings.set_fields().contains(&field))
+                    .map(|block| block.name.clone())
+                    .collect();
+                if setters.len() > 1 {
+                    setters.sort();
+                    resolved.clashes.push(SettingsClash {
+                        field,
+                        blocks: setters,
+                    });
+                    clashing.push(field);
+                }
+            }
+            let mut level = ChatSettings::default();
+            for block in matched {
+                level.fill_from(&block.settings, &clashing);
+            }
+            resolved.settings.fill_from(&level, &[]);
+        }
+        resolved
+    }
+}
+
+/// Clashes met while resolving, reported to the owner once each.
+#[derive(Debug, Default)]
+pub(crate) struct ClashLog {
+    reported: HashSet<SettingsClash>,
+    pending: Vec<SettingsClash>,
+}
+
+impl ClashLog {
+    fn record(&mut self, clashes: Vec<SettingsClash>) {
+        for clash in clashes {
+            if self.reported.insert(clash.clone()) {
+                self.pending.push(clash);
+            }
+        }
+    }
+}
+
+impl<S> Core<S>
+where
+    S: Storage,
+{
+    /// The settings that apply to a conversation: its source, its other
+    /// chats (with every address form known for each) and the source's
+    /// community, resolved against `routing`'s blocks. Clashes are kept for
+    /// [`Self::settings_notices`].
+    pub(crate) async fn conversation_settings(
+        &self,
+        routing: &RoutingConfig,
+        conversation: &Conversation,
+    ) -> Result<ChatSettings, CoreError> {
+        let source = known_chat(&*self.storage, &conversation.source).await?;
+        let mut mirrors = Vec::new();
+        for endpoint_id in &conversation.endpoints {
+            let endpoint = self.storage.endpoint(*endpoint_id).await?;
+            let chat = known_chat(
+                &*self.storage,
+                &ChatRef {
+                    connector_id: endpoint.connector_id.clone(),
+                    address: endpoint.address(),
+                },
+            )
+            .await?;
+            // The source's own endpoint, under whichever form it was minted.
+            let is_source = chat.connector_id == source.connector_id
+                && chat
+                    .addresses
+                    .iter()
+                    .any(|form| source.addresses.iter().any(|known| known == form));
+            if !is_source {
+                mirrors.push(chat);
+            }
+        }
+        let community = self
+            .storage
+            .chat_profile(
+                &conversation.source.connector_id,
+                &conversation.source.address.chat_id,
+            )
+            .await?
+            .and_then(|profile| profile.community)
+            .map(|community| ChatRef {
+                connector_id: conversation.source.connector_id.clone(),
+                address: community.address(),
+            });
+        Ok(self.resolve_settings(
+            routing,
+            &ConversationChats {
+                source,
+                mirrors,
+                community,
+            },
+        ))
+    }
+
+    /// The settings of one chat on its own (a story author's direct chat):
+    /// its blocks and its connector's.
+    pub(crate) async fn chat_settings(
+        &self,
+        routing: &RoutingConfig,
+        chat: &ChatRef,
+    ) -> Result<ChatSettings, CoreError> {
+        let source = known_chat(&*self.storage, chat).await?;
+        Ok(self.resolve_settings(
+            routing,
+            &ConversationChats {
+                source,
+                mirrors: Vec::new(),
+                community: None,
+            },
+        ))
+    }
+
+    fn resolve_settings(&self, routing: &RoutingConfig, chats: &ConversationChats) -> ChatSettings {
+        let resolved = routing.chat_settings().resolve(chats);
+        if !resolved.clashes.is_empty() {
+            self.clashes
+                .lock()
+                .expect("clash log poisoned")
+                .record(resolved.clashes);
+        }
+        resolved.settings
+    }
+
+    /// One owner notice per clash met since the last call (each clash once
+    /// per run), returning the dispatches to deliver.
+    pub async fn settings_notices(&self, timestamp_ms: i64) -> Result<Vec<Dispatch>, CoreError> {
+        let pending = std::mem::take(&mut self.clashes.lock().expect("clash log poisoned").pending);
+        let mut dispatches = Vec::new();
+        for clash in pending {
+            dispatches.extend(self.announce(&clash_text(&clash), timestamp_ms).await?);
+        }
+        Ok(dispatches)
+    }
+}
+
+fn clash_text(clash: &SettingsClash) -> String {
+    let blocks = clash
+        .blocks
+        .iter()
+        .map(|name| format!("[chats.{name}]"))
+        .collect::<Vec<_>>()
+        .join(" and ");
+    format!(
+        "⚠️ {blocks} name the same chat under different addresses and both set {field}, \
+         so neither applies there. Keep {field} in one of them.",
+        field = clash.field
+    )
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use wuphf_model::{AddressSet, ChatAddress, ChatStateDirection, ConnectorId};
+
+    fn chat(connector: &str, chat_id: &str, thread: Option<&str>) -> ChatRef {
+        ChatRef {
+            connector_id: ConnectorId(connector.into()),
+            address: ChatAddress::new(chat_id, thread.map(Into::into)),
+        }
+    }
+
+    fn block(name: &str, selector: ChatSelector, settings: ChatSettings) -> ChatSettingsBlock {
+        ChatSettingsBlock {
+            name: name.into(),
+            selector,
+            settings,
+        }
+    }
+
+    fn mute(direction: ChatStateDirection) -> ChatSettings {
+        ChatSettings {
+            mute: Some(direction),
+            ..ChatSettings::default()
+        }
+    }
+
+    fn chats(source: ChatRef, mirrors: Vec<ChatRef>) -> ConversationChats {
+        ConversationChats {
+            source: source.into(),
+            mirrors: mirrors.into_iter().map(Into::into).collect(),
+            community: None,
+        }
+    }
+
+    fn table(blocks: Vec<ChatSettingsBlock>) -> ChatSettingsTable {
+        ChatSettingsTable::new(blocks).unwrap()
+    }
+
+    #[test]
+    fn the_most_specific_block_wins_field_by_field() {
+        let family = chat("whatsapp", "1@g.us", None);
+        let topic = chat("telegram", "-100", Some("57"));
+        let table = table(vec![
+            block(
+                "wa",
+                ChatSelector::Connector(ConnectorId("whatsapp".into())),
+                ChatSettings {
+                    mute: Some(ChatStateDirection::Both),
+                    pin: Some(ChatStateDirection::Off),
+                    keep_mirror_deletes: Some(true),
+                    ..ChatSettings::default()
+                },
+            ),
+            block(
+                "tg",
+                ChatSelector::Connector(ConnectorId("telegram".into())),
+                ChatSettings {
+                    receive_only: Some(true),
+                    keep_mirror_deletes: Some(false),
+                    ..ChatSettings::default()
+                },
+            ),
+            block(
+                "topic",
+                ChatSelector::Chat(topic.clone()),
+                mute(ChatStateDirection::ToMirror),
+            ),
+            block(
+                "family",
+                ChatSelector::Chat(family.clone()),
+                mute(ChatStateDirection::Off),
+            ),
+        ]);
+        let resolved = table.resolve(&chats(family, vec![topic]));
+        assert!(resolved.clashes.is_empty());
+        let settings = resolved.settings;
+        // The source's block beats the topic's; the connector blocks fill in.
+        assert_eq!(settings.mute, Some(ChatStateDirection::Off));
+        assert_eq!(settings.pin, Some(ChatStateDirection::Off));
+        assert_eq!(settings.receive_only, Some(true));
+        // The source's connector beats the mirror's.
+        assert_eq!(settings.keep_mirror_deletes, Some(true));
+    }
+
+    #[test]
+    fn a_mirror_topic_block_beats_the_connector_blocks() {
+        let topic = chat("telegram", "-100", Some("57"));
+        let table = table(vec![
+            block(
+                "wa",
+                ChatSelector::Connector(ConnectorId("whatsapp".into())),
+                mute(ChatStateDirection::Both),
+            ),
+            block(
+                "topic",
+                ChatSelector::Chat(topic.clone()),
+                mute(ChatStateDirection::Off),
+            ),
+        ]);
+        let settings = table
+            .resolve(&chats(chat("whatsapp", "1@g.us", None), vec![topic]))
+            .settings;
+        assert_eq!(settings.mute, Some(ChatStateDirection::Off));
+    }
+
+    #[test]
+    fn a_community_block_covers_its_members_below_their_own() {
+        let street = chat("whatsapp", "9@g.us", None);
+        let table = table(vec![block(
+            "street",
+            ChatSelector::Chat(street.clone()),
+            ChatSettings {
+                receive_only: Some(true),
+                ..ChatSettings::default()
+            },
+        )]);
+        let member = ConversationChats {
+            community: Some(street),
+            ..chats(chat("whatsapp", "1@g.us", None), Vec::new())
+        };
+        assert_eq!(table.resolve(&member).settings.receive_only, Some(true));
+        let outsider = chats(chat("whatsapp", "2@g.us", None), Vec::new());
+        assert_eq!(table.resolve(&outsider).settings.receive_only, None);
+    }
+
+    #[test]
+    fn a_block_matches_any_known_form_and_no_other_thread() {
+        let phone = chat("whatsapp", "1555@s.whatsapp.net", None);
+        let table = table(vec![
+            block(
+                "mom",
+                ChatSelector::Chat(phone.clone()),
+                mute(ChatStateDirection::Off),
+            ),
+            // The forum itself names none of its topics.
+            block(
+                "forum",
+                ChatSelector::Chat(chat("telegram", "-100", None)),
+                ChatSettings {
+                    pin: Some(ChatStateDirection::Off),
+                    ..ChatSettings::default()
+                },
+            ),
+        ]);
+        let source = KnownChat {
+            connector_id: phone.connector_id.clone(),
+            addresses: AddressSet::new(
+                ChatAddress::new("8888@lid", None),
+                vec![phone.address.clone()],
+            ),
+        };
+        let settings = table
+            .resolve(&ConversationChats {
+                source,
+                mirrors: vec![chat("telegram", "-100", Some("57")).into()],
+                community: None,
+            })
+            .settings;
+        assert_eq!(settings.mute, Some(ChatStateDirection::Off));
+        assert_eq!(settings.pin, None);
+    }
+
+    #[test]
+    fn blocks_with_one_selector_may_not_set_one_field() {
+        let family = chat("whatsapp", "1@g.us", None);
+        let error = ChatSettingsTable::new(vec![
+            block(
+                "a",
+                ChatSelector::Chat(family.clone()),
+                mute(ChatStateDirection::Off),
+            ),
+            block(
+                "b",
+                ChatSelector::Chat(family.clone()),
+                mute(ChatStateDirection::Both),
+            ),
+        ])
+        .unwrap_err();
+        assert_eq!(
+            error,
+            ChatSettingsError::Clash {
+                first: "a".into(),
+                second: "b".into(),
+                field: "mute"
+            }
+        );
+        // Different fields merge.
+        let merged = table(vec![
+            block(
+                "a",
+                ChatSelector::Chat(family.clone()),
+                mute(ChatStateDirection::Off),
+            ),
+            block(
+                "b",
+                ChatSelector::Chat(family.clone()),
+                ChatSettings {
+                    receive_only: Some(true),
+                    ..ChatSettings::default()
+                },
+            ),
+        ]);
+        let settings = merged.resolve(&chats(family, Vec::new())).settings;
+        assert_eq!(settings.mute, Some(ChatStateDirection::Off));
+        assert_eq!(settings.receive_only, Some(true));
+    }
+
+    #[test]
+    fn a_clash_found_late_falls_through_to_the_next_rank() {
+        let phone = chat("whatsapp", "1555@s.whatsapp.net", None);
+        let lid = chat("whatsapp", "8888@lid", None);
+        let table = table(vec![
+            block(
+                "by-phone",
+                ChatSelector::Chat(phone.clone()),
+                mute(ChatStateDirection::Off),
+            ),
+            block(
+                "by-lid",
+                ChatSelector::Chat(lid.clone()),
+                mute(ChatStateDirection::ToMirror),
+            ),
+            block(
+                "wa",
+                ChatSelector::Connector(ConnectorId("whatsapp".into())),
+                mute(ChatStateDirection::ToSource),
+            ),
+        ]);
+        let source = KnownChat {
+            connector_id: lid.connector_id.clone(),
+            addresses: AddressSet::new(lid.address.clone(), vec![phone.address.clone()]),
+        };
+        let resolved = table.resolve(&ConversationChats {
+            source,
+            mirrors: Vec::new(),
+            community: None,
+        });
+        assert_eq!(resolved.settings.mute, Some(ChatStateDirection::ToSource));
+        assert_eq!(
+            resolved.clashes,
+            [SettingsClash {
+                field: "mute",
+                blocks: vec!["by-lid".into(), "by-phone".into()],
+            }]
+        );
+    }
+}

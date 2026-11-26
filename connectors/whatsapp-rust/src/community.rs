@@ -1,6 +1,6 @@
 //! WhatsApp communities (plan 085): a group in a community is titled
 //! `[G] Community › Group`, and the core is told which community it belongs
-//! to, so a rule or `receive_only` naming the community covers it. Like the
+//! to, so a rule or a `[chats]` block naming the community covers it. Like the
 //! Go connector's `community.go`.
 
 use whatsapp_rust::wacore::stanza::groups::GroupNotificationAction;

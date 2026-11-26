@@ -26,6 +26,7 @@
 
 mod chat;
 mod chat_directory;
+mod chat_settings;
 mod connector;
 mod dispatch;
 mod health;
@@ -37,6 +38,7 @@ mod token;
 
 pub use chat::*;
 pub use chat_directory::*;
+pub use chat_settings::*;
 pub use connector::*;
 pub use dispatch::*;
 pub use health::*;

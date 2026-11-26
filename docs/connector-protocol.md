@@ -93,7 +93,7 @@ connection dies silently; the SDKs keep retrying with backoff until then.
   - `community { chat_id, title }` (plan 085): the community (a parent chat
     grouping chats, as a WhatsApp community does) the chat belongs to: the
     parent's id and its plain name. An empty `chat_id` says it belongs to
-    none. A rule's chat filter or `receive_only` naming the community covers
+    none. A rule's chat filter or a `[chats]` block naming the community covers
     its member chats, present and future; the info card names it. Report it
     in the snapshot, on a first sighting and when the chat is linked to or
     unlinked from one; the display title then reads `[G] Community › Group`.
@@ -219,7 +219,7 @@ connection dies silently; the SDKs keep retrying with backoff until then.
   target id.
 - `MessageRefusedDispatch` — the bridge did not send the target copy on
   (plan 083): a message or edit typed into a receive-only chat's topic (one
-  whose `posting` takes no messages, or one listed in the core's
+  whose `posting` takes no messages, or one a core `[chats]` block marks
   `receive_only`), or a story quoted outside its poster's chat. Mark the copy
   (Telegram: a 👎 reaction, best effort) and post `reason` as a reply note,
   deleted after `note_ttl_secs` (0 keeps it). Acknowledge with the target id;

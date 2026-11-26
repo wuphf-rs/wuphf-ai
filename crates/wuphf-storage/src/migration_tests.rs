@@ -1031,3 +1031,87 @@ async fn migration_0025_adds_the_reaction_summaries_table() {
     sqlx::query(insert).execute(&pool).await.unwrap();
     assert!(sqlx::query(insert).execute(&pool).await.is_err());
 }
+
+/// Migration 0027 (plan 087) moves the stored overrides of `chat_state.chats`,
+/// `receive_only`, `stories.muted` and `mirror_deletes_kept` into
+/// `chats.<name>` rows and deletes the old rows; other settings are left
+/// alone.
+#[tokio::test]
+async fn migration_0027_moves_stored_overrides_into_chats_blocks() {
+    let pool = database_before(27).await;
+    for (key, value, by) in [
+        (
+            "chat_state.chats.family",
+            r#"{"chat":"whatsapp-main:1@g.us","pin":"off"}"#,
+            Some("704338780"),
+        ),
+        (
+            "receive_only",
+            r#"["whatsapp-main:2@g.us","telegram-main:-100#7"]"#,
+            None,
+        ),
+        (
+            "stories.muted",
+            r#"["whatsapp-main:3@s.whatsapp.net"]"#,
+            None,
+        ),
+        ("mirror_deletes_kept", r#"["whatsapp-main"]"#, None),
+        ("chat_state.mute", r#""off""#, None),
+    ] {
+        sqlx::query(
+            "INSERT INTO settings (key, value, updated_by, updated_at_ms) VALUES (?, ?, ?, 5)",
+        )
+        .bind(key)
+        .bind(value)
+        .bind(by)
+        .execute(&pool)
+        .await
+        .unwrap();
+    }
+
+    MIGRATOR.run(&pool).await.unwrap();
+
+    let rows: Vec<(String, String, Option<String>)> =
+        sqlx::query_as("SELECT key, value, updated_by FROM settings ORDER BY key")
+            .fetch_all(&pool)
+            .await
+            .unwrap();
+    let rows: Vec<(String, serde_json::Value, Option<String>)> = rows
+        .into_iter()
+        .map(|(key, value, by)| (key, serde_json::from_str(&value).unwrap(), by))
+        .collect();
+    let row = |key: &str, value: serde_json::Value, by: Option<&str>| {
+        (key.to_owned(), value, by.map(str::to_owned))
+    };
+    assert_eq!(
+        rows,
+        [
+            row("chat_state.mute", serde_json::json!("off"), None),
+            row(
+                "chats.family",
+                serde_json::json!({ "chat": "whatsapp-main:1@g.us", "pin": "off" }),
+                Some("704338780"),
+            ),
+            row(
+                "chats.keep-deletes-1",
+                serde_json::json!({ "connector": "whatsapp-main", "keep_mirror_deletes": true }),
+                None,
+            ),
+            row(
+                "chats.receive-only-1",
+                serde_json::json!({ "chat": "whatsapp-main:2@g.us", "receive_only": true }),
+                None,
+            ),
+            row(
+                "chats.receive-only-2",
+                serde_json::json!({ "chat": "telegram-main:-100#7", "receive_only": true }),
+                None,
+            ),
+            row(
+                "chats.story-muted-1",
+                serde_json::json!({ "chat": "whatsapp-main:3@s.whatsapp.net", "stories": false }),
+                None,
+            ),
+        ]
+    );
+}

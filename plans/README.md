@@ -104,7 +104,7 @@ code).
 | 084 | Post your own WhatsApp stories from Telegram (`/status`, `/status!`, note button, panel; preview + confirm); story mutes; story-copy expiry | P2 | L | 083 | DONE (migration 0024; botconf go/v0.18.0; live test pending the owner; see notes) |
 | 085 | WhatsApp channels (mirror, post to owned, edits/deletes, polled reaction counts as a footer), communities, broadcast-list tag | P2 | L | 083, 084, 086 | DONE (migration 0025; live test pending the owner; see notes) |
 | 086 | Telegram edits that no longer fit as text swap the copy in place (spilled `.txt`, too long, long captions) | P2 | S–M | — | DONE (live test pending the owner; see notes) |
-| 087 | Per-chat settings in one `[chats.<name>]` block (chat / community / connector), rendering hints (media as files), event options (skip kinds, senders, follow-up toggles), typing before a send, mark read, their typing in the topic | P1 | XL | 088 | TODO (branch `chat-state-override-aliases`) |
+| 087 | Per-chat settings in one `[chats.<name>]` block (chat / community / connector), rendering hints (media as files), event options (skip kinds, senders, follow-up toggles), typing before a send, mark read, their typing in the topic | P1 | XL | 088 | IN PROGRESS (phase 1 done: migration 0027; branch `chat-state-override-aliases`; see notes) |
 | 088 | Chat pickers offer every chat a connector can see (connectors push their chat list; the panel merges it with observed chats), not only chats with messages since start | P1 | M | — | DONE (migration 0026; branch `chat-state-override-aliases`; live test pending the owner; see notes) |
 
 Status values: TODO | IN PROGRESS | DONE | BLOCKED (with one-line reason) |
@@ -2219,3 +2219,35 @@ From the 2026-10-22 remote-functions design:
   - Tests: storage +2, runtime +4, coreclient +4, Instagram +2, WhatsApp Go
     +2, Telegram +1, SDK +3, whatsapp-rust +1. Clippy and vet clean. Every
     Go `vendorHash` moved (proto, coreclient).
+- **087 phase 1 (2026-11-26).** The `[chats.<name>]` framework, on branch
+  `chat-state-override-aliases`. Migration 0027; no wire change. Live test
+  pending the owner.
+  - Model (`chat_settings.rs`): `ChatSelector { Chat, Connector }`,
+    `ChatSettings` (one `chat_settings!` field list drives merging and clash
+    checks; a later phase adds a field there), `ChatSettingsBlock`. Switches
+    load from `true` or the panel's `"true"`. `ChatStatePolicyOverride` is
+    gone.
+  - Core (`chat_settings.rs`): `ChatSettingsTable` refuses two blocks with
+    one selector setting one field; `resolve` ranks source chat > mirror
+    chat > community > source connector > mirror connector > global, field
+    by field, a block counting at its first rank. Blocks of one rank that
+    meet through linked forms clash: neither applies, the clash is queued
+    once per run, and the runtime worker drains `Core::settings_notices`
+    after each work item. `chat_state`, receive-only refusals, mirror-delete
+    keeping and story mutes all read it (`conversation_settings`,
+    `chat_settings`).
+  - Settings: `chats` is a per-entry runtime map with a panel form (chat or
+    connector in one group, so setting one clears the other; every setting
+    optional). `receive_only`, `mirror_deletes_kept`, `stories.muted` and
+    `chat_state.chats` are refused in the file with where each went;
+    migration 0027 moves their stored overrides to `chats.<name>` rows
+    (`receive-only-<n>`, `story-muted-<n>`, `keep-deletes-<n>`, or the old
+    override name).
+  - Planner deviation: no separate `community` selector. A `chat` naming a
+    community covers its groups at the community rank (as `receive_only`
+    did), so stored `receive_only` entries migrate without knowing which ids
+    are communities. The community picker of plan 088's P4 is therefore not
+    needed.
+  - Tests: model +4, core +7 (resolver, notice end to end), settings +4
+    (live block, selector errors, moved options, panel draft), storage +1
+    (migration). Workspace 605, clippy clean.

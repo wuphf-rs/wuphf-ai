@@ -56,8 +56,6 @@ database_url = "sqlite://wuphf.sqlite" # messages, media, settings; relative to 
 # orphan_media_retention_seconds = 86400
 # observer_token = "…"                 # required unless listen is local-only
 notify = ["telegram-main:telegram:user:704338780"]  # where notices go
-# receive_only = ["whatsapp-main:120363000000000000@g.us"]  # nothing sent into these
-# mirror_deletes_kept = ["whatsapp-main"]  # deleting a mirror copy keeps the source message
 ```
 
 Keep `listen` on `127.0.0.1` unless connectors run on other hosts. In that
@@ -66,12 +64,13 @@ case put it behind TLS or a VPN, and set `observer_token`.
 Some chats take nothing from the bridge (plan 083). The connectors report
 them: WhatsApp Status (anything posted there would be a story to every
 contact), channels you don't own or admin, and admin-only groups where
-you're not an admin. List more in `receive_only` (the source chat or its
-mirror topic). A message or an edit typed in such a chat's topic gets 👎 and
-a note that deletes itself after 30 seconds; reactions still go (a reaction
-to a story reaches its poster as an emoji in their DM). By default, deleting
-your message's mirror copy deletes the message on the source too; list a
-source connector in `mirror_deletes_kept` to keep it there.
+you're not an admin. Mark more with `receive_only = true` in a
+[`[chats]` block](#chatsname-per-chat-settings). A message or an edit typed
+in such a chat's topic gets 👎 and a note that deletes itself after 30
+seconds; reactions still go (a reaction to a story reaches its poster as an
+emoji in their DM). By default, deleting your message's mirror copy deletes
+the message on the source too; `keep_mirror_deletes = true` in a `[chats]`
+block keeps it there.
 
 Your own stories (plan 084): reply `/status` to a message in a WhatsApp
 Status topic, or write `/status <text>`. The settings panel opens on a
@@ -82,9 +81,11 @@ preview (who sees it, as your phone's status privacy says) with ✅ Post and
 ```toml
 [stories]
 mirror = true          # mirror stories at all
-muted = ["whatsapp-main:15550001111@s.whatsapp.net"]  # skip their stories
 expire_copies = false  # delete mirror copies 24 h after a story was posted
 ```
+
+To skip one person's stories, set `stories = false` in a `[chats]` block
+naming their direct chat.
 
 Channels (plan 085): every followed channel mirrors into its own topic,
 which takes nothing from you. A channel you own or admin takes posts like
@@ -103,8 +104,8 @@ counts_max_age_days = 30  # posts older than this keep their last counts
 Communities (plan 085): a group in a WhatsApp community is titled
 `[G] Community › Group`, and its info card names the community. Name the
 community (its own id, offered by the setup's chat picker) in a rule's
-`only_chats` or `except_chats`, or in `receive_only`, and it covers every
-group in it, including ones added later.
+`only_chats` or `except_chats`, or in a `[chats]` block, and it covers
+every group in it, including ones added later.
 
 Broadcast lists (plan 085): a broadcast someone sent you shows in their
 DM's topic, tagged `[broadcast]` after their name. Your own broadcast from
@@ -163,15 +164,44 @@ destination = "telegram-main:telegram:channel:2060340733#7"
 pin = "both"        # off, to_mirror, to_source or both
 mute = "both"       # Telegram side needs a user session
 archive = "both"    # archive = closed topic on Telegram
-
-[chat_state.chats.work]          # an override for one conversation; any name
-chat = "whatsapp-main:120363011111111111@g.us"
-mute = "off"
 ```
 
 Directions are named from the source chat: `to_mirror` means WhatsApp →
-Telegram only. An override's `chat` may be either of a WhatsApp contact's
-forms (phone or LID) once the connector has seen both, like a rule's chats.
+Telegram only. A `[chats]` block changes them for one chat.
+
+### `[chats.<name>]`: per-chat settings
+
+```toml
+[chats.family]                  # any name without "."
+chat = "whatsapp-main:120363011111111111@g.us"   # or its topic, or a community
+mute = "off"                    # pin, mute, archive: as in [chat_state]
+receive_only = true             # nothing typed in the mirror is sent there
+
+[chats.aunt]
+chat = "whatsapp-main:15550001111@s.whatsapp.net"
+stories = false                 # don't mirror her stories
+
+[chats.whatsapp]
+connector = "whatsapp-main"     # every chat of the connector
+keep_mirror_deletes = true      # deleting a mirror copy keeps the source message
+```
+
+- A block names a `chat` or a `connector`, never both. A chat may be the
+  source chat, its mirror topic (with `#thread`), or a WhatsApp community,
+  which covers its groups. Either form of a WhatsApp contact (phone or LID)
+  works once the connector has seen both, like a rule's chats.
+- A setting left out takes the next block down. The order, most specific
+  first: the source chat's block, its topic's, its community's, the source
+  connector's, the mirror connector's, then the global value.
+- Two blocks naming the same chat may not set the same setting: the change
+  is refused. If they meet only through two forms of one contact (one by
+  phone, one by LID), neither applies for that setting, and you get one
+  notice.
+- Everything here can be set from `/wuphf` → Chat settings, with pickers for
+  the chat and the connector.
+- `receive_only`, `mirror_deletes_kept`, `stories.muted` and
+  `chat_state.chats` were moved here; a file that still has them is refused
+  with where each went, and stored overrides of them are moved for you.
 
 ### `[functions]`: providers
 
@@ -272,8 +302,8 @@ chats = ["whatsapp-main:120363012345678901@g.us"]
 
 These change while everything runs, without a restart:
 
-- the core's `rules`, `notify`, `receive_only`, `mirror_deletes_kept`,
-  `chat_state`, `stories` and `channels`;
+- the core's `rules`, `notify`, `chats`, `chat_state`, `stories` and
+  `channels`;
 - each connector's runtime keys (`log_level`, `[rendering]`,
   `[sticker_metadata]`, `media_convert_timeout_ms`), under
   `connector_settings.<connector id>`;

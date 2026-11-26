@@ -326,10 +326,16 @@ topics (`wuphf-core/src/chat_state.rs`).
   `2147483647` are -1).
 - **Directions** are named from the source: `chat_state.pin`, `.mute` and
   `.archive` are each `off`, `to_mirror`, `to_source` or `both` (default),
-  with per-conversation overrides in `chat_state.chats.<name> = { chat, … }`
-  naming the source chat or the mirror topic, in any address form known for
-  it (matched against the transitive closure of address links, as rule
-  filters are; the thread must match exactly). A source-side report is always
+  overridden per chat by `[chats.<name>]` blocks (`wuphf-core/src/chat_settings.rs`,
+  plan 087). A block names a chat (source, mirror topic or community, in any
+  address form: matched against the transitive closure of address links, as
+  rule filters are; the thread must match exactly) or a connector; per field
+  the most specific wins (source chat, mirror chat, community, source
+  connector, mirror connector, global). Blocks with one selector may not set
+  one field; blocks of one rank that meet only through linked forms clash,
+  neither applies, and the owner is told once (`Core::settings_notices`,
+  drained by the runtime after each work item). The same blocks carry
+  `receive_only`, `stories` and `keep_mirror_deletes`. A source-side report is always
   stored (the profile mirrors the source) and goes to each mirror topic that
   exists when its direction allows `to_mirror`; a mirror-side report is stored
   and goes to the source only when its direction allows `to_source`,

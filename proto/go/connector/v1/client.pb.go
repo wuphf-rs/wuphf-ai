@@ -748,7 +748,7 @@ func (x *ChatPosting) GetSummaries() bool {
 }
 
 // A community, as a member chat names it: the parent chat's id, which rule
-// filters and receive_only may name to cover every member, and its plain
+// filters and [chats] blocks may name to cover every member, and its plain
 // name (no tag), for the info card.
 type ChatCommunity struct {
 	state         protoimpl.MessageState `protogen:"open.v1"`

@@ -137,26 +137,26 @@ let
   wuphf-telegram = go {
     binary = "wuphf-telegram";
     module = "connectors/telegram";
-    vendorHash = "sha256-z8e8Msi/LJJ4ObCpTyGcYnHPsjqhs0VIJSLgYxYQOVM=";
+    vendorHash = "sha256-M+Nz7Moj4Ah8YBA6EeaWsijwPKYq0ekUCMJxm8qsfho=";
     description = "wuphf Telegram connector";
   };
   wuphf-whatsapp = go {
     binary = "wuphf-whatsapp";
     module = "connectors/whatsapp";
-    vendorHash = "sha256-Z/PZEK2v0aZNmOISsBW+p7kytuWGuCTL/8CvQzkVUIw=";
+    vendorHash = "sha256-A5AqwZd45Nc3NHgliFmS7Z1kKYuSD/mBNEK7m5kR1o4=";
     cgo = true;
     description = "wuphf WhatsApp connector (whatsmeow)";
   };
   wuphf-instagram = go {
     binary = "wuphf-instagram";
     module = "connectors/instagram";
-    vendorHash = "sha256-ktqPxMk0yOlFMH29bXYohC8HpaD+2V4632pg5G8my60=";
+    vendorHash = "sha256-bKcZ6ouhD2eceGo2eOXBnqs8EMTLdOK5Dxxxw1Pctzo=";
     description = "wuphf Instagram connector";
   };
   wuphf-mediaconv = go {
     binary = "wuphf-mediaconv";
     module = "providers/mediaconv";
-    vendorHash = "sha256-dYB3XDwY2oFrFYwli0gVZqGZqFdf3mw3qtP70Mc12JE=";
+    vendorHash = "sha256-7jyzeQktxTGP42hI37gklp6M0e+9mF4V777cS4lI19c=";
     cgo = true;
     description = "wuphf sticker converter (media.convert@1)";
     # It runs ffmpeg and ImageMagick.
@@ -176,7 +176,7 @@ let
   wuphf-misc = go {
     binary = "wuphf-misc";
     module = "misc";
-    vendorHash = "sha256-+qW8YDxCGUi4K2jiODLB0dIcRDGbDSVUiQdQ2gZ5z3Q=";
+    vendorHash = "sha256-HZGh1zZQQ9/+21+dL2UeUyQ3ov6gbQfYxySYOHK0M0g=";
     description = "wuphf-misc: features that are not bridging";
   };
 in

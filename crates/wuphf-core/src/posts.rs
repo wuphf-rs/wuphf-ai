@@ -12,7 +12,7 @@
 //! What is posted is the replied-to message (the command's text, if any, as
 //! its caption) or the command's own text. That message is the post's logical
 //! message: its copy at the source is the post, so deleting it later deletes
-//! the post (083's `mirror_deletes_kept` aside).
+//! the post (a `[chats]` block's `keep_mirror_deletes` aside).
 
 use std::sync::Arc;
 

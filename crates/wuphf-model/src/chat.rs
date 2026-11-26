@@ -228,28 +228,9 @@ pub struct ChatStatePolicy {
     pub archive: ChatStateDirection,
 }
 
-/// A per-conversation override: each field present replaces the global one.
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
-pub struct ChatStatePolicyOverride {
-    pub pin: Option<ChatStateDirection>,
-    pub mute: Option<ChatStateDirection>,
-    pub archive: Option<ChatStateDirection>,
-}
-
-impl ChatStatePolicy {
-    /// This policy with `override_`'s fields put over it.
-    pub fn with(self, override_: &ChatStatePolicyOverride) -> Self {
-        Self {
-            pin: override_.pin.unwrap_or(self.pin),
-            mute: override_.mute.unwrap_or(self.mute),
-            archive: override_.archive.unwrap_or(self.archive),
-        }
-    }
-}
-
 /// A community (plan 085): a parent chat that groups member chats, as a
-/// WhatsApp community groups its groups. A rule filter or `receive_only` that
-/// names `chat_id` covers every member, present and future. `title` is its
+/// WhatsApp community groups its groups. A rule filter or a `[chats]` block
+/// that names `chat_id` covers every member, present and future. `title` is its
 /// plain name (no tag), for the info card.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct ChatCommunity {
@@ -413,18 +394,6 @@ mod tests {
         }
         assert_eq!(ChatStateDirection::default(), Both);
         assert_eq!(serde_json::to_string(&ToMirror).unwrap(), r#""to_mirror""#);
-    }
-
-    #[test]
-    fn an_override_replaces_only_its_fields() {
-        let global = ChatStatePolicy::default();
-        let policy = global.with(&ChatStatePolicyOverride {
-            mute: Some(ChatStateDirection::Off),
-            ..ChatStatePolicyOverride::default()
-        });
-        assert_eq!(policy.mute, ChatStateDirection::Off);
-        assert_eq!(policy.pin, ChatStateDirection::Both);
-        assert_eq!(policy.archive, ChatStateDirection::Both);
     }
 
     #[test]

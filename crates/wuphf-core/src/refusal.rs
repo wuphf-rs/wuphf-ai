@@ -17,9 +17,7 @@ use std::collections::HashMap;
 use std::collections::hash_map::Entry;
 use std::sync::Arc;
 
-use wuphf_model::{
-    Action, ChatRef, Conversation, ConversationId, Dispatch, EndpointId, MessageId, Target,
-};
+use wuphf_model::{Action, Conversation, ConversationId, Dispatch, EndpointId, MessageId, Target};
 use wuphf_storage::{MessageStore, Storage, StorageError, TopologyStore};
 
 use crate::{Core, CoreError, RoutingConfig};
@@ -139,22 +137,8 @@ where
         conversation: &Conversation,
     ) -> Result<SourcePolicy, CoreError> {
         let profile = self.source_profile(conversation).await?;
-        let mut endpoints = Vec::new();
-        for endpoint_id in &conversation.endpoints {
-            let endpoint = self.storage.endpoint(*endpoint_id).await?;
-            endpoints.push(ChatRef {
-                connector_id: endpoint.connector_id.clone(),
-                address: endpoint.address(),
-            });
-        }
-        let community = profile
-            .as_ref()
-            .and_then(|profile| profile.community.as_ref())
-            .map(|community| ChatRef {
-                connector_id: conversation.source.connector_id.clone(),
-                address: community.address(),
-            });
-        let marked = routing.marked_receive_only(conversation, &endpoints, community.as_ref());
+        let settings = self.conversation_settings(routing, conversation).await?;
+        let marked = settings.receive_only == Some(true);
         Ok(SourcePolicy {
             accepts_messages: !marked
                 && profile
@@ -169,7 +153,7 @@ where
             accepts_post_edits: profile
                 .as_ref()
                 .is_some_and(|profile| profile.accepts_post_edits()),
-            keeps_deletes: routing.keeps_mirror_deletes(&conversation.source.connector_id),
+            keeps_deletes: settings.keep_mirror_deletes == Some(true),
             title: conversation
                 .title
                 .clone()

@@ -6,11 +6,11 @@ use crate::domains;
 use botconf::{Choices, Field, FixedChoice, Form, Kind, RuntimeSetting};
 use std::collections::{HashMap, HashSet};
 use std::sync::Arc;
-use wuphf_core::{ChannelsSettings, ChatStateSettings, RoutingConfig, StoriesSettings};
+use wuphf_core::{ChannelsSettings, ChatSettingsTable, RoutingConfig, StoriesSettings};
 use wuphf_functions::Functions;
 use wuphf_model::{
-    ChatStatePolicy, ChatStatePolicyOverride, Connector, ConnectorCapabilities, ConnectorId,
-    Platform, Rule, RuleId, is_valid_connector_id,
+    ChatSelector, ChatSettingsBlock, ChatStatePolicy, Connector, ConnectorCapabilities,
+    ConnectorId, Platform, Rule, RuleId, is_valid_connector_id,
 };
 
 /// What the core runs from, computed from a validated configuration.
@@ -111,36 +111,19 @@ impl botconf::Schema for WuphfSchema {
             .iter()
             .map(|target| target.0.clone())
             .collect();
+        moved_options(config)?;
         let routing = RoutingConfig::new(rules(config)?, connectors.clone())
             .with_notice_targets(notice_targets)
-            .with_chat_state(chat_state(config)?)
-            .with_receive_only(
-                config
-                    .receive_only
-                    .iter()
-                    .map(|chat| chat.0.clone())
-                    .collect(),
-            )
+            .with_chat_state(chat_state(config))
+            .with_chat_settings(chat_settings(config)?)
             .with_stories(StoriesSettings {
                 mirror: config.stories.mirror,
-                muted: config
-                    .stories
-                    .muted
-                    .iter()
-                    .map(|chat| chat.0.clone())
-                    .collect(),
                 expire_copies: config.stories.expire_copies,
             })
             .with_channels(ChannelsSettings {
                 counts_poll_minutes: config.channels.counts_poll_minutes,
                 counts_max_age_days: config.channels.counts_max_age_days,
             })
-            .with_mirror_deletes_kept(
-                config
-                    .mirror_deletes_kept
-                    .iter()
-                    .map(|id| ConnectorId(id.clone())),
-            )
             .with_owners(owners.clone());
         routing.validate().map_err(|error| error.to_string())?;
         let routing = Arc::new(routing);
@@ -188,50 +171,108 @@ pub(crate) const MINUTES: Kind = Kind::number(0, 24 * 60, "min", &[0, 5, 15, 60]
 pub(crate) const DAYS: Kind = Kind::number(1, 365, "days", &[7, 30, 90], false);
 pub(crate) const DIRECTION: Kind = Kind::one_of(Choices::fixed(DIRECTIONS), false, false);
 const OPTIONAL_DIRECTION: Kind = Kind::one_of(Choices::fixed(DIRECTIONS), false, true);
-/// An override names its chat (required, so a new one is built in a panel
-/// draft) and the states it changes; an absent state takes the global value.
-pub(crate) const CHAT_STATE_OVERRIDE: &Kind = &Kind::form(CHAT_STATE_FORM);
-const CHAT_STATE_FORM: &Form = &Form::new(CHAT_STATE_FIELDS, "{}");
-const CHAT_STATE_FIELDS: &[Field] = &[
+/// On, off, or (cleared) the next block down.
+const SWITCH: &[FixedChoice] = &[
+    FixedChoice::new("true", "✅ Yes"),
+    FixedChoice::new("false", "❌ No"),
+];
+const OPTIONAL_SWITCH: Kind = Kind::one_of(Choices::fixed(SWITCH), false, true);
+/// A `[chats]` block (plan 087): its chat or its connector (setting one
+/// clears the other), then the settings it changes; a cleared one takes the
+/// next block down.
+pub(crate) const CHAT_SETTINGS: &Kind = &Kind::form(CHAT_SETTINGS_FORM);
+const CHAT_SETTINGS_FORM: &Form = &Form::new(CHAT_SETTINGS_FIELDS, "{}");
+const CHAT_SETTINGS_FIELDS: &[Field] = &[
     Field::new(
         "chat",
-        "Chat (source chat or mirror topic)",
+        "Chat (source chat, mirror topic or community)",
         Kind::reference(domains::CHAT, false),
     )
-    .required(),
+    .group("selector"),
+    Field::new(
+        "connector",
+        "Connector (every chat of it)",
+        Kind::reference(domains::CONNECTOR, false),
+    )
+    .group("selector"),
     Field::new("pin", "Pin", OPTIONAL_DIRECTION),
     Field::new("mute", "Mute", OPTIONAL_DIRECTION),
     Field::new("archive", "Archive", OPTIONAL_DIRECTION),
+    Field::new("receive_only", "Receive only", OPTIONAL_SWITCH),
+    Field::new("stories", "Mirror their stories", OPTIONAL_SWITCH),
+    Field::new(
+        "keep_mirror_deletes",
+        "Keep the source message when its copy is deleted",
+        OPTIONAL_SWITCH,
+    ),
 ];
 
-/// The `chat_state` settings the router reads: the global directions, and
-/// each override keyed by its chat. Override names follow the map-entry rule.
-fn chat_state(config: &Configuration) -> Result<ChatStateSettings, String> {
+/// The global chat-state directions.
+fn chat_state(config: &Configuration) -> ChatStatePolicy {
     let state = &config.chat_state;
-    let mut overrides = Vec::new();
-    for (name, entry) in &state.chats {
+    ChatStatePolicy {
+        pin: state.pin,
+        mute: state.mute,
+        archive: state.archive,
+    }
+}
+
+/// The `[chats]` blocks: each names a chat or a connector (exactly one),
+/// under a map-entry name.
+fn chat_settings(config: &Configuration) -> Result<ChatSettingsTable, String> {
+    let mut blocks = Vec::new();
+    for (name, entry) in &config.chats {
         if !botconf::keys::is_entry_name(name) {
             return Err(format!(
-                "chat_state override {name:?} must be non-empty and must not contain '.'"
+                "[chats.{name}]: a block's name must be non-empty and must not contain '.'"
             ));
         }
-        overrides.push((
-            entry.chat.0.clone(),
-            ChatStatePolicyOverride {
-                pin: entry.pin,
-                mute: entry.mute,
-                archive: entry.archive,
-            },
-        ));
+        let selector = match (&entry.chat, &entry.connector) {
+            (Some(chat), None) => ChatSelector::Chat(chat.0.clone()),
+            (None, Some(connector)) => ChatSelector::Connector(ConnectorId(connector.clone())),
+            _ => {
+                return Err(format!(
+                    "[chats.{name}] must name either a chat or a connector"
+                ));
+            }
+        };
+        blocks.push(ChatSettingsBlock {
+            name: name.clone(),
+            selector,
+            settings: entry.settings.clone(),
+        });
     }
-    Ok(ChatStateSettings {
-        global: ChatStatePolicy {
-            pin: state.pin,
-            mute: state.mute,
-            archive: state.archive,
-        },
-        overrides,
-    })
+    ChatSettingsTable::new(blocks).map_err(|error| error.to_string())
+}
+
+/// Options that moved (plan 087), each refused with where it went.
+fn moved_options(config: &Configuration) -> Result<(), String> {
+    let moved = [
+        (
+            config.receive_only.is_some(),
+            "receive_only",
+            "receive_only = true in a [chats.<name>] block naming the chat",
+        ),
+        (
+            config.mirror_deletes_kept.is_some(),
+            "mirror_deletes_kept",
+            "keep_mirror_deletes = true in a [chats.<name>] block naming the connector",
+        ),
+        (
+            config.stories.muted.is_some(),
+            "stories.muted",
+            "stories = false in a [chats.<name>] block naming the person's direct chat",
+        ),
+        (
+            config.chat_state.chats.is_some(),
+            "chat_state.chats",
+            "[chats.<name>] blocks, with the same chat, pin, mute and archive",
+        ),
+    ];
+    match moved.into_iter().find(|(present, _, _)| *present) {
+        Some((_, option, to)) => Err(format!("{option} has moved: use {to}")),
+        None => Ok(()),
+    }
 }
 
 // A rule entry, edited field by field. Nested descriptors are not promoted

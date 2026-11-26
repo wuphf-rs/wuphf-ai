@@ -8,7 +8,9 @@ use std::collections::BTreeMap;
 use std::fmt;
 use std::net::SocketAddr;
 use wuphf_functions::FunctionsConfig;
-use wuphf_model::{ChatAddress, ChatFilter, ChatRef, ChatStateDirection, ConnectorId, RuleKind};
+use wuphf_model::{
+    ChatAddress, ChatFilter, ChatRef, ChatSettings, ChatStateDirection, ConnectorId, RuleKind,
+};
 use wuphf_update::config::UpdatesConfig;
 
 /// The core configuration file's description: every option, from the types
@@ -24,7 +26,7 @@ const FILE_DESCRIPTION: &str = "Every key can be overridden by an environment va
      (`telegram-main:telegram:channel:2060340733#12`). The connector is everything before \
      the first `:`, so chat ids may contain `:`. Inside the chat and the thread, write `#` \
      as `%23` and `%` as `%25`. Connector ids may not contain `:`, `#`, `%` or spaces.\n\n\
-     Runtime settings (`notify`, `receive_only`, `mirror_deletes_kept`, `rules`, `chat_state`, \
+     Runtime settings (`notify`, `chats`, `rules`, `chat_state`, \
      `stories`, `channels`) can also be changed while the core \
      runs, from a settings panel or `wuphf-server settings`: stored overrides win over this \
      file, and unsetting one goes back to it.";
@@ -145,30 +147,65 @@ pub struct Configuration {
         example = ["telegram-main:telegram:user:704338780"],
     )]
     pub notify: Vec<ChatTarget>,
-    /// Chats nothing is sent into from their mirror topic (plan 083), on top
-    /// of the ones the connectors report as receive-only (WhatsApp: Status,
-    /// channels you don't own or admin, admin-only groups where you're not
-    /// admin). Name the source chat or its mirror topic. A message or edit
-    /// typed in the mirror is refused with a note; reactions still go.
+    /// Per-chat settings by name (plan 087): each block names a `chat` (a
+    /// source chat, its mirror topic, or a community covering its groups) or
+    /// a `connector` (every chat of it), and changes some settings there.
+    ///
+    /// `pin`, `mute` and `archive` are as in `[chat_state]`.
+    ///
+    /// `receive_only = true`: nothing typed in the mirror is sent into the
+    /// chat (a message or edit is refused with a note; reactions still go),
+    /// on top of the chats the connectors report as receive-only (WhatsApp:
+    /// Status, channels you don't own or admin, admin-only groups where you're
+    /// not admin).
+    ///
+    /// `stories = false`, on a person's direct chat: their stories are not
+    /// mirrored. A muted story is dropped, not stored: unmuting brings back
+    /// none.
+    ///
+    /// `keep_mirror_deletes = true`: deleting your message's mirror copy
+    /// leaves it on the source (by default it is deleted there too, a story
+    /// included).
+    ///
+    /// For each setting the most specific block wins: one naming the source
+    /// chat, then its mirror topic, then its community, then the source's
+    /// connector, then the mirror's connector, then the global value. A chat
+    /// may be written in any of its address forms (a WhatsApp phone JID or
+    /// LID). Two blocks naming the same chat may not set the same setting;
+    /// when they meet only through two forms of one chat, neither applies
+    /// there and the owner gets a notice.
+    ///
+    /// A block's name is free (`[chats.family]`); it cannot be the chat id,
+    /// which may contain `.`.
     #[serde(default)]
     #[botconf(
-        runtime,
-        title = "Receive-only chats",
-        domain = "wuphf.chat",
-        example = ["whatsapp-main:120363000000000000@g.us"],
+        per_entry,
+        title = "Chat settings",
+        panel = crate::schema::CHAT_SETTINGS.clone(),
+        example = {
+            "family": {
+                "chat": "whatsapp-main:120363000000000000@g.us",
+                "mute": "off",
+                "receive_only": true,
+            },
+            "aunt": {
+                "chat": "whatsapp-main:15550001111@s.whatsapp.net",
+                "stories": false,
+            },
+            "whatsapp": {
+                "connector": "whatsapp-main",
+                "keep_mirror_deletes": true,
+            },
+        },
     )]
-    pub receive_only: Vec<ChatTarget>,
-    /// Source connectors whose chats keep a message when you delete its copy
-    /// in a mirror (plan 083). By default deleting your own message's mirror
-    /// copy deletes it on the source too (a story included).
-    #[serde(default)]
-    #[botconf(
-        runtime,
-        title = "Mirror deletes kept on",
-        domain = "wuphf.connector",
-        example = ["whatsapp-main"],
-    )]
-    pub mirror_deletes_kept: Vec<String>,
+    pub chats: BTreeMap<String, ChatSettingsEntry>,
+    // Moved to `[chats.<name>]` (plan 087): refused with a pointer there.
+    #[serde(default, skip_serializing)]
+    #[botconf(skip)]
+    pub(crate) receive_only: Option<serde::de::IgnoredAny>,
+    #[serde(default, skip_serializing)]
+    #[botconf(skip)]
+    pub(crate) mirror_deletes_kept: Option<serde::de::IgnoredAny>,
     /// Pin, mute and archive sync between a source chat and its mirror topic
     /// (Telegram: a pinned topic, the topic's notifications, a closed topic).
     /// Muting a topic needs a Telegram user session (a bot's notify settings
@@ -218,16 +255,11 @@ pub struct StoriesConfig {
     #[serde(default = "default_true")]
     #[botconf(runtime, title = "Mirror stories")]
     pub mirror: bool,
-    /// People whose stories are not mirrored: their direct chat. A muted
-    /// story is dropped, not stored: unmuting brings back none.
-    #[serde(default)]
-    #[botconf(
-        runtime,
-        title = "Muted stories",
-        domain = "wuphf.chat",
-        example = ["whatsapp-main:15550001111@s.whatsapp.net"],
-    )]
-    pub muted: Vec<ChatTarget>,
+    // Moved to `[chats.<name>]` `stories = false` (plan 087): refused with a
+    // pointer there.
+    #[serde(default, skip_serializing)]
+    #[botconf(skip)]
+    pub(crate) muted: Option<serde::de::IgnoredAny>,
     /// Delete the mirror copies of a story 24 hours after it was posted, as
     /// WhatsApp does. Off, the mirror keeps them.
     #[serde(default)]
@@ -239,7 +271,7 @@ impl Default for StoriesConfig {
     fn default() -> Self {
         Self {
             mirror: true,
-            muted: Vec::new(),
+            muted: None,
             expire_copies: false,
         }
     }
@@ -283,8 +315,8 @@ fn default_counts_max_age_days() -> u32 {
 }
 
 /// `[chat_state]`: each state's direction, named from the source chat
-/// (`to_mirror`: source → mirror, `to_source`: mirror → source), and
-/// per-conversation overrides.
+/// (`to_mirror`: source → mirror, `to_source`: mirror → source). A `[chats]`
+/// block changes them for one chat.
 #[derive(Debug, Clone, Default, Deserialize, Serialize, Describe)]
 pub struct ChatStateConfig {
     /// Which way pinning crosses between a chat and its mirror topic.
@@ -300,36 +332,31 @@ pub struct ChatStateConfig {
     #[serde(default)]
     #[botconf(runtime, title = "Archive", panel = crate::schema::DIRECTION)]
     pub archive: ChatStateDirection,
-    /// Per-conversation overrides of chat_state; the chat is the source chat
-    /// or its mirror topic. Any of the chat's address forms works once the
-    /// connector has reported them (a WhatsApp phone JID or its LID).
-    ///
-    /// An override's name is free (`[chat_state.chats.family]`); it cannot be
-    /// the chat id, which may contain `.`. An absent state takes the global
-    /// value.
-    #[serde(default)]
-    #[botconf(
-        per_entry,
-        title = "Chat state overrides",
-        panel = crate::schema::CHAT_STATE_OVERRIDE.clone(),
-    )]
-    pub chats: BTreeMap<String, ChatStateOverride>,
+    // Moved to `[chats.<name>]` (plan 087): refused with a pointer there.
+    #[serde(default, skip_serializing)]
+    #[botconf(skip)]
+    pub(crate) chats: Option<serde::de::IgnoredAny>,
 }
 
-/// One conversation's override, named by `chat`: its source chat or its
-/// mirror topic. An absent state takes the global value.
-#[derive(Debug, Clone, Deserialize, Serialize, Describe)]
-pub struct ChatStateOverride {
-    /// The source chat or its mirror topic, in any of its address forms. A
-    /// thread must match exactly: a forum without one names no topic in it.
+/// One `[chats.<name>]` block (plan 087): the chat (or connector) it is for,
+/// and the settings it changes there. A setting left out takes the next block
+/// down, then the global value.
+#[derive(Debug, Clone, Default, Deserialize, Serialize, Describe)]
+pub struct ChatSettingsEntry {
+    /// The chat, in any of its address forms: a source chat, its mirror topic
+    /// (with its `#thread`; a forum without one names none of its topics),
+    /// or a WhatsApp community, which covers its groups below their own
+    /// blocks. Set this or `connector`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
     #[botconf(domain = "wuphf.chat")]
-    pub chat: ChatTarget,
+    pub chat: Option<ChatTarget>,
+    /// Every chat of this connector, below the blocks that name a chat. Set
+    /// this or `chat`.
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub pin: Option<ChatStateDirection>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub mute: Option<ChatStateDirection>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub archive: Option<ChatStateDirection>,
+    #[botconf(domain = "wuphf.connector")]
+    pub connector: Option<String>,
+    #[serde(flatten)]
+    pub settings: ChatSettings,
 }
 
 /// A chat, written `connector:chat`, optionally `#thread`.

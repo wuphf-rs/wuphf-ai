@@ -1,5 +1,5 @@
 use super::*;
-use crate::ChatStateSettings;
+use crate::ChatSettingsTable;
 use std::collections::{HashMap, HashSet};
 use wuphf_model::{
     Action, Attachment, AttachmentKind, ChatAddress, ChatFilter, ChatRef, ChatUpdate, Connector,
@@ -7,6 +7,7 @@ use wuphf_model::{
     MediaId, MessageAuthor, NewMessage, NoticeKind, OWNER_AUTHOR, OwnerMessage, Platform,
     ReactorReaction, ReceiptKind, Rule, RuleId, RuleKind, SourceAddress,
 };
+use wuphf_model::{ChatSelector, ChatSettings, ChatSettingsBlock, ChatStatePolicy};
 use wuphf_storage::{
     ChatProfileStore, InMemoryStorage, MediaStore, MessageStore, ObservationStore, TopologyStore,
 };
@@ -3171,12 +3172,21 @@ fn group_rule(id: &str, group: &str) -> Rule {
     }
 }
 
-fn state_core(settings: ChatStateSettings) -> Core<InMemoryStorage> {
+fn state_core(policy: ChatStatePolicy) -> Core<InMemoryStorage> {
+    state_core_with(policy, Vec::new())
+}
+
+/// A core over the family and work groups with `[chats]` blocks.
+fn state_core_with(
+    policy: ChatStatePolicy,
+    blocks: Vec<ChatSettingsBlock>,
+) -> Core<InMemoryStorage> {
     let config = RoutingConfig::new(
         vec![group_rule("family", GROUP), group_rule("work", OTHER_GROUP)],
         connectors(),
     )
-    .with_chat_state(settings);
+    .with_chat_state(policy)
+    .with_chat_settings(ChatSettingsTable::new(blocks).unwrap());
     Core::new(Arc::new(InMemoryStorage::default()), Arc::new(config))
 }
 
@@ -3322,16 +3332,29 @@ fn policy(
     pin: wuphf_model::ChatStateDirection,
     mute: wuphf_model::ChatStateDirection,
     archive: wuphf_model::ChatStateDirection,
-) -> ChatStateSettings {
-    ChatStateSettings {
-        global: wuphf_model::ChatStatePolicy { pin, mute, archive },
-        overrides: Vec::new(),
+) -> ChatStatePolicy {
+    ChatStatePolicy { pin, mute, archive }
+}
+
+/// A `[chats]` block naming `chat`.
+fn block(name: &str, chat: &str, settings: ChatSettings) -> ChatSettingsBlock {
+    ChatSettingsBlock {
+        name: name.into(),
+        selector: ChatSelector::Chat(chat.parse().unwrap()),
+        settings,
+    }
+}
+
+fn pin_off() -> ChatSettings {
+    ChatSettings {
+        pin: Some(wuphf_model::ChatStateDirection::Off),
+        ..ChatSettings::default()
     }
 }
 
 #[tokio::test]
 async fn a_whatsapp_pin_pins_the_topic() {
-    let core = state_core(ChatStateSettings::default());
+    let core = state_core(ChatStatePolicy::default());
     let (_, telegram) = provision_group(&core, GROUP, "777").await;
 
     let dispatches = from_whatsapp(&core, GROUP, pin(true), false).await;
@@ -3348,7 +3371,7 @@ async fn a_whatsapp_pin_pins_the_topic() {
 
 #[tokio::test]
 async fn the_topic_pin_echo_is_a_no_op() {
-    let core = state_core(ChatStateSettings::default());
+    let core = state_core(ChatStatePolicy::default());
     provision_group(&core, GROUP, "777").await;
     from_whatsapp(&core, GROUP, pin(true), false).await;
     let before = stored_state(&core, GROUP).await;
@@ -3361,7 +3384,7 @@ async fn the_topic_pin_echo_is_a_no_op() {
 
 #[tokio::test]
 async fn a_topic_close_archives_the_whatsapp_chat() {
-    let core = state_core(ChatStateSettings::default());
+    let core = state_core(ChatStatePolicy::default());
     let (whatsapp, _) = provision_group(&core, GROUP, "777").await;
 
     let dispatches = from_topic(&core, "777", archive(true)).await;
@@ -3377,7 +3400,7 @@ async fn a_topic_close_archives_the_whatsapp_chat() {
 
 #[tokio::test]
 async fn mute_values_cross_exactly() {
-    let core = state_core(ChatStateSettings::default());
+    let core = state_core(ChatStatePolicy::default());
     let (whatsapp, telegram) = provision_group(&core, GROUP, "777").await;
     let until = |muted_until| Some(wuphf_model::MuteState { muted_until });
 
@@ -3445,18 +3468,11 @@ async fn directions_gate_each_field() {
 }
 
 #[tokio::test]
-async fn an_override_beats_the_global_setting() {
-    let family = "whatsapp-main:111@g.us".parse().unwrap();
-    let core = state_core(ChatStateSettings {
-        global: wuphf_model::ChatStatePolicy::default(),
-        overrides: vec![(
-            family,
-            wuphf_model::ChatStatePolicyOverride {
-                pin: Some(wuphf_model::ChatStateDirection::Off),
-                ..Default::default()
-            },
-        )],
-    });
+async fn a_chats_block_beats_the_global_setting() {
+    let core = state_core_with(
+        ChatStatePolicy::default(),
+        vec![block("family", "whatsapp-main:111@g.us", pin_off())],
+    );
     provision_group(&core, GROUP, "777").await;
     let (_, work_topic) = provision_group(&core, OTHER_GROUP, "778").await;
 
@@ -3473,19 +3489,15 @@ async fn an_override_beats_the_global_setting() {
 }
 
 #[tokio::test]
-async fn an_override_written_with_the_phone_jid_covers_the_chat_routed_by_its_lid() {
+async fn a_chats_block_written_with_the_phone_jid_covers_the_chat_routed_by_its_lid() {
     const LID: &str = "88887777@lid";
-    let config = RoutingConfig::new(vec![group_rule("dm", LID)], connectors()).with_chat_state(
-        ChatStateSettings {
-            global: wuphf_model::ChatStatePolicy::default(),
-            overrides: vec![(
-                "whatsapp-main:15550001111@s.whatsapp.net".parse().unwrap(),
-                wuphf_model::ChatStatePolicyOverride {
-                    pin: Some(wuphf_model::ChatStateDirection::Off),
-                    ..Default::default()
-                },
-            )],
-        },
+    let config = RoutingConfig::new(vec![group_rule("dm", LID)], connectors()).with_chat_settings(
+        ChatSettingsTable::new(vec![block(
+            "mom",
+            "whatsapp-main:15550001111@s.whatsapp.net",
+            pin_off(),
+        )])
+        .unwrap(),
     );
     let core = Core::new(Arc::new(InMemoryStorage::default()), Arc::new(config));
     link_phone_to_lid(&core).await;
@@ -3494,9 +3506,53 @@ async fn an_override_written_with_the_phone_jid_covers_the_chat_routed_by_its_li
     assert!(from_whatsapp(&core, LID, pin(true), false).await.is_empty());
 }
 
+/// Two blocks name one chat by its phone JID and its LID, both setting `pin`:
+/// neither applies, and the owner hears about it once.
+#[tokio::test]
+async fn a_clash_found_late_is_reported_once_and_neither_block_applies() {
+    const LID: &str = "88887777@lid";
+    let pin_to_source = ChatSettings {
+        pin: Some(wuphf_model::ChatStateDirection::ToSource),
+        ..ChatSettings::default()
+    };
+    let config = with_blocks(
+        RoutingConfig::new(vec![group_rule("dm", LID)], connectors())
+            .with_notice_targets(vec![connector_ref(TELEGRAM, "-100999")]),
+        vec![
+            block(
+                "by-phone",
+                "whatsapp-main:15550001111@s.whatsapp.net",
+                pin_off(),
+            ),
+            block("by-lid", &format!("{WHATSAPP}:{LID}"), pin_to_source),
+        ],
+    );
+    let core = Core::new(Arc::new(InMemoryStorage::default()), Arc::new(config));
+    link_phone_to_lid(&core).await;
+    let (_, topic) = provision_group(&core, LID, "779").await;
+
+    // The global direction (both) applies: the pin crosses to the topic.
+    let dispatches = from_whatsapp(&core, LID, pin(true), false).await;
+    assert_eq!(set_states(&dispatches), [(topic, Some(true), None, None)]);
+
+    let notices = core.settings_notices(1).await.unwrap();
+    assert_eq!(notices.len(), 1);
+    let Action::Send { message, .. } = &notices[0].action else {
+        panic!("a notice is a send: {:?}", notices[0].action);
+    };
+    let text = message.text.as_deref().unwrap();
+    assert!(
+        text.contains("[chats.by-lid] and [chats.by-phone]") && text.contains("pin"),
+        "{text}"
+    );
+    // Met again, it is not reported again.
+    from_whatsapp(&core, LID, pin(false), false).await;
+    assert!(core.settings_notices(2).await.unwrap().is_empty());
+}
+
 #[tokio::test]
 async fn a_snapshot_sets_the_baseline_silently() {
-    let core = state_core(ChatStateSettings::default());
+    let core = state_core(ChatStatePolicy::default());
     let (_, telegram) = provision_group(&core, GROUP, "777").await;
 
     assert!(
@@ -3515,7 +3571,7 @@ async fn a_snapshot_sets_the_baseline_silently() {
 
 #[tokio::test]
 async fn no_topic_no_dispatch() {
-    let core = state_core(ChatStateSettings::default());
+    let core = state_core(ChatStatePolicy::default());
     // The card is out; the topic does not exist yet.
     core.ingest(event(WHATSAPP, GROUP, "wa-1", None))
         .await
@@ -3531,7 +3587,7 @@ async fn no_topic_no_dispatch() {
 
 #[tokio::test]
 async fn the_archive_unpin_crosses_too() {
-    let core = state_core(ChatStateSettings::default());
+    let core = state_core(ChatStatePolicy::default());
     let (_, telegram) = provision_group(&core, GROUP, "777").await;
     from_whatsapp(&core, GROUP, pin(true), false).await;
 
@@ -4417,13 +4473,14 @@ async fn a_receive_only_chat_still_mirrors_into_its_topic() {
 
 #[tokio::test]
 async fn the_owner_can_mark_a_chat_receive_only_by_its_topic() {
-    let topic = ChatRef {
-        connector_id: ConnectorId(TELEGRAM.into()),
-        address: ChatAddress::new(MIRROR_CHAT, Some("777".into())),
-    };
-    let core = provisioned_mirror(
-        RoutingConfig::new(vec![mirror_rule()], connectors()).with_receive_only(vec![topic]),
-    )
+    let core = provisioned_mirror(with_blocks(
+        RoutingConfig::new(vec![mirror_rule()], connectors()),
+        vec![block(
+            "topic",
+            &format!("{TELEGRAM}:{MIRROR_CHAT}#777"),
+            receive_only(),
+        )],
+    ))
     .await;
     let (dispatches, _) = routed(
         core.ingest(event_in(TELEGRAM, MIRROR_CHAT, Some("777"), "tg-9", None))
@@ -4446,11 +4503,35 @@ async fn an_open_chat_takes_the_owners_message() {
     assert!(matches!(dispatches[0].action, Action::Send { .. }));
 }
 
-/// A delete of a mirror copy, with and without `mirror_deletes_kept`.
+/// A `[chats]` block setting `receive_only`.
+fn receive_only() -> ChatSettings {
+    ChatSettings {
+        receive_only: Some(true),
+        ..ChatSettings::default()
+    }
+}
+
+/// `config` with these `[chats]` blocks.
+fn with_blocks(config: RoutingConfig, blocks: Vec<ChatSettingsBlock>) -> RoutingConfig {
+    config.with_chat_settings(ChatSettingsTable::new(blocks).unwrap())
+}
+
+/// A delete of a mirror copy, with and without `keep_mirror_deletes` on the
+/// source connector.
 async fn mirror_delete(keep: bool) -> Vec<Dispatch> {
     let mut config = RoutingConfig::new(vec![mirror_rule()], connectors());
     if keep {
-        config = config.with_mirror_deletes_kept([ConnectorId(WHATSAPP.into())]);
+        config = with_blocks(
+            config,
+            vec![ChatSettingsBlock {
+                name: "wa".into(),
+                selector: ChatSelector::Connector(ConnectorId(WHATSAPP.into())),
+                settings: ChatSettings {
+                    keep_mirror_deletes: Some(true),
+                    ..ChatSettings::default()
+                },
+            }],
+        );
     }
     let core = provisioned_mirror(config).await;
     let (dispatches, _) = routed(
@@ -4488,21 +4569,19 @@ async fn deleting_a_mirror_copy_deletes_the_source_message_by_default() {
 }
 
 #[tokio::test]
-async fn mirror_deletes_kept_leaves_the_source_message() {
+async fn keep_mirror_deletes_leaves_the_source_message() {
     assert!(mirror_delete(true).await.is_empty());
 }
 
 #[test]
-fn receive_only_settings_must_name_configured_connectors() {
-    let unknown = ChatRef {
-        connector_id: ConnectorId("nope".into()),
-        address: ChatAddress::new("x", None),
-    };
-    let config =
-        RoutingConfig::new(vec![mirror_rule()], connectors()).with_receive_only(vec![unknown]);
+fn chats_blocks_must_name_configured_connectors() {
+    let config = with_blocks(
+        RoutingConfig::new(vec![mirror_rule()], connectors()),
+        vec![block("nope", "nope:x", receive_only())],
+    );
     assert!(matches!(
         config.validate(),
-        Err(crate::RoutingConfigError::UnknownReceiveOnlyConnector(_))
+        Err(crate::RoutingConfigError::UnknownChatSettingsConnector { .. })
     ));
 }
 
@@ -4904,6 +4983,14 @@ async fn a_post_composed_in_the_panel_goes_to_the_topic_and_the_story() {
 
 /// Every WhatsApp chat mirrored, with `stories`, and Status a story feed.
 async fn stories_core(stories: crate::StoriesSettings) -> Core<InMemoryStorage> {
+    stories_core_with(stories, Vec::new()).await
+}
+
+/// [`stories_core`] with `[chats]` blocks.
+async fn stories_core_with(
+    stories: crate::StoriesSettings,
+    blocks: Vec<ChatSettingsBlock>,
+) -> Core<InMemoryStorage> {
     let rule = Rule {
         id: RuleId("wa-all".into()),
         flow: RuleKind::ManyToOne {
@@ -4913,7 +5000,8 @@ async fn stories_core(stories: crate::StoriesSettings) -> Core<InMemoryStorage> 
             destination_chat: ChatAddress::new(MIRROR_CHAT, None),
         },
     };
-    let config = RoutingConfig::new(vec![rule], connectors()).with_stories(stories);
+    let config =
+        with_blocks(RoutingConfig::new(vec![rule], connectors()), blocks).with_stories(stories);
     let core = Core::new(Arc::new(InMemoryStorage::default()), Arc::new(config));
     core.update_chats(
         &ConnectorId(WHATSAPP.into()),
@@ -4945,19 +5033,22 @@ fn story_by(author: &str, native_id: &str) -> Event {
     event
 }
 
-fn muting(chat: &str) -> crate::StoriesSettings {
-    crate::StoriesSettings {
-        muted: vec![ChatRef {
-            connector_id: ConnectorId(WHATSAPP.into()),
-            address: ChatAddress::new(chat, None),
-        }],
-        ..crate::StoriesSettings::default()
-    }
+/// A `[chats]` block muting the stories of the person whose direct chat
+/// `chat` is.
+fn muting(chat: &str) -> Vec<ChatSettingsBlock> {
+    vec![block(
+        "muted",
+        &format!("{WHATSAPP}:{chat}"),
+        ChatSettings {
+            stories: Some(false),
+            ..ChatSettings::default()
+        },
+    )]
 }
 
 #[tokio::test]
 async fn a_muted_persons_story_is_dropped_but_their_messages_are_not() {
-    let core = stories_core(muting(BOB)).await;
+    let core = stories_core_with(crate::StoriesSettings::default(), muting(BOB)).await;
     assert_eq!(
         core.ingest(story_by(BOB, "wa-story")).await.unwrap(),
         IngestOutcome::Ignored(IgnoreReason::Muted)
@@ -5189,14 +5280,15 @@ async fn a_deny_list_naming_a_community_excludes_its_groups() {
 }
 
 #[tokio::test]
-async fn receive_only_naming_a_community_covers_its_groups() {
-    let community = ChatRef {
-        connector_id: ConnectorId(WHATSAPP.into()),
-        address: ChatAddress::new(COMMUNITY, None),
-    };
-    let core = provisioned_mirror(
-        RoutingConfig::new(vec![mirror_rule()], connectors()).with_receive_only(vec![community]),
-    )
+async fn a_chats_block_naming_a_community_covers_its_groups() {
+    let core = provisioned_mirror(with_blocks(
+        RoutingConfig::new(vec![mirror_rule()], connectors()),
+        vec![block(
+            "street",
+            &format!("{WHATSAPP}:{COMMUNITY}"),
+            receive_only(),
+        )],
+    ))
     .await;
     report_community(&core, GROUP, COMMUNITY).await;
     let (dispatches, _) = routed(

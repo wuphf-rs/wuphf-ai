@@ -52,7 +52,9 @@ every component and operations. For a human-friendly tour, open
 - Pin, mute and archive sync both ways between a WhatsApp chat and its
   Telegram mirror topic (pinned topic, topic notifications, closed topic),
   each configurable as `off`, `to_mirror`, `to_source` or `both` under
-  `[chat_state]`, with per-conversation overrides.
+  `[chat_state]`, with per-chat overrides in `[chats.<name>]` blocks (which
+  also mark chats receive-only, mute someone's stories and keep the source
+  message when its mirror copy is deleted).
 - Go connectors: Telegram (`gotd/td`, forum topics, albums), WhatsApp
   (`whatsmeow`, QR pairing), and Instagram (`mautrix-meta` instameow).
 - `wuphf-misc`: features that are not bridging, outside the core. The first
@@ -249,8 +251,8 @@ export WUPHF_CONNECTOR_WHATSAPP_MAIN_TOKEN=<token>
 export WUPHF_CONNECTOR_INSTAGRAM_MAIN_TOKEN=<token>
 ```
 
-`rules`, `notify` and `chat_state` (`chat_state.pin`, `.mute`, `.archive`
-and the `chat_state.chats` overrides) can also change while the core runs,
+`rules`, `notify`, `chats` and `chat_state` (`chat_state.pin`, `.mute`,
+`.archive`) can also change while the core runs,
 through its settings service; list each connector's `owner_ids` in the core's config to
 choose who may change them from that platform (see `docs/architecture.md`,
 "Settings service").

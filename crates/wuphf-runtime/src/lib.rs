@@ -220,13 +220,18 @@ where
     let (work_tx, mut work_rx) = mpsc::channel::<InboundWork>(capacity);
     tokio::spawn(async move {
         while let Some(work) = work_rx.recv().await {
-            let dispatches = match process_work(core.as_ref(), observer.as_ref(), work).await {
+            let mut dispatches = match process_work(core.as_ref(), observer.as_ref(), work).await {
                 Ok(dispatches) => dispatches,
                 Err(error) => {
                     let _ = error_tx.send(error).await;
                     return;
                 }
             };
+            // `[chats]` clashes the work met (plan 087), each told once.
+            match core.settings_notices(now_ms()).await {
+                Ok(notices) => dispatches.extend(notices),
+                Err(error) => warn!(%error, "could not send a [chats] clash notice"),
+            }
             for dispatch in dispatches {
                 // A closed dispatch channel means the runtime is shutting down;
                 // stop quietly rather than reporting it as a fatal error.

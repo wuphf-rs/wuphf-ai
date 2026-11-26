@@ -1383,21 +1383,24 @@ fn switching_a_rules_kind_goes_through_a_draft() {
 
 // ---- Plan 047: chat_state ----
 
-/// The chats of a conversation sourced at a WhatsApp group with a Telegram
-/// topic.
-fn family_chats() -> Vec<wuphf_model::KnownChat> {
-    ["whatsapp-main:1@g.us", "telegram-main:-100123#57"]
-        .into_iter()
-        .map(|text| text.parse::<wuphf_model::ChatRef>().unwrap().into())
-        .collect()
+/// A conversation sourced at a WhatsApp group with a Telegram topic.
+fn family_chats() -> wuphf_core::ConversationChats {
+    let chat = |text: &str| text.parse::<wuphf_model::ChatRef>().unwrap().into();
+    wuphf_core::ConversationChats {
+        source: chat("whatsapp-main:1@g.us"),
+        mirrors: vec![chat("telegram-main:-100123#57")],
+        community: None,
+    }
+}
+
+/// The family conversation's `[chats]` settings.
+fn family_settings(routing: &wuphf_core::RoutingConfig) -> wuphf_model::ChatSettings {
+    routing.chat_settings().resolve(&family_chats()).settings
 }
 
 fn family_policy(store: &SettingsStore) -> wuphf_model::ChatStatePolicy {
-    store
-        .current()
-        .derived
-        .routing
-        .chat_state_policy(&family_chats())
+    let routing = &store.current().derived.routing;
+    routing.chat_state_policy(&family_settings(routing))
 }
 
 #[test]
@@ -1431,7 +1434,8 @@ fn chat_state_is_live() {
                 .await
                 .unwrap();
 
-            let policy = live.routing().chat_state_policy(&family_chats());
+            let routing = live.routing();
+            let policy = routing.chat_state_policy(&family_settings(&routing));
             assert_eq!(policy.mute, wuphf_model::ChatStateDirection::Off);
             assert_eq!(policy.pin, wuphf_model::ChatStateDirection::Both);
         });
@@ -1439,14 +1443,120 @@ fn chat_state_is_live() {
     });
 }
 
+/// Plan 087: a `[chats]` block set at runtime applies at once; the panel's
+/// switches store `"true"` and `"false"`, which load as booleans.
 #[test]
-fn an_override_naming_an_unknown_connector_is_refused() {
+fn a_chats_block_is_live() {
+    Jail::expect_with(|_| {
+        runtime().block_on(async {
+            let (store, _) = live_store(&temp_database()).await;
+            let live = LiveRouting::new(Arc::clone(&store));
+            store
+                .set(
+                    "chats.family",
+                    serde_json::json!({
+                        "chat": "whatsapp-main:1@g.us",
+                        "pin": "off",
+                        "receive_only": "true",
+                    }),
+                    None,
+                )
+                .await
+                .unwrap();
+            let settings = family_settings(&live.routing());
+            assert_eq!(settings.pin, Some(wuphf_model::ChatStateDirection::Off));
+            assert_eq!(settings.receive_only, Some(true));
+        });
+        Ok(())
+    });
+}
+
+#[test]
+fn a_chats_block_names_a_chat_or_a_connector() {
+    Jail::expect_with(|_| {
+        runtime().block_on(async {
+            let (store, _) = live_store(&temp_database()).await;
+            for value in [
+                serde_json::json!({ "pin": "off" }),
+                serde_json::json!({
+                    "chat": "whatsapp-main:1@g.us",
+                    "connector": "whatsapp-main",
+                    "pin": "off",
+                }),
+            ] {
+                let error = store.set("chats.x", value, None).await.unwrap_err();
+                assert!(
+                    error.to_string().contains("either a chat or a connector"),
+                    "{error}"
+                );
+            }
+            // Two blocks naming one chat may not set one setting.
+            store
+                .set(
+                    "chats.a",
+                    serde_json::json!({ "chat": "whatsapp-main:1@g.us", "pin": "off" }),
+                    None,
+                )
+                .await
+                .unwrap();
+            let error = store
+                .set(
+                    "chats.b",
+                    serde_json::json!({ "chat": "whatsapp-main:1@g.us", "pin": "both" }),
+                    None,
+                )
+                .await
+                .unwrap_err();
+            assert!(error.to_string().contains("both set pin"), "{error}");
+        });
+        Ok(())
+    });
+}
+
+/// The options `[chats]` replaced are refused with where they went: in the
+/// file, and as stored settings.
+#[test]
+fn moved_options_are_refused_with_their_new_place() {
+    Jail::expect_with(|jail| {
+        let example = std::fs::read_to_string(EXAMPLE).unwrap();
+        for (line, moved) in [
+            (
+                "receive_only = [\"whatsapp-main:1@g.us\"]",
+                "receive_only has moved",
+            ),
+            (
+                "mirror_deletes_kept = [\"whatsapp-main\"]",
+                "mirror_deletes_kept has moved",
+            ),
+        ] {
+            jail.create_file("core.toml", &format!("{line}\n{example}"))?;
+            let error = match store(every_token_set(), &jail.directory().join("core.toml")) {
+                Ok(_) => panic!("{line} loaded"),
+                Err(error) => error.to_string(),
+            };
+            assert!(error.contains(moved) && error.contains("[chats"), "{error}");
+        }
+        runtime().block_on(async {
+            let (store, _) = live_store(&temp_database()).await;
+            assert!(
+                store
+                    .set("stories.muted", serde_json::json!([]), None)
+                    .await
+                    .is_err()
+            );
+        });
+        Ok(())
+    });
+}
+
+#[test]
+fn a_chats_block_naming_an_unknown_connector_is_refused() {
     Jail::expect_with(|_| {
         runtime().block_on(async {
             let (store, sqlite) = live_store(&temp_database()).await;
             let error = store
                 .set(
-                    "chat_state.chats.fax",
+                    "chats.fax",
                     serde_json::json!({ "chat": "discord-main:1", "pin": "off" }),
                     None,
                 )
@@ -1464,7 +1574,7 @@ fn an_override_naming_an_unknown_connector_is_refused() {
 }
 
 #[test]
-fn a_chat_state_override_is_created_through_a_draft() {
+fn a_chats_block_is_created_through_a_draft() {
     Jail::expect_with(|_| {
         let panel = rules_panel(store(every_token_set(), Path::new(EXAMPLE)).unwrap());
         runtime().block_on(async {
@@ -1472,41 +1582,49 @@ fn a_chat_state_override_is_created_through_a_draft() {
                 .store()
                 .catalog()
                 .live()
-                .find(|(_, entry)| entry.key == "chat_state.chats")
-                .expect("chat_state.chats is a runtime setting")
+                .find(|(_, entry)| entry.key == "chats")
+                .expect("chats is a runtime setting")
                 .0;
             let question = Question::new(Target::setting(position), AskKind::Entry);
             let draft = panel
-                .answer(&question, Input::Text("family".into()), &viewer())
+                .answer(&question, Input::Text("work".into()), &viewer())
                 .await
                 .unwrap()
                 .screen
                 .expect("a draft");
-            assert!(
-                screen_text(&draft).contains("Chat (source chat or mirror topic): ⚠️ needed"),
-                "{}",
-                screen_text(&draft)
-            );
-            assert!(
-                !screen_labels(&draft)
-                    .iter()
-                    .any(|label| label.contains("Save")),
-                "Save before the chat is set: {:?}",
-                screen_labels(&draft)
-            );
-
             let draft = fill_in(
                 &panel,
                 &draft,
-                "Chat (source chat or mirror topic)",
-                "whatsapp-main:1@g.us",
+                "Chat (source chat, mirror topic or community)",
+                "whatsapp-main:2@g.us",
             )
             .await;
+            let field = press(&panel, &button(&draft, "Receive only:"))
+                .await
+                .screen
+                .expect("the field's page");
+            let draft = press(&panel, &button(&field, "✅ Yes"))
+                .await
+                .screen
+                .expect("the redrawn draft");
             let saved = press(&panel, &button(&draft, "💾 Save")).await;
-            assert!(saved.change.is_some());
+            assert!(saved.change.is_some(), "{}", screen_text(&draft));
+            let routing = &panel.store().current().derived.routing;
+            let chats = wuphf_core::ConversationChats {
+                source: "whatsapp-main:2@g.us"
+                    .parse::<wuphf_model::ChatRef>()
+                    .unwrap()
+                    .into(),
+                mirrors: Vec::new(),
+                community: None,
+            };
             assert_eq!(
-                panel.store().current().value("chat_state.chats.family"),
-                Some(serde_json::json!({ "chat": "whatsapp-main:1@g.us" }))
+                routing
+                    .chat_settings()
+                    .resolve(&chats)
+                    .settings
+                    .receive_only,
+                Some(true)
             );
         });
         Ok(())
@@ -1534,7 +1652,7 @@ fn the_example_is_generated_from_the_configuration_type() {
 /// before it was described.
 #[test]
 fn the_runtime_settings_are_the_described_ones() {
-    use crate::schema::{CHAT_STATE_OVERRIDE, DIRECTION, RULE};
+    use crate::schema::{CHAT_SETTINGS, DIRECTION, RULE};
     use botconf::{Kind, Schema};
     let settings = WuphfSchema::new().settings();
     let got: Vec<(&str, Option<&str>, &Kind, bool)> = settings
@@ -1549,7 +1667,7 @@ fn the_runtime_settings_are_the_described_ones() {
         })
         .collect();
     let notify = Kind::reference(crate::domains::CHAT, true);
-    let (rules, overrides) = (Kind::map(None, RULE), Kind::map(None, CHAT_STATE_OVERRIDE));
+    let (rules, chats) = (Kind::map(None, RULE), Kind::map(None, CHAT_SETTINGS));
     const YES_NO: &[botconf::FixedChoice] = &[
         botconf::FixedChoice::new("true", "✅ Yes"),
         botconf::FixedChoice::new("false", "❌ No"),
@@ -1560,24 +1678,11 @@ fn the_runtime_settings_are_the_described_ones() {
         [
             ("rules", Some("Rules"), &rules, true),
             ("notify", Some("Notice targets"), &notify, false),
-            ("receive_only", Some("Receive-only chats"), &notify, false),
-            (
-                "mirror_deletes_kept",
-                Some("Mirror deletes kept on"),
-                &Kind::reference(crate::domains::CONNECTOR, true),
-                false
-            ),
+            ("chats", Some("Chat settings"), &chats, true),
             ("chat_state.pin", Some("Pin"), &DIRECTION, false),
             ("chat_state.mute", Some("Mute"), &DIRECTION, false),
             ("chat_state.archive", Some("Archive"), &DIRECTION, false),
-            (
-                "chat_state.chats",
-                Some("Chat state overrides"),
-                &overrides,
-                true
-            ),
             ("stories.mirror", Some("Mirror stories"), &yes_no, false),
-            ("stories.muted", Some("Muted stories"), &notify, false),
             (
                 "stories.expire_copies",
                 Some("Expire story copies"),

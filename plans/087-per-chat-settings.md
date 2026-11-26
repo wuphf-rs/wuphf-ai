@@ -105,8 +105,8 @@ come from the connector's `[rendering]`; `[chats]` only overrides.
    Runtime clash → owner notice once per (blocks, field) and a fallback
    (decision 4).
 4. botconf: `chats` as a `per_entry` runtime map; panel form with the
-   selector (the chat and connector pickers; a community picker built here
-   from the known chats of kind community, deferred from 088) and every
+   selector (the chat and connector pickers; a community is picked as a chat,
+   see the 087 phase 1 notes) and every
    field (decision 13). Each later phase adds its fields to this form and a
    panel test for them. Regenerate `config/example.toml`.
 5. Tests: specificity order, merge, static clash error, runtime clash

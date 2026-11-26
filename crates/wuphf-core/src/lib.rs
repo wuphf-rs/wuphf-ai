@@ -8,6 +8,7 @@ use wuphf_model::{
 use wuphf_storage::{Storage, StorageError};
 
 mod acknowledge;
+mod chat_settings;
 mod chat_state;
 mod config;
 mod hold;
@@ -24,9 +25,12 @@ mod send;
 mod stories;
 mod summaries;
 
+pub use chat_settings::{
+    ChatSettingsError, ChatSettingsTable, ConversationChats, ResolvedSettings, SettingsClash,
+};
 pub use config::{
-    ChannelsSettings, ChatStateSettings, MatchedRule, RoutingConfig, RoutingConfigError,
-    RoutingSource, StoriesSettings,
+    ChannelsSettings, MatchedRule, RoutingConfig, RoutingConfigError, RoutingSource,
+    StoriesSettings,
 };
 pub use hold::Released;
 pub use posts::{PENDING_POST_TTL_MS, PendingPost, PostOutcome};
@@ -62,6 +66,9 @@ pub struct Core<S> {
     /// (plan 085). In memory: filled from the posting facts each connector
     /// reports when it connects.
     reaction_polls: Mutex<summaries::PollSchedule>,
+    /// `[chats]` clashes met while resolving (plan 087), each reported to the
+    /// owner once per run. See [`Core::settings_notices`].
+    clashes: Mutex<chat_settings::ClashLog>,
 }
 
 /// A conversation's in-flight thread provisioning: the dispatches whose
@@ -85,6 +92,7 @@ where
             health_pauses: RwLock::default(),
             posts: Mutex::new(HashMap::new()),
             reaction_polls: Mutex::new(HashMap::new()),
+            clashes: Mutex::default(),
         }
     }
 

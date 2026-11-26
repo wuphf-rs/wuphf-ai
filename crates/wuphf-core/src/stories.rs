@@ -2,17 +2,17 @@
 //! that replies to its messages are private (WhatsApp Status).
 //!
 //! The owner can stop mirroring them all (`stories.mirror`) or someone's
-//! (`stories.muted`): those are dropped before they are stored. Every story
+//! (`stories = false` in a `[chats]` block on their direct chat): those are
+//! dropped before they are stored. Every story
 //! that is stored gets an expiry 24 hours after it was posted; with
 //! `stories.expire_copies` on, [`Core::expire_stories`] deletes its mirror
 //! copies then. The source is left alone: WhatsApp expires the story itself.
 
 use wuphf_model::{
-    Action, ChatAddress, Dispatch, Endpoint, Message, MessageId, NewMessage, Target,
+    Action, ChatAddress, ChatRef, Dispatch, Endpoint, Message, MessageId, NewMessage, Target,
 };
 use wuphf_storage::Storage;
 
-use crate::resolve::address_forms;
 use crate::{Core, CoreError, RoutingConfig};
 
 /// How long a story lasts.
@@ -34,16 +34,16 @@ where
             .is_some_and(|profile| profile.private_replies()))
     }
 
-    /// Whether a story the owner does not mirror: all are off, or its author
-    /// is muted (under any address form of their direct chat).
+    /// Whether a story the owner does not mirror: all are off, or a `[chats]`
+    /// block on its author's direct chat (under any of its address forms) or
+    /// on the connector says `stories = false`.
     pub(crate) async fn story_muted(
         &self,
         routing: &RoutingConfig,
         origin: &Endpoint,
         story: &NewMessage,
     ) -> Result<bool, CoreError> {
-        let stories = routing.stories();
-        if !stories.mirror {
+        if !routing.stories().mirror {
             return Ok(true);
         }
         let author = story
@@ -51,21 +51,12 @@ where
             .as_deref()
             .filter(|participant| !participant.is_empty())
             .unwrap_or(&story.author_id);
-        for muted in &stories.muted {
-            if muted.connector_id != origin.connector_id {
-                continue;
-            }
-            let forms = address_forms(
-                &*self.storage,
-                &muted.connector_id,
-                &ChatAddress::new(muted.address.chat_id.clone(), None),
-            )
-            .await?;
-            if forms.iter().any(|form| form.chat_id == author) {
-                return Ok(true);
-            }
-        }
-        Ok(false)
+        let direct_chat = ChatRef {
+            connector_id: origin.connector_id.clone(),
+            address: ChatAddress::new(author, None),
+        };
+        let settings = self.chat_settings(routing, &direct_chat).await?;
+        Ok(settings.stories == Some(false))
     }
 
     /// Note when a stored story's mirror copies are due to go.

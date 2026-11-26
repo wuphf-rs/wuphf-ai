@@ -10,10 +10,10 @@
 # thread, write `#` as `%23` and `%` as `%25`. Connector ids may not contain
 # `:`, `#`, `%` or spaces.
 #
-# Runtime settings (`notify`, `receive_only`, `mirror_deletes_kept`, `rules`,
-# `chat_state`, `stories`, `channels`) can also be changed while the core runs,
-# from a settings panel or `wuphf-server settings`: stored overrides win over
-# this file, and unsetting one goes back to it.
+# Runtime settings (`notify`, `chats`, `rules`, `chat_state`, `stories`,
+# `channels`) can also be changed while the core runs, from a settings panel or
+# `wuphf-server settings`: stored overrides win over this file, and unsetting
+# one goes back to it.
 
 # The address the core's gRPC services listen on (connectors, providers, the
 # observer, the settings service).
@@ -50,20 +50,6 @@ database_url = "sqlite://wuphf.sqlite"
 # this out to keep notices in the log only.
 # Default: [].
 notify = ["telegram-main:telegram:user:704338780"]
-
-# Chats nothing is sent into from their mirror topic (plan 083), on top of the
-# ones the connectors report as receive-only (WhatsApp: Status, channels you
-# don't own or admin, admin-only groups where you're not admin). Name the source
-# chat or its mirror topic. A message or edit typed in the mirror is refused
-# with a note; reactions still go.
-# Default: [].
-receive_only = ["whatsapp-main:120363000000000000@g.us"]
-
-# Source connectors whose chats keep a message when you delete its copy in a
-# mirror (plan 083). By default deleting your own message's mirror copy deletes
-# it on the source too (a story included).
-# Default: [].
-mirror_deletes_kept = ["whatsapp-main"]
 
 # The connectors the core accepts.
 #
@@ -256,6 +242,129 @@ destination = "telegram-main:telegram:channel:2060340733"
 # Every source chat except these is mirrored. Excludes `only_chats`.
 # except_chats = []
 
+# Per-chat settings by name (plan 087): each block names a `chat` (a source
+# chat, its mirror topic, or a community covering its groups) or a `connector`
+# (every chat of it), and changes some settings there.
+#
+# `pin`, `mute` and `archive` are as in `[chat_state]`.
+#
+# `receive_only = true`: nothing typed in the mirror is sent into the chat (a
+# message or edit is refused with a note; reactions still go), on top of the
+# chats the connectors report as receive-only (WhatsApp: Status, channels you
+# don't own or admin, admin-only groups where you're not admin).
+#
+# `stories = false`, on a person's direct chat: their stories are not mirrored.
+# A muted story is dropped, not stored: unmuting brings back none.
+#
+# `keep_mirror_deletes = true`: deleting your message's mirror copy leaves it on
+# the source (by default it is deleted there too, a story included).
+#
+# For each setting the most specific block wins: one naming the source chat,
+# then its mirror topic, then its community, then the source's connector, then
+# the mirror's connector, then the global value. A chat may be written in any of
+# its address forms (a WhatsApp phone JID or LID). Two blocks naming the same
+# chat may not set the same setting; when they meet only through two forms of
+# one chat, neither applies there and the owner gets a notice.
+#
+# A block's name is free (`[chats.family]`); it cannot be the chat id, which may
+# contain `.`.
+[chats.aunt]
+
+# The chat, in any of its address forms: a source chat, its mirror topic (with
+# its `#thread`; a forum without one names none of its topics), or a WhatsApp
+# community, which covers its groups below their own blocks. Set this or
+# `connector`.
+chat = "whatsapp-main:15550001111@s.whatsapp.net"
+
+# Every chat of this connector, below the blocks that name a chat. Set this or
+# `chat`.
+# connector = ""
+
+# Which way pinning crosses between the chat and its mirror topic.
+# One of: off, to_mirror, to_source, both.
+# pin = "off"
+
+# Which way muting crosses.
+# One of: off, to_mirror, to_source, both.
+# mute = "off"
+
+# Which way archiving (closing the topic) crosses.
+# One of: off, to_mirror, to_source, both.
+# archive = "off"
+
+# Nothing typed in the mirror is sent into the chat.
+# receive_only = false
+
+# Whether the stories of the person whose direct chat this is are mirrored.
+stories = false
+
+# Deleting a mirror copy leaves the message on the source.
+# keep_mirror_deletes = false
+[chats.family]
+
+# The chat, in any of its address forms: a source chat, its mirror topic (with
+# its `#thread`; a forum without one names none of its topics), or a WhatsApp
+# community, which covers its groups below their own blocks. Set this or
+# `connector`.
+chat = "whatsapp-main:120363000000000000@g.us"
+
+# Every chat of this connector, below the blocks that name a chat. Set this or
+# `chat`.
+# connector = ""
+
+# Which way pinning crosses between the chat and its mirror topic.
+# One of: off, to_mirror, to_source, both.
+# pin = "off"
+
+# Which way muting crosses.
+# One of: off, to_mirror, to_source, both.
+mute = "off"
+
+# Which way archiving (closing the topic) crosses.
+# One of: off, to_mirror, to_source, both.
+# archive = "off"
+
+# Nothing typed in the mirror is sent into the chat.
+receive_only = true
+
+# Whether the stories of the person whose direct chat this is are mirrored.
+# stories = false
+
+# Deleting a mirror copy leaves the message on the source.
+# keep_mirror_deletes = false
+[chats.whatsapp]
+
+# The chat, in any of its address forms: a source chat, its mirror topic (with
+# its `#thread`; a forum without one names none of its topics), or a WhatsApp
+# community, which covers its groups below their own blocks. Set this or
+# `connector`.
+# chat = ""
+
+# Every chat of this connector, below the blocks that name a chat. Set this or
+# `chat`.
+connector = "whatsapp-main"
+
+# Which way pinning crosses between the chat and its mirror topic.
+# One of: off, to_mirror, to_source, both.
+# pin = "off"
+
+# Which way muting crosses.
+# One of: off, to_mirror, to_source, both.
+# mute = "off"
+
+# Which way archiving (closing the topic) crosses.
+# One of: off, to_mirror, to_source, both.
+# archive = "off"
+
+# Nothing typed in the mirror is sent into the chat.
+# receive_only = false
+
+# Whether the stories of the person whose direct chat this is are mirrored.
+# stories = false
+
+# Deleting a mirror copy leaves the message on the source.
+keep_mirror_deletes = true
+
 # Pin, mute and archive sync between a source chat and its mirror topic
 # (Telegram: a pinned topic, the topic's notifications, a closed topic). Muting
 # a topic needs a Telegram user session (a bot's notify settings mean nothing).
@@ -277,14 +386,6 @@ destination = "telegram-main:telegram:channel:2060340733"
 # Default: "both".
 # archive = "both"
 
-# Per-conversation overrides of chat_state; the chat is the source chat or its
-# mirror topic. Any of the chat's address forms works once the connector has
-# reported them (a WhatsApp phone JID or its LID).
-#
-# An override's name is free (`[chat_state.chats.family]`); it cannot be the
-# chat id, which may contain `.`. An absent state takes the global value.
-# [chat_state.chats.<name>]
-
 # Stories (WhatsApp Status): which are mirrored, and whether their mirror copies
 # are deleted when they expire.
 [stories]
@@ -293,11 +394,6 @@ destination = "telegram-main:telegram:channel:2060340733"
 # mirrored stay).
 # Default: true.
 # mirror = true
-
-# People whose stories are not mirrored: their direct chat. A muted story is
-# dropped, not stored: unmuting brings back none.
-# Default: [].
-muted = ["whatsapp-main:15550001111@s.whatsapp.net"]
 
 # Delete the mirror copies of a story 24 hours after it was posted, as WhatsApp
 # does. Off, the mirror keeps them.
