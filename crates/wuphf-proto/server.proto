@@ -92,11 +92,15 @@ message Rendering {
 // (when it is not), shows "typing…" (or "recording…") in the target chat for
 // `typing_ms`, sends, shows it paused, and stays online until `active_ms`
 // after its latest such send, then goes offline: online, WhatsApp holds back
-// the phone's notifications. A burst of sends types once.
+// the phone's notifications. A burst of sends types once. Without
+// `typing_ms` it sends at once (the window is for `watch_ms`).
 message PresenceHint {
   optional uint32 typing_ms = 1;
   bool recording = 2;
   optional uint32 active_ms = 3;
+  // Report the chat's typing (ChatPresenceEvent) this long after the send
+  // (plan 087 phase 4c): subscribe to it where the platform needs that.
+  optional uint32 watch_ms = 4;
 }
 
 message MediaKinds {
@@ -255,6 +259,7 @@ message ServerFrame {
     OpenPanelDispatch open_panel = 13;
     RefreshReactions refresh_reactions = 14;
     MarkReadDispatch mark_read = 15;
+    TypingSignal typing = 16;
   }
 }
 
@@ -266,6 +271,16 @@ message ServerFrame {
 message MarkReadDispatch {
   string dispatch_id = 1;
   string target_chat_id = 2;
+}
+
+// Show someone's typing in the target chat (and thread), as the chat's
+// source reported it (plan 087 phase 4c): keep it showing until STOPPED or
+// a while passes (the core sends no refresh). Not a dispatch: never stored,
+// redelivered or acknowledged, and dropped while the connector is away.
+message TypingSignal {
+  string target_chat_id = 1;
+  optional string target_thread_id = 2;
+  ChatActivity activity = 3;
 }
 
 // Report what this account can do in these chats (plan 079): the core checks

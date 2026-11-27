@@ -52,6 +52,9 @@ type Sender struct {
 	// buttons tracks the "Mark read" button's copies (plan 087 phase 4b);
 	// nil puts none on.
 	buttons *ReadButtons
+	// typing shows their typing in the topics (plan 087 phase 4c); nil shows
+	// none.
+	typing *typingShows
 }
 
 func NewSender(api *tg.Client, peers *PeerCache, media MediaBroker, converter StickerConverter, runtime *settings.Live[config.Runtime], bot bool) Sender {
@@ -63,6 +66,7 @@ func NewSender(api *tg.Client, peers *PeerCache, media MediaBroker, converter St
 		converter: converter,
 		bot:       bot,
 		runtime:   runtime,
+		typing:    newTypingShows(api, peers.logger),
 	}
 }
 

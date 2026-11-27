@@ -287,6 +287,10 @@ destination = "telegram-main:telegram:channel:2060340733"
 # connector online: it stays online for `active_minutes` after your latest such
 # send, and WhatsApp holds back your phone's notifications meanwhile.
 #
+# `show_typing = true` shows the contact's or members' "typing…" in the chat's
+# mirror topic while the connector is online for you there (`active_minutes`
+# after your latest send from the mirror): WhatsApp tells the bridge only then.
+#
 # `mark_read = ["on_send", "button"]` marks the chat read on WhatsApp as you
 # send into it from the mirror, and with a "Mark read" button on the newest copy
 # in its topic. With read receipts off in WhatsApp only your phone sees it read.
@@ -398,6 +402,11 @@ stories = false
 # send types for a random time in between.
 # typing_max_ms = 0
 
+# While you are active in the chat (see `active_minutes`), show the contact's or
+# members' "typing…" in its mirror topic. WhatsApp tells the bridge only while
+# it is online.
+# show_typing = false
+
 # How long the connector stays online after you send into the chat from the
 # mirror, in minutes (default 5). Online, WhatsApp holds back your phone's
 # notifications; offline, it shows no typing.
@@ -498,6 +507,11 @@ receive_only = true
 # send types for a random time in between.
 # typing_max_ms = 0
 
+# While you are active in the chat (see `active_minutes`), show the contact's or
+# members' "typing…" in its mirror topic. WhatsApp tells the bridge only while
+# it is online.
+# show_typing = false
+
 # How long the connector stays online after you send into the chat from the
 # mirror, in minutes (default 5). Online, WhatsApp holds back your phone's
 # notifications; offline, it shows no typing.
@@ -597,6 +611,11 @@ keep_mirror_deletes = true
 # The longest typing time, in milliseconds (default 3000, at most 10000): each
 # send types for a random time in between.
 # typing_max_ms = 0
+
+# While you are active in the chat (see `active_minutes`), show the contact's or
+# members' "typing…" in its mirror topic. WhatsApp tells the bridge only while
+# it is online.
+# show_typing = false
 
 # How long the connector stays online after you send into the chat from the
 # mirror, in minutes (default 5). Online, WhatsApp holds back your phone's

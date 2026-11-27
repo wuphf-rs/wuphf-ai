@@ -113,6 +113,7 @@ mod tests {
             typing_ms,
             recording: false,
             active_ms,
+            watch_ms: None,
         }
     }
 

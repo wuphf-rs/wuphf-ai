@@ -128,6 +128,12 @@ chat_settings! {
     /// The longest typing time, in milliseconds (default 3000, at most
     /// 10000): each send types for a random time in between.
     typing_max_ms: u32,
+    /// While you are active in the chat (see `active_minutes`), show the
+    /// contact's or members' "typing…" in its mirror topic. WhatsApp tells
+    /// the bridge only while it is online.
+    #[serde(deserialize_with = "switch")]
+    #[cfg_attr(feature = "describe", botconf(kind = botconf::describe::ValueKind::Bool))]
+    show_typing: bool,
     /// How long the connector stays online after you send into the chat
     /// from the mirror, in minutes (default 5). Online, WhatsApp holds back
     /// your phone's notifications; offline, it shows no typing.
@@ -169,16 +175,38 @@ pub struct PresenceHint {
     /// no send has extended it).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub active_ms: Option<u32>,
+    /// Report the chat's typing (theirs) this long after the send, for the
+    /// core to show in the mirror.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub watch_ms: Option<u32>,
 }
 
 impl ChatSettings {
-    /// The presence around a send with these settings, `None` when typing is
-    /// off. `seed` picks the typing time within the range (the dispatch's
-    /// random id, so the core needs no clock or random source).
+    /// The presence around a send with these settings, `None` when both
+    /// `typing` and `show_typing` are off. `seed` picks the typing time
+    /// within the range (the dispatch's random id, so the core needs no clock
+    /// or random source). Both keep the connector online for the window.
     pub fn presence(&self, seed: u128, recording: bool) -> Option<PresenceHint> {
-        if self.typing != Some(true) {
+        let typing = self.typing == Some(true);
+        let watch = self.show_typing == Some(true);
+        if !typing && !watch {
             return None;
         }
+        let window = self
+            .active_minutes
+            .unwrap_or(ACTIVE_MINUTES)
+            .max(1)
+            .saturating_mul(60_000);
+        Some(PresenceHint {
+            typing_ms: typing.then(|| self.typing_time(seed)),
+            recording: typing && recording,
+            active_ms: Some(window),
+            watch_ms: watch.then_some(window),
+        })
+    }
+
+    /// A typing time in the chat's range, picked by `seed`.
+    fn typing_time(&self, seed: u128) -> u32 {
         let low = self
             .typing_min_ms
             .unwrap_or(TYPING_MIN_MS)
@@ -189,13 +217,7 @@ impl ChatSettings {
             .min(TYPING_CAP_MS);
         let (low, high) = (low.min(high), low.max(high));
         let span = u128::from(high - low) + 1;
-        let typing = low + u32::try_from(seed % span).unwrap_or(0);
-        let minutes = self.active_minutes.unwrap_or(ACTIVE_MINUTES).max(1);
-        Some(PresenceHint {
-            typing_ms: Some(typing),
-            recording,
-            active_ms: Some(minutes.saturating_mul(60_000)),
-        })
+        low + u32::try_from(seed % span).unwrap_or(0)
     }
 }
 
@@ -457,6 +479,25 @@ mod tests {
     }
 
     #[test]
+    fn show_typing_alone_watches_for_the_window_without_typing() {
+        let watch = ChatSettings {
+            show_typing: Some(true),
+            active_minutes: Some(2),
+            ..ChatSettings::default()
+        };
+        let hint = watch.presence(7, true).unwrap();
+        assert_eq!(hint.typing_ms, None);
+        assert!(!hint.recording);
+        assert_eq!(hint.active_ms, Some(120_000));
+        assert_eq!(hint.watch_ms, Some(120_000));
+        let both = ChatSettings {
+            typing: Some(true),
+            ..watch
+        };
+        assert!(both.presence(7, false).unwrap().typing_ms.is_some());
+    }
+
+    #[test]
     fn every_field_is_listed() {
         assert_eq!(
             ChatSettings::FIELDS,
@@ -481,6 +522,7 @@ mod tests {
                 "typing",
                 "typing_min_ms",
                 "typing_max_ms",
+                "show_typing",
                 "active_minutes",
                 "mark_read",
             ]

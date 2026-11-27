@@ -38,6 +38,7 @@ mod stickermeta;
 mod supervise;
 #[cfg(test)]
 mod testing;
+mod typing_watch;
 mod unread;
 mod wa_client;
 
@@ -253,6 +254,22 @@ async fn main() -> anyhow::Result<()> {
             })
         })
     });
+    // The chats whose typing is reported (plan 087 phase 4c): a direct chat
+    // is subscribed to on the current session.
+    let typing = typing_watch::TypingWatch::new({
+        let linked = linked.clone();
+        Arc::new(move |chat| {
+            let linked = linked.clone();
+            Box::pin(async move {
+                let Ok(client) = linked.get() else {
+                    return;
+                };
+                if let Err(error) = client.presence().subscribe(chat).await {
+                    tracing::debug!(?error, "could not watch the chat's typing");
+                }
+            })
+        })
+    });
     let session = core_client.run(
         WhatsAppSender::new(
             LiveClient::new(linked.clone(), Arc::clone(&groups)),
@@ -264,7 +281,8 @@ async fn main() -> anyhow::Result<()> {
             Arc::clone(&addresses),
         )
         .with_window(window)
-        .with_unread(Arc::clone(&unread)),
+        .with_unread(Arc::clone(&unread))
+        .with_typing_watch(Arc::clone(&typing)),
         inputs_rx,
         cancel.clone(),
     );
@@ -283,6 +301,7 @@ async fn main() -> anyhow::Result<()> {
         resync,
         contacts,
         unread,
+        typing,
         identity,
         addresses,
         migrations: Arc::default(),

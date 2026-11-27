@@ -335,6 +335,19 @@ message ReadRequestEvent {
   string actor = 4;
 }
 
+// Someone in the chat is typing, recording or has stopped (plan 087 phase
+// 4c). Report it only for chats a send's PresenceHint.watch_ms names, while
+// that watch lasts; `actor` is who (their direct chat id), `from_me` the
+// account's own (from another device), which the core drops. Not stored and
+// never answered.
+message ChatPresenceEvent {
+  string chat_id = 1;
+  optional string thread_id = 2;
+  string actor = 3;
+  ChatActivity activity = 4;
+  bool from_me = 5;
+}
+
 // What a listed chat is.
 enum ChatKind {
   CHAT_KIND_UNSPECIFIED = 0;
@@ -386,6 +399,7 @@ message ClientFrame {
     ReactionSummaryEvent reaction_summary = 15;
     ChatListEvent chat_list = 16;
     ReadRequestEvent read_request = 17;
+    ChatPresenceEvent chat_presence = 18;
   }
 }
 

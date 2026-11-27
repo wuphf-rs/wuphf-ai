@@ -229,7 +229,24 @@ connection dies silently; the SDKs keep retrying with backoff until then.
   then go offline. Skip the typing for a send within 15 s of the last one
   that typed in that chat (a burst types once). A presence the platform
   refuses is logged and the send goes on. The core picks `typing_ms`; the
-  connector never adds its own.
+  connector never adds its own. Without `typing_ms` (only `show_typing` on)
+  send at once, keeping the window.
+- `presence.watch_ms` (plan 087 phase 4c) — set when the chat's blocks turn
+  `show_typing` on: report the chat's typing for `watch_ms` after the send
+  as a client `ChatPresenceEvent { chat_id, thread_id, actor, activity,
+  from_me }` (`CHAT_ACTIVITY_TYPING`, `_RECORDING`, `_STOPPED`). Subscribe
+  to it where the platform needs that (a WhatsApp direct chat), and report
+  only chats a watch names. The core shows it in the conversation's mirrors
+  when the chat's blocks still say so, never the owner's own (`from_me`)
+  and never a sender `senders_only` / `senders_except` leaves out.
+- `TypingSignal { target_chat_id, target_thread_id, activity }` (plan 087
+  phase 4c) — show someone's typing in the target chat (and topic) until
+  `CHAT_ACTIVITY_STOPPED`, refreshing it as the platform needs (Telegram
+  drops a chat action after about 6 s; the Telegram connector refreshes
+  every 5 s for at most 30 s without a new report). Not a dispatch: never
+  stored, redelivered or acknowledged, and dropped while the connector is
+  away. The SDKs drop it for a sender without `coreclient.Typer` (Rust
+  `Sender::show_typing`).
 - `rendering` on `MessageCreateDispatch`, `MessageEditDispatch` and
   `MessageDeleteDispatch` (plan 087) — the core's hint from its `[chats]`
   blocks, over the connector's own `[rendering]`: `files` (the media kinds

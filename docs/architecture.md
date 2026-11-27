@@ -467,7 +467,9 @@ chat and sends as the owner into any of them. Scoped tokens are planned.
 - A reply dispatch is blocked until the parent's copy exists at the target
   endpoint, then released with the native parent id.
 - Pending dispatches survive restart; unacknowledged work is redelivered when a
-  connector reconnects.
+  connector reconnects. A transient dispatch (`Dispatch::is_transient`: their
+  typing, plan 087 phase 4c) is the exception: never stored, held or awaited,
+  it reaches a connected target as a `TypingSignal` or not at all.
 - A dispatch the connector reports as permanently unsendable is dead-lettered
   (`Failed`) instead of being redelivered forever.
 - A mirror conversation's thread is provisioned on first dispatch and reused.

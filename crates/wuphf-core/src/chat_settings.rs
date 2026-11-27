@@ -367,15 +367,30 @@ where
         {
             return Ok(true);
         }
-        if settings.senders_only.is_none() && settings.senders_except.is_none() {
-            return Ok(false);
-        }
         let sender = message
             .participant
             .as_deref()
             .filter(|participant| !participant.is_empty())
             .unwrap_or(&message.author_id);
         let account = message.author_account.as_deref().unwrap_or(sender);
+        self.sender_left_out(routing, origin, &settings, sender, account)
+            .await
+    }
+
+    /// Whether the settings' `senders_only` / `senders_except` leave out
+    /// `sender` (their direct chat id at `origin`'s connector; `account` the
+    /// id owners are listed by). The owner is never left out.
+    pub(crate) async fn sender_left_out(
+        &self,
+        routing: &RoutingConfig,
+        origin: &Endpoint,
+        settings: &ChatSettings,
+        sender: &str,
+        account: &str,
+    ) -> Result<bool, CoreError> {
+        if settings.senders_only.is_none() && settings.senders_except.is_none() {
+            return Ok(false);
+        }
         if sender == OWNER_AUTHOR || routing.is_owner(&origin.connector_id, account, false) {
             return Ok(false);
         }
@@ -421,7 +436,7 @@ where
 
     /// Whether `origin` is the conversation's source chat, in any of its
     /// address forms, rather than one of its mirror chats.
-    async fn is_source_side(
+    pub(crate) async fn is_source_side(
         &self,
         conversation: &Conversation,
         origin: &Endpoint,

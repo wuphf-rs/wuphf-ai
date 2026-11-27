@@ -85,6 +85,60 @@ func (Platform) EnumDescriptor() ([]byte, []int) {
 	return file_common_proto_rawDescGZIP(), []int{0}
 }
 
+// What someone in a chat is doing (plan 087 phase 4c): their typing, shown in
+// the chat's mirror. STOPPED ends it (a pause, or a message sent).
+type ChatActivity int32
+
+const (
+	ChatActivity_CHAT_ACTIVITY_UNSPECIFIED ChatActivity = 0
+	ChatActivity_CHAT_ACTIVITY_TYPING      ChatActivity = 1
+	ChatActivity_CHAT_ACTIVITY_RECORDING   ChatActivity = 2
+	ChatActivity_CHAT_ACTIVITY_STOPPED     ChatActivity = 3
+)
+
+// Enum value maps for ChatActivity.
+var (
+	ChatActivity_name = map[int32]string{
+		0: "CHAT_ACTIVITY_UNSPECIFIED",
+		1: "CHAT_ACTIVITY_TYPING",
+		2: "CHAT_ACTIVITY_RECORDING",
+		3: "CHAT_ACTIVITY_STOPPED",
+	}
+	ChatActivity_value = map[string]int32{
+		"CHAT_ACTIVITY_UNSPECIFIED": 0,
+		"CHAT_ACTIVITY_TYPING":      1,
+		"CHAT_ACTIVITY_RECORDING":   2,
+		"CHAT_ACTIVITY_STOPPED":     3,
+	}
+)
+
+func (x ChatActivity) Enum() *ChatActivity {
+	p := new(ChatActivity)
+	*p = x
+	return p
+}
+
+func (x ChatActivity) String() string {
+	return protoimpl.X.EnumStringOf(x.Descriptor(), protoreflect.EnumNumber(x))
+}
+
+func (ChatActivity) Descriptor() protoreflect.EnumDescriptor {
+	return file_common_proto_enumTypes[1].Descriptor()
+}
+
+func (ChatActivity) Type() protoreflect.EnumType {
+	return &file_common_proto_enumTypes[1]
+}
+
+func (x ChatActivity) Number() protoreflect.EnumNumber {
+	return protoreflect.EnumNumber(x)
+}
+
+// Deprecated: Use ChatActivity.Descriptor instead.
+func (ChatActivity) EnumDescriptor() ([]byte, []int) {
+	return file_common_proto_rawDescGZIP(), []int{1}
+}
+
 type Attachment_Kind int32
 
 const (
@@ -127,11 +181,11 @@ func (x Attachment_Kind) String() string {
 }
 
 func (Attachment_Kind) Descriptor() protoreflect.EnumDescriptor {
-	return file_common_proto_enumTypes[1].Descriptor()
+	return file_common_proto_enumTypes[2].Descriptor()
 }
 
 func (Attachment_Kind) Type() protoreflect.EnumType {
-	return &file_common_proto_enumTypes[1]
+	return &file_common_proto_enumTypes[2]
 }
 
 func (x Attachment_Kind) Number() protoreflect.EnumNumber {
@@ -832,7 +886,12 @@ const file_common_proto_rawDesc = "" +
 	"\x0fPLATFORM_SIGNAL\x10\x04\x12\x12\n" +
 	"\x0ePLATFORM_SLACK\x10\x05\x12\x13\n" +
 	"\x0fPLATFORM_MATRIX\x10\x06\x12\x16\n" +
-	"\x12PLATFORM_INSTAGRAM\x10\aB<Z:github.com/wuphf-rs/wuphf-ai/proto/go/connector/v1;wuphfpbb\x06proto3"
+	"\x12PLATFORM_INSTAGRAM\x10\a*\x7f\n" +
+	"\fChatActivity\x12\x1d\n" +
+	"\x19CHAT_ACTIVITY_UNSPECIFIED\x10\x00\x12\x18\n" +
+	"\x14CHAT_ACTIVITY_TYPING\x10\x01\x12\x1b\n" +
+	"\x17CHAT_ACTIVITY_RECORDING\x10\x02\x12\x19\n" +
+	"\x15CHAT_ACTIVITY_STOPPED\x10\x03B<Z:github.com/wuphf-rs/wuphf-ai/proto/go/connector/v1;wuphfpbb\x06proto3"
 
 var (
 	file_common_proto_rawDescOnce sync.Once
@@ -846,29 +905,30 @@ func file_common_proto_rawDescGZIP() []byte {
 	return file_common_proto_rawDescData
 }
 
-var file_common_proto_enumTypes = make([]protoimpl.EnumInfo, 2)
+var file_common_proto_enumTypes = make([]protoimpl.EnumInfo, 3)
 var file_common_proto_msgTypes = make([]protoimpl.MessageInfo, 9)
 var file_common_proto_goTypes = []any{
 	(Platform)(0),                        // 0: wuphf.connector.v1.Platform
-	(Attachment_Kind)(0),                 // 1: wuphf.connector.v1.Attachment.Kind
-	(*Capabilities)(nil),                 // 2: wuphf.connector.v1.Capabilities
-	(*DisappearingTimer)(nil),            // 3: wuphf.connector.v1.DisappearingTimer
-	(*Registration)(nil),                 // 4: wuphf.connector.v1.Registration
-	(*ToolStatus)(nil),                   // 5: wuphf.connector.v1.ToolStatus
-	(*ConnectorCommand)(nil),             // 6: wuphf.connector.v1.ConnectorCommand
-	(*ConnectorSettingsDeclaration)(nil), // 7: wuphf.connector.v1.ConnectorSettingsDeclaration
-	(*Attachment)(nil),                   // 8: wuphf.connector.v1.Attachment
-	(*MediaMetadata)(nil),                // 9: wuphf.connector.v1.MediaMetadata
-	(*MuteState)(nil),                    // 10: wuphf.connector.v1.MuteState
+	(ChatActivity)(0),                    // 1: wuphf.connector.v1.ChatActivity
+	(Attachment_Kind)(0),                 // 2: wuphf.connector.v1.Attachment.Kind
+	(*Capabilities)(nil),                 // 3: wuphf.connector.v1.Capabilities
+	(*DisappearingTimer)(nil),            // 4: wuphf.connector.v1.DisappearingTimer
+	(*Registration)(nil),                 // 5: wuphf.connector.v1.Registration
+	(*ToolStatus)(nil),                   // 6: wuphf.connector.v1.ToolStatus
+	(*ConnectorCommand)(nil),             // 7: wuphf.connector.v1.ConnectorCommand
+	(*ConnectorSettingsDeclaration)(nil), // 8: wuphf.connector.v1.ConnectorSettingsDeclaration
+	(*Attachment)(nil),                   // 9: wuphf.connector.v1.Attachment
+	(*MediaMetadata)(nil),                // 10: wuphf.connector.v1.MediaMetadata
+	(*MuteState)(nil),                    // 11: wuphf.connector.v1.MuteState
 }
 var file_common_proto_depIdxs = []int32{
 	0, // 0: wuphf.connector.v1.Registration.platform:type_name -> wuphf.connector.v1.Platform
-	2, // 1: wuphf.connector.v1.Registration.capabilities:type_name -> wuphf.connector.v1.Capabilities
-	7, // 2: wuphf.connector.v1.Registration.settings:type_name -> wuphf.connector.v1.ConnectorSettingsDeclaration
-	6, // 3: wuphf.connector.v1.Registration.commands:type_name -> wuphf.connector.v1.ConnectorCommand
-	5, // 4: wuphf.connector.v1.Registration.tools:type_name -> wuphf.connector.v1.ToolStatus
-	1, // 5: wuphf.connector.v1.Attachment.kind:type_name -> wuphf.connector.v1.Attachment.Kind
-	1, // 6: wuphf.connector.v1.MediaMetadata.kind:type_name -> wuphf.connector.v1.Attachment.Kind
+	3, // 1: wuphf.connector.v1.Registration.capabilities:type_name -> wuphf.connector.v1.Capabilities
+	8, // 2: wuphf.connector.v1.Registration.settings:type_name -> wuphf.connector.v1.ConnectorSettingsDeclaration
+	7, // 3: wuphf.connector.v1.Registration.commands:type_name -> wuphf.connector.v1.ConnectorCommand
+	6, // 4: wuphf.connector.v1.Registration.tools:type_name -> wuphf.connector.v1.ToolStatus
+	2, // 5: wuphf.connector.v1.Attachment.kind:type_name -> wuphf.connector.v1.Attachment.Kind
+	2, // 6: wuphf.connector.v1.MediaMetadata.kind:type_name -> wuphf.connector.v1.Attachment.Kind
 	7, // [7:7] is the sub-list for method output_type
 	7, // [7:7] is the sub-list for method input_type
 	7, // [7:7] is the sub-list for extension type_name
@@ -890,7 +950,7 @@ func file_common_proto_init() {
 		File: protoimpl.DescBuilder{
 			GoPackagePath: reflect.TypeOf(x{}).PkgPath(),
 			RawDescriptor: unsafe.Slice(unsafe.StringData(file_common_proto_rawDesc), len(file_common_proto_rawDesc)),
-			NumEnums:      2,
+			NumEnums:      3,
 			NumMessages:   9,
 			NumExtensions: 0,
 			NumServices:   0,

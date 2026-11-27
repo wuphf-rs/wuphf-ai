@@ -62,8 +62,15 @@ impl Dispatch {
             | Action::Note { .. }
             | Action::SetChatState { .. }
             | Action::MarkRead
+            | Action::Typing { .. }
             | Action::OpenPanel { .. } => None,
         }
+    }
+
+    /// Whether the dispatch is a passing signal (typing): never stored,
+    /// redelivered or acknowledged, and dropped while its connector is away.
+    pub fn is_transient(&self) -> bool {
+        matches!(self.action, Action::Typing { .. })
     }
 
     /// Whether acknowledging this dispatch records a delivered copy. Only sends,
@@ -202,6 +209,9 @@ pub enum Action {
     /// Mark the target chat read up to its newest message (plan 087 phase
     /// 4b). It acts on no one message and records no copy.
     MarkRead,
+    /// Show someone's typing in the target (plan 087 phase 4c). Transient:
+    /// see [`Dispatch::is_transient`].
+    Typing { activity: ChatActivity },
 }
 
 /// Lifecycle of a [`Dispatch`].
@@ -247,13 +257,18 @@ pub enum IngestOutcome {
     Deferred {
         message_id: MessageId,
     },
+    /// Passing signals about no one message (typing, plan 087 phase 4c):
+    /// transient dispatches, never stored.
+    Signalled {
+        dispatches: Vec<Dispatch>,
+    },
     Ignored(IgnoreReason),
 }
 
 impl IngestOutcome {
     pub fn dispatches(&self) -> &[Dispatch] {
         match self {
-            Self::Routed { dispatches, .. } => dispatches,
+            Self::Routed { dispatches, .. } | Self::Signalled { dispatches } => dispatches,
             Self::Deferred { .. } | Self::Ignored(_) => &[],
         }
     }

@@ -11,8 +11,9 @@ use cross_chat::CrossChatQuote;
 use std::sync::Arc;
 use thiserror::Error;
 use wuphf_model::{
-    Action, ConnectorId, Conversation, ConversationId, Dispatch, Endpoint, EndpointId, Message,
-    MessageAuthor, MessageId, ReceiptKind, ReplyContext, Rule, RuleKind, Target,
+    Action, ChatActivity, ConnectorId, Conversation, ConversationId, Dispatch, Endpoint,
+    EndpointId, Message, MessageAuthor, MessageId, ReceiptKind, ReplyContext, Rule, RuleKind,
+    Target,
 };
 use wuphf_storage::{ChatProfileStore, MessageStore, StorageError, TopologyStore};
 
@@ -337,6 +338,34 @@ where
         from: EndpointId,
         note: &Note,
     ) -> Result<Vec<Dispatch>, RouterError> {
+        let action = Action::Note {
+            text: note.text.clone(),
+            attachments: note.attachments.clone(),
+        };
+        self.to_others(conversation, from, action).await
+    }
+
+    /// Show someone's typing in `from`'s conversation everywhere but `from`
+    /// (plan 087 phase 4c), skipping a mirror whose thread does not exist
+    /// yet: typing never provisions one.
+    pub async fn route_typing(
+        &self,
+        conversation: &Conversation,
+        from: EndpointId,
+        activity: ChatActivity,
+    ) -> Result<Vec<Dispatch>, RouterError> {
+        self.to_others(conversation, from, Action::Typing { activity })
+            .await
+    }
+
+    /// `action` for every endpoint of the conversation except `from`, at its
+    /// existing address: a mirror endpoint without a thread is skipped.
+    async fn to_others(
+        &self,
+        conversation: &Conversation,
+        from: EndpointId,
+        action: Action,
+    ) -> Result<Vec<Dispatch>, RouterError> {
         let mut dispatches = Vec::new();
         for endpoint_id in conversation
             .endpoints
@@ -356,10 +385,7 @@ where
                     create_thread: None,
                 },
                 conversation.id,
-                Action::Note {
-                    text: note.text.clone(),
-                    attachments: note.attachments.clone(),
-                },
+                action.clone(),
                 None,
             ));
         }

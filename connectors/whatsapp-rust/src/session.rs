@@ -115,6 +115,9 @@ pub struct Shared {
     /// Incoming messages until their chat is marked read (plan 087 phase 4b):
     /// the sessions fill it, the sender marks them.
     pub unread: Arc<crate::unread::UnreadLog>,
+    /// The chats whose typing is reported (plan 087 phase 4c): the sender
+    /// starts a watch, the sessions report.
+    pub typing: Arc<crate::typing_watch::TypingWatch>,
     /// The current session's contact names, for the chat list.
     pub contacts: CurrentContacts,
     /// Canonical ids for every frame the sessions send, and the identity
@@ -195,6 +198,11 @@ async fn run_once(shared: &Shared, cancel: &CancellationToken) -> anyhow::Result
     let posting_events = chat_events.clone();
     let health = Health::new(inputs.clone());
     let receipts = Receipts::new(inputs.clone(), Arc::clone(&shared.identity));
+    let chat_typing = crate::typing_watch::ChatTyping::new(
+        inputs.clone(),
+        Arc::clone(&shared.identity),
+        Arc::clone(&shared.typing),
+    );
     let resync = Resync::open(
         store.shared(),
         shared.resync_all.swap(false, Ordering::SeqCst),
@@ -317,6 +325,11 @@ async fn run_once(shared: &Shared, cancel: &CancellationToken) -> anyhow::Result
         .on_event_for(&[EventKind::Receipt], move |event, client| {
             let receipts = receipts.clone();
             async move { receipts.handle(event, &client).await }
+        })
+        // Typing in the chats a send asked to watch (plan 087 phase 4c).
+        .on_event_for(&[EventKind::ChatPresence], move |event, client| {
+            let chat_typing = chat_typing.clone();
+            async move { chat_typing.handle(event, &client).await }
         });
     let bot = builder.build().await.context("build WhatsApp bot")?;
     // The profile is in-memory only, and the library reads it for every login

@@ -199,6 +199,7 @@ typing = true                   # "typing…" before what you send from the mirr
 # typing_min_ms = 1000          # each send types for a random time in between
 # typing_max_ms = 3000          # (at most 10000)
 # active_minutes = 5            # stay online this long after you send
+show_typing = true              # their "typing…" in the topic while you are active
 
 [chats.telegram]
 connector = "telegram-main"
@@ -227,7 +228,7 @@ delete_mode = "tombstone"       # revoke or tombstone
   panel helper bot (`panel_bot_token`), as it does labelled stickers, so the
   copy shows "via @yourhelperbot", takes a moment longer, and its media is
   uploaded twice. For the old copy's button to come off, turn on inline
-  feedback for the helper bot once:  → `/setinlinefeedback` →
+  feedback for the helper bot once: @BotFather → `/setinlinefeedback` →
   the bot → Enabled. Albums and a user session's stickers carry no button.
 - `typing = true`: before a message you send from the mirror goes out, the
   WhatsApp chat shows you typing (recording, for a voice message) for a
@@ -237,6 +238,12 @@ delete_mode = "tombstone"       # revoke or tombstone
   again. While it is online WhatsApp holds back your phone's
   notifications, and contacts see you online if your privacy allows it.
   Sends into that chat wait behind the typing.
+- `show_typing = true`: while the connector is online after you send into
+  the chat from the mirror (`active_minutes`), the contact's or members'
+  "typing…" (or "recording…") shows in its mirror topic, and stops when
+  they stop. WhatsApp tells the bridge only while it is online, so other
+  chats' typing never shows. It works without `typing`. Members
+  `senders_except` leaves out (or `senders_only` does not name) show none.
 - `files` (`image`, `video`, `gif`, `audio`), `max_message_length`,
   `edit_mode` and `delete_mode` change how copies look, over the target
   connector's `[rendering]`. They are read from the side a copy goes to: a

@@ -11,11 +11,11 @@ use tokio_stream::{Stream, wrappers::ReceiverStream};
 use tonic::{Request, Response, Status};
 use uuid::Uuid;
 use wuphf_model::{
-    Action, Attachment, AttachmentKind, ChatAddress, ChatCommunity, ChatListPage, ChatPosting,
-    ChatUpdate, Connector, ConnectorCapabilities, ConnectorId, ConnectorInput, ConnectorOutput,
-    DeleteMode, DirectoryChatKind, DisappearingTimer, DispatchAck, DispatchFailed, EditMode, Event,
-    EventKind, InboundWork, ListedChat, MediaId, MediaKind, MuteState, NewMessage, NoticeKind,
-    ParticipantChange, ParticipantChangeKind, Platform, PresenceHint, ReactionCount,
+    Action, Attachment, AttachmentKind, ChatActivity, ChatAddress, ChatCommunity, ChatListPage,
+    ChatPosting, ChatUpdate, Connector, ConnectorCapabilities, ConnectorId, ConnectorInput,
+    ConnectorOutput, DeleteMode, DirectoryChatKind, DisappearingTimer, DispatchAck, DispatchFailed,
+    EditMode, Event, EventKind, InboundWork, ListedChat, MediaId, MediaKind, MuteState, NewMessage,
+    NoticeKind, ParticipantChange, ParticipantChangeKind, Platform, PresenceHint, ReactionCount,
     ReactorReaction, ReceiptKind, Rendering, ReplyContext, ReportedAvatar, SourceAddress,
 };
 use wuphf_proto::connector as pb;
@@ -393,6 +393,21 @@ fn input_from_proto(
                 actor: required_string(event.actor, "actor")?,
             },
         })),
+        Some(pb::client_frame::Body::ChatPresence(event)) => Ok(ConnectorInput::event(Event {
+            source: SourceAddress {
+                connector_id: connector_id.clone(),
+                address: ChatAddress::new(
+                    required_string(event.chat_id, "chat_id")?,
+                    event.thread_id,
+                ),
+                chat_title: None,
+            },
+            payload: EventKind::ChatPresence {
+                actor: required_string(event.actor, "actor")?,
+                activity: activity_from_proto(event.activity)?,
+                from_me: event.from_me,
+            },
+        })),
         Some(pb::client_frame::Body::ChatList(event)) => {
             Ok(ConnectorInput::Work(Box::new(InboundWork::ChatList {
                 connector_id: connector_id.clone(),
@@ -646,6 +661,11 @@ fn output_to_proto(output: ConnectorOutput) -> pb::ServerFrame {
                     dispatch_id,
                     target_chat_id: target.address.chat_id,
                 }),
+                Action::Typing { activity } => pb::server_frame::Body::Typing(pb::TypingSignal {
+                    target_chat_id: target.address.chat_id,
+                    target_thread_id: target.address.thread_id,
+                    activity: activity_to_proto(activity) as i32,
+                }),
                 Action::RenameThread { title, .. } => {
                     pb::server_frame::Body::MessageRetitle(pb::MessageRetitleDispatch {
                         dispatch_id,
@@ -815,6 +835,27 @@ fn presence_to_proto(presence: PresenceHint) -> pb::PresenceHint {
         typing_ms: presence.typing_ms,
         recording: presence.recording,
         active_ms: presence.active_ms,
+        watch_ms: presence.watch_ms,
+    }
+}
+
+/// What someone in a chat is doing (plan 087 phase 4c), from the wire.
+fn activity_from_proto(activity: i32) -> Result<ChatActivity, WireError> {
+    match pb::ChatActivity::try_from(activity) {
+        Ok(pb::ChatActivity::Typing) => Ok(ChatActivity::Typing),
+        Ok(pb::ChatActivity::Recording) => Ok(ChatActivity::Recording),
+        Ok(pb::ChatActivity::Stopped) => Ok(ChatActivity::Stopped),
+        Ok(pb::ChatActivity::Unspecified) | Err(_) => {
+            Err(WireError(format!("unknown chat activity {activity}")))
+        }
+    }
+}
+
+fn activity_to_proto(activity: ChatActivity) -> pb::ChatActivity {
+    match activity {
+        ChatActivity::Typing => pb::ChatActivity::Typing,
+        ChatActivity::Recording => pb::ChatActivity::Recording,
+        ChatActivity::Stopped => pb::ChatActivity::Stopped,
     }
 }
 
@@ -1221,6 +1262,61 @@ mod tests {
             })),
         };
         assert!(input_from_proto(frame, &whatsapp()).is_err());
+    }
+
+    /// Plan 087 phase 4c: a chat's typing comes in as an event and goes out
+    /// as a signal without a dispatch id.
+    #[test]
+    fn typing_crosses_the_wire_both_ways() {
+        let frame = pb::ClientFrame {
+            body: Some(pb::client_frame::Body::ChatPresence(
+                pb::ChatPresenceEvent {
+                    chat_id: "1@g.us".into(),
+                    thread_id: None,
+                    actor: "alice@s.whatsapp.net".into(),
+                    activity: pb::ChatActivity::Recording as i32,
+                    from_me: false,
+                },
+            )),
+        };
+        let Ok(ConnectorInput::Work(work)) = input_from_proto(frame, &whatsapp()) else {
+            panic!("a chat presence is an event");
+        };
+        let InboundWork::Event(event) = *work else {
+            panic!("a chat presence is an event");
+        };
+        assert_eq!(
+            event.payload,
+            EventKind::ChatPresence {
+                actor: "alice@s.whatsapp.net".into(),
+                activity: ChatActivity::Recording,
+                from_me: false,
+            }
+        );
+        let unknown = pb::ClientFrame {
+            body: Some(pb::client_frame::Body::ChatPresence(
+                pb::ChatPresenceEvent {
+                    chat_id: "1@g.us".into(),
+                    actor: "alice@s.whatsapp.net".into(),
+                    ..Default::default()
+                },
+            )),
+        };
+        assert!(input_from_proto(unknown, &whatsapp()).is_err());
+
+        let mut typing = dispatch(
+            Action::Typing {
+                activity: ChatActivity::Stopped,
+            },
+            None,
+        );
+        typing.to.address.thread_id = Some("777".into());
+        let pb::server_frame::Body::Typing(signal) = body(typing) else {
+            panic!("typing maps to a signal");
+        };
+        assert_eq!(signal.target_chat_id, "tg-chat");
+        assert_eq!(signal.target_thread_id.as_deref(), Some("777"));
+        assert_eq!(signal.activity, pb::ChatActivity::Stopped as i32);
     }
 
     #[test]

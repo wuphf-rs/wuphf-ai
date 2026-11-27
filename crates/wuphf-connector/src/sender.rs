@@ -129,6 +129,14 @@ pub trait Sender: Send + Sync + 'static {
         async move { Ok(dispatch.target_chat_id) }
     }
 
+    /// Show someone's typing in the target chat (plan 087 phase 4c) until
+    /// `STOPPED` or a while passes. Never answered; this default shows
+    /// nothing.
+    fn show_typing(&self, signal: pb::TypingSignal) -> impl Future<Output = ()> + Send {
+        let _ = signal;
+        async {}
+    }
+
     /// Surface that the bridge did not send a copy on (plan 083): mark it and
     /// post the reason as a reply note. Returns the copy's platform message
     /// id unchanged. This default acknowledges without surfacing anything.

@@ -3,7 +3,7 @@ use std::sync::Arc;
 use std::time::{SystemTime, UNIX_EPOCH};
 use thiserror::Error;
 use tokio::sync::mpsc;
-use tracing::{debug, info, warn};
+use tracing::{debug, info, trace, warn};
 use wuphf_core::{Core, CoreError};
 use wuphf_model::{
     ConnectorId, Dispatch, DispatchAck, DispatchFailed, Event, EventKind, InboundWork,
@@ -349,6 +349,7 @@ where
         EventKind::ReactionSet { .. } => "reactions",
         EventKind::ReactionSummary { .. } => "reaction_summary",
         EventKind::ReadRequest { .. } => "read_request",
+        EventKind::ChatPresence { .. } => "chat_presence",
         EventKind::Receipt {
             kind: ReceiptKind::Delivered,
             ..
@@ -389,6 +390,15 @@ where
             message_id = %message_id,
             "event deferred until mirror thread provisioning completes",
         ),
+        IngestOutcome::Signalled { dispatches } => {
+            trace!(
+                connector,
+                chat,
+                kind,
+                signals = dispatches.len(),
+                "event signalled"
+            )
+        }
         IngestOutcome::Ignored(reason) => {
             debug!(connector, chat, kind, ?reason, "event ignored")
         }

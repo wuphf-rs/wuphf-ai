@@ -25,6 +25,7 @@ mod router;
 mod send;
 mod stories;
 mod summaries;
+mod typing;
 
 pub use chat_settings::{
     ChatSettingsError, ChatSettingsTable, ConversationChats, ResolvedSettings, Scope, SettingsClash,
@@ -130,6 +131,18 @@ where
             ),
             _ => None,
         };
+        // Typing acts on the chat as it is known: it never mints an endpoint
+        // or a conversation (plan 087 phase 4c).
+        if let EventKind::ChatPresence {
+            actor,
+            activity,
+            from_me,
+        } = &event.payload
+        {
+            return self
+                .ingest_chat_presence(&routing, &source, actor, *activity, *from_me)
+                .await;
+        }
         let Some(origin_endpoint) = self.resolve_origin(&routing, &source).await? else {
             return Ok(IngestOutcome::Ignored(IgnoreReason::Unmatched));
         };
@@ -210,6 +223,8 @@ where
                 self.ingest_read_request(&routing, &origin, native_id, &actor)
                     .await
             }
+            // Taken before the origin is resolved, above.
+            EventKind::ChatPresence { .. } => Ok(IngestOutcome::Ignored(IgnoreReason::Unmatched)),
             EventKind::Receipt {
                 native_id,
                 observer: _,

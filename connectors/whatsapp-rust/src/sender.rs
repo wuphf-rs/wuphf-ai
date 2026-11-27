@@ -33,6 +33,7 @@ use crate::rendering;
 use crate::active_window::ActiveWindow;
 use crate::posting::is_status_broadcast;
 use crate::stickermeta::apply_sticker_metadata;
+use crate::typing_watch::TypingWatch;
 use crate::unread::UnreadLog;
 use crate::wa_client::{ChatAction, LiveClient, OutboundMedia, StickerOptions, Typing, WaClient};
 
@@ -93,6 +94,9 @@ pub struct WhatsAppSender<C = LiveClient, M = MediaClient, S = MediaConverter> {
     /// the chat is addressed in before it goes on the wire.
     identity: Arc<Identity>,
     addresses: Arc<AddressBook>,
+    /// The chats whose typing is reported (plan 087 phase 4c); `None` watches
+    /// none.
+    typing: Option<Arc<TypingWatch>>,
     /// The online window around the owner's sends (plan 087 phase 4); `None`
     /// shows no presence.
     window: Option<Arc<ActiveWindow>>,
@@ -121,12 +125,19 @@ impl<C: WaClient, M: CoreMedia, S: StickerConverter> WhatsAppSender<C, M, S> {
             addresses,
             window: None,
             unread: None,
+            typing: None,
         }
     }
 
     /// The sender with the log of incoming messages it marks read.
     pub fn with_unread(mut self, unread: Arc<UnreadLog>) -> Self {
         self.unread = Some(unread);
+        self
+    }
+
+    /// The sender starting a watch of a chat's typing on each send that asks.
+    pub fn with_typing_watch(mut self, typing: Arc<TypingWatch>) -> Self {
+        self.typing = Some(typing);
         self
     }
 
@@ -144,7 +155,13 @@ impl<C: WaClient, M: CoreMedia, S: StickerConverter> WhatsAppSender<C, M, S> {
         let (Some(window), Some(hint)) = (self.window.as_ref(), dispatch.presence.as_ref()) else {
             return false;
         };
-        if !window.begin(&dispatch.target_chat_id, hint).await {
+        let types = window.begin(&dispatch.target_chat_id, hint).await;
+        // Their typing, watched once the session is online (plan 087 phase 4c).
+        if let (Some(typing), Some(watch)) = (&self.typing, hint.watch_ms) {
+            let watch = std::time::Duration::from_millis(u64::from(watch));
+            typing.watch(&dispatch.target_chat_id, chat, watch).await;
+        }
+        if !types {
             return false;
         }
         let state = if hint.recording {
@@ -995,14 +1012,22 @@ mod tests {
     #[tokio::test(start_paused = true)]
     async fn a_presence_hint_types_around_the_send() {
         let set_online: crate::active_window::SetOnline = Arc::new(|_| Box::pin(async {}));
-        let typer = sender(fake(), FakeMedia::default()).with_window(ActiveWindow::new(set_online));
+        let subscribe: crate::typing_watch::Subscribe = Arc::new(|_| Box::pin(async {}));
+        let watch = crate::typing_watch::TypingWatch::new(subscribe);
+        let typer = sender(fake(), FakeMedia::default())
+            .with_window(ActiveWindow::new(set_online))
+            .with_typing_watch(Arc::clone(&watch));
         let mut dispatch = text("hi");
         dispatch.presence = Some(pb::PresenceHint {
             typing_ms: Some(1_500),
             recording: false,
             active_ms: Some(60_000),
+            watch_ms: Some(60_000),
         });
+        let chat = dispatch.target_chat_id.clone();
         typer.send_message(dispatch).await.unwrap();
+        // Plan 087 phase 4c: the send watches the chat's typing.
+        assert!(watch.watching(&chat));
         let presence: Vec<Typing> = typer
             .client
             .presence

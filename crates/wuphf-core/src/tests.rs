@@ -5817,3 +5817,140 @@ async fn chats_reporting_summaries_are_polled_every_interval() {
             .is_empty()
     );
 }
+
+/// `actor` typing in `chat_id` (plan 087 phase 4c).
+fn presence_in(connector: &str, chat_id: &str, thread: Option<&str>, actor: &str) -> Event {
+    Event {
+        source: SourceAddress {
+            connector_id: ConnectorId(connector.into()),
+            address: ChatAddress::new(chat_id, thread.map(Into::into)),
+            chat_title: None,
+        },
+        payload: EventKind::ChatPresence {
+            actor: actor.into(),
+            activity: wuphf_model::ChatActivity::Typing,
+            from_me: false,
+        },
+    }
+}
+
+/// The family group's `[chats]` block showing its typing, Bob left out.
+fn showing_typing() -> Vec<ChatSettingsBlock> {
+    vec![block(
+        "family",
+        &format!("{WHATSAPP}:{GROUP}"),
+        ChatSettings {
+            show_typing: Some(true),
+            senders_except: Some(vec![wuphf_model::ChatTarget(
+                format!("{WHATSAPP}:bob@s.whatsapp.net").parse().unwrap(),
+            )]),
+            ..ChatSettings::default()
+        },
+    )]
+}
+
+/// Plan 087 phase 4c: a member's typing in the source shows in its topic as
+/// a transient signal, never stored; a send into the source asks the
+/// connector to watch the chat's typing.
+#[tokio::test]
+async fn their_typing_shows_in_the_topic_and_is_never_stored() {
+    let core = state_core_with(ChatStatePolicy::default(), showing_typing());
+    provision_group(&core, GROUP, "777").await;
+    let pending_before = core.pending_dispatches().await.unwrap().len();
+
+    let outcome = core
+        .ingest(presence_in(WHATSAPP, GROUP, None, "alice@s.whatsapp.net"))
+        .await
+        .unwrap();
+    let IngestOutcome::Signalled { dispatches } = &outcome else {
+        panic!("{outcome:?}");
+    };
+    assert_eq!(dispatches.len(), 1);
+    let typing = &dispatches[0];
+    assert!(typing.is_transient());
+    assert_eq!(typing.to.connector_id.0, TELEGRAM);
+    assert_eq!(typing.to.address.thread_id.as_deref(), Some("777"));
+    assert!(matches!(
+        typing.action,
+        Action::Typing {
+            activity: wuphf_model::ChatActivity::Typing
+        }
+    ));
+    assert_eq!(
+        core.pending_dispatches().await.unwrap().len(),
+        pending_before
+    );
+
+    let to_group = core
+        .ingest(event_in(
+            TELEGRAM,
+            MIRROR_CHAT,
+            Some("777"),
+            "tg-watch",
+            None,
+        ))
+        .await
+        .unwrap();
+    let presence = to_group.dispatches()[0]
+        .presence
+        .clone()
+        .expect("a presence hint");
+    assert_eq!(presence.typing_ms, None);
+    assert_eq!(presence.watch_ms, Some(5 * 60_000));
+}
+
+#[tokio::test]
+async fn typing_is_ignored_off_own_mirrored_unknown_or_left_out() {
+    let ignored = IngestOutcome::Ignored(IgnoreReason::Unmatched);
+    let off = state_core_with(ChatStatePolicy::default(), Vec::new());
+    provision_group(&off, GROUP, "777").await;
+    assert_eq!(
+        off.ingest(presence_in(WHATSAPP, GROUP, None, "alice@s.whatsapp.net"))
+            .await
+            .unwrap(),
+        ignored
+    );
+
+    let core = state_core_with(ChatStatePolicy::default(), showing_typing());
+    provision_group(&core, GROUP, "777").await;
+    let mut own = presence_in(WHATSAPP, GROUP, None, "me@s.whatsapp.net");
+    if let EventKind::ChatPresence { from_me, .. } = &mut own.payload {
+        *from_me = true;
+    }
+    assert_eq!(core.ingest(own).await.unwrap(), ignored);
+    // From the mirror side: typing goes only from the source.
+    assert_eq!(
+        core.ingest(presence_in(TELEGRAM, MIRROR_CHAT, Some("777"), "42"))
+            .await
+            .unwrap(),
+        ignored
+    );
+    // A chat with no conversation yet: typing starts none.
+    assert_eq!(
+        core.ingest(presence_in(
+            WHATSAPP,
+            OTHER_GROUP,
+            None,
+            "alice@s.whatsapp.net"
+        ))
+        .await
+        .unwrap(),
+        ignored
+    );
+    assert!(
+        core.storage()
+            .resolve_endpoint(
+                &ConnectorId(WHATSAPP.into()),
+                &ChatAddress::new(OTHER_GROUP, None)
+            )
+            .await
+            .unwrap()
+            .is_none()
+    );
+    assert_eq!(
+        core.ingest(presence_in(WHATSAPP, GROUP, None, "bob@s.whatsapp.net"))
+            .await
+            .unwrap(),
+        ignored
+    );
+}

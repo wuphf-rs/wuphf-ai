@@ -395,7 +395,7 @@ func newHelperDispatcher(panel *Panel, stickers *InlineStickers, buttons *ReadBu
 		_, err := api().MessagesSetBotCallbackAnswer(ctx, &tg.MessagesSetBotCallbackAnswerRequest{QueryID: update.QueryID})
 		return err
 	})
-	// Inline feedback ( → /setinlinefeedback) names the inline
+	// Inline feedback (@BotFather → /setinlinefeedback) names the inline
 	// message a copy became, so its Mark read button can come off later.
 	dispatcher.OnBotInlineSend(func(_ context.Context, _ tg.Entities, update *tg.UpdateBotInlineSend) error {
 		stickers.HandleInlineSend(update)

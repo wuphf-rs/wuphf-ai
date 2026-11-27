@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"path"
+	"time"
 	"unicode/utf8"
 
 	coreclient "github.com/wuphf-rs/wuphf-ai/connectors/shared/coreclient"
@@ -58,6 +59,9 @@ type Sender struct {
 	// window shows presence around the owner's sends (plan 087 phase 4).
 	// Nil sends none.
 	window *activeWindow
+	// watch starts watching a chat's typing on a send that asks (plan 087
+	// phase 4c); nil watches none.
+	watch *typingWatch
 	// unread is what MarkChatRead receipts (plan 087 phase 4b); the normalizer
 	// fills it. Nil marks nothing.
 	unread *unreadLog
@@ -152,6 +156,8 @@ func (s Sender) SendMessage(ctx context.Context, dispatch *wuphfpb.MessageCreate
 	// "typing…" first when the core asked for it (plan 087); paused once sent.
 	after := s.window.before(ctx, chat, dispatch.GetPresence())
 	defer after()
+	// Their typing, watched once the account is online (plan 087 phase 4c).
+	s.watch.watch(ctx, dispatch.TargetChatId, chat, time.Duration(dispatch.GetPresence().GetWatchMs())*time.Millisecond)
 	// Every part of a content send carries the chat's timer, so it disappears
 	// like the rest of the chat instead of showing "will not disappear".
 	timer := s.disappearing(ctx, dispatch, chat)

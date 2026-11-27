@@ -104,7 +104,7 @@ code).
 | 084 | Post your own WhatsApp stories from Telegram (`/status`, `/status!`, note button, panel; preview + confirm); story mutes; story-copy expiry | P2 | L | 083 | DONE (migration 0024; botconf go/v0.18.0; live test pending the owner; see notes) |
 | 085 | WhatsApp channels (mirror, post to owned, edits/deletes, polled reaction counts as a footer), communities, broadcast-list tag | P2 | L | 083, 084, 086 | DONE (migration 0025; live test pending the owner; see notes) |
 | 086 | Telegram edits that no longer fit as text swap the copy in place (spilled `.txt`, too long, long captions) | P2 | S–M | — | DONE (live test pending the owner; see notes) |
-| 087 | Per-chat settings in one `[chats.<name>]` block (chat / community / connector), rendering hints (media as files), event options (skip kinds, senders, follow-up toggles), typing before a send, mark read, their typing in the topic | P1 | XL | 088 | IN PROGRESS (phases 1–4b done, 4c left: migration 0027; branch `chat-state-override-aliases`; see notes) |
+| 087 | Per-chat settings in one `[chats.<name>]` block (chat / community / connector), rendering hints (media as files), event options (skip kinds, senders, follow-up toggles), typing before a send, mark read, their typing in the topic | P1 | XL | 088 | DONE (migration 0027; branch `chat-state-override-aliases`, live test pending; see notes) |
 | 088 | Chat pickers offer every chat a connector can see (connectors push their chat list; the panel merges it with observed chats), not only chats with messages since start | P1 | M | — | DONE (migration 0026; branch `chat-state-override-aliases`; live test pending the owner; see notes) |
 
 Status values: TODO | IN PROGRESS | DONE | BLOCKED (with one-line reason) |
@@ -2362,3 +2362,33 @@ From the 2026-10-22 remote-functions design:
     session's stickers (their labelled route), text spilled to a file from a
     user session.
   - Tests: Telegram +4.
+- **087 phase 4c (2026-11-27).** Their typing in the topic, on branch
+  `chat-state-override-aliases`; plan 087 is complete. No migration. Live
+  test pending the owner.
+  - `[chats]` gains `show_typing` (panel too). `ChatSettings::presence`
+    stamps a hint when `typing` or `show_typing` is on: `watch_ms` (the
+    `active_minutes` window) for `show_typing`, `typing_ms` only for
+    `typing`. Deviation from the plan: no separate `typing_window_minutes`;
+    decision 17's active window is the watch.
+  - Wire: client `ChatPresenceEvent`, server `TypingSignal` (no dispatch
+    id), `PresenceHint.watch_ms`, common `ChatActivity`.
+  - Core (`typing.rs`): a presence from a known chat's source side, not the
+    owner's and not a left-out sender, with `show_typing` on, becomes
+    `Action::Typing` to the conversation's existing mirrors
+    (`Router::route_typing`, sharing `route_note`'s targets); it never mints
+    an endpoint. `IngestOutcome::Signalled` carries it.
+  - Transient dispatches (`Dispatch::is_transient`): typing is never stored
+    (delivered dispatches are never pruned, so a stored one per keystroke
+    would grow the table), never held for an absent connector, never in the
+    hub's assigned set; connectors never acknowledge a `TypingSignal`.
+  - WhatsApp (Go `watch.go`, Rust `typing_watch.rs`): a send with `watch_ms`
+    watches the target chat (subscribing a direct chat's presence once per
+    watch; groups need none) and reports `ChatPresence` for watched chats.
+  - Telegram (`typing.go`): `Sender.ShowTyping` sends `messages.setTyping`
+    with `top_msg_id`, refreshed every 5 s, for at most 30 s without a new
+    report; STOPPED cancels at once.
+  - SDKs: Go `coreclient.Typer`, Rust `Sender::show_typing` (default no-op).
+  - Tests: model +1, core +2, runtime +2, coreclient +1, WhatsApp Go +2,
+    whatsapp-rust +2 (and one extended), Telegram +2.
+  - Also fixed: the 4b docs lost "@BotFather" to a Perl interpolation
+    (`Configuration.md`, a Telegram comment).

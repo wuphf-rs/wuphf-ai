@@ -256,6 +256,11 @@ const CHAT_SETTINGS_FIELDS: &[Field] = &[
         Kind::number(0, 10_000, " ms", &[2_000, 3_000, 5_000], true),
     ),
     Field::new(
+        "show_typing",
+        "Show their typing in the topic",
+        OPTIONAL_SWITCH,
+    ),
+    Field::new(
         "active_minutes",
         "Stay online after my sends",
         Kind::number(1, 60, " min", &[2, 5, 10], true),

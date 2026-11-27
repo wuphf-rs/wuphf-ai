@@ -355,6 +355,11 @@ impl Client {
                 });
                 Ok(())
             }
+            // A passing signal: shown, never answered (plan 087 phase 4c).
+            Some(pb::server_frame::Body::Typing(signal)) => {
+                sender.show_typing(signal).await;
+                Ok(())
+            }
             // No Rust connector reports reaction counts (plan 085): it reports
             // no chat with `summaries`, so this is never asked of it.
             Some(pb::server_frame::Body::RefreshReactions(refresh)) => {

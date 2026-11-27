@@ -245,6 +245,17 @@ pub struct NewMessage {
     pub reply_to_chat_id: Option<String>,
 }
 
+/// What someone in a chat is doing (plan 087 phase 4c).
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum ChatActivity {
+    Typing,
+    /// Recording a voice message.
+    Recording,
+    /// A pause, or the message sent.
+    Stopped,
+}
+
 /// The kind of inbound event a connector reports for a chat.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub enum EventKind {
@@ -291,6 +302,15 @@ pub enum EventKind {
     ReadRequest {
         native_id: String,
         actor: String,
+    },
+    /// Someone in the chat is typing, recording or has stopped (plan 087
+    /// phase 4c), shown in the mirror when `show_typing` is on. `actor` is
+    /// their direct chat id; `from_me` the account's own, ignored. Never
+    /// stored.
+    ChatPresence {
+        actor: String,
+        activity: ChatActivity,
+        from_me: bool,
     },
     /// A delivery or read receipt observed on the source platform. Surfaced on
     /// the message's other copies (a 👍 for delivered, 👀 for read in DMs).

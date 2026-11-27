@@ -181,6 +181,11 @@ pub struct Configuration {
     /// for `active_minutes` after your latest such send, and WhatsApp holds
     /// back your phone's notifications meanwhile.
     ///
+    /// `show_typing = true` shows the contact's or members' "typing…" in
+    /// the chat's mirror topic while the connector is online for you there
+    /// (`active_minutes` after your latest send from the mirror): WhatsApp
+    /// tells the bridge only then.
+    ///
     /// `mark_read = ["on_send", "button"]` marks the chat read on WhatsApp as
     /// you send into it from the mirror, and with a "Mark read" button on the
     /// newest copy in its topic. With read receipts off in WhatsApp only your

@@ -99,6 +99,7 @@ where
             | EventKind::ReactionSet { .. }
             | EventKind::ReactionSummary { .. }
             | EventKind::ReadRequest { .. }
+            | EventKind::ChatPresence { .. }
             | EventKind::Receipt { .. } => None,
         };
         if let Some(observed) = captured {

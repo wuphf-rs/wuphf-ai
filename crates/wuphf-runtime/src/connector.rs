@@ -254,6 +254,17 @@ impl ConnectorHub {
 
     async fn deliver_or_hold(&mut self, dispatch: Dispatch) {
         let connector_id = dispatch.to.connector_id.clone();
+        // A passing signal (typing) is shown now or never: it is not held for
+        // an absent connector, nor awaited as an acknowledgement.
+        if dispatch.is_transient() {
+            if let Some(session) = self.sessions.get(&connector_id) {
+                let _ = session
+                    .output
+                    .send(ConnectorOutput::Dispatch(Box::new(dispatch)))
+                    .await;
+            }
+            return;
+        }
         let Some(session) = self.sessions.get(&connector_id) else {
             debug!(
                 connector = %connector_id.0,

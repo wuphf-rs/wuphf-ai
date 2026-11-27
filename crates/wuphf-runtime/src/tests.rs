@@ -1131,6 +1131,63 @@ async fn second_live_session_is_rejected() {
     harness.task.abort();
 }
 
+/// Plan 087 phase 4c: typing is shown now or never. Sent while the connector
+/// is away it is dropped; delivered, it is not awaited, so a reconnect gets
+/// only the dispatch still unacknowledged.
+#[tokio::test]
+async fn typing_is_never_held_or_redelivered() {
+    let harness = hub_harness();
+    let typing = || {
+        let mut dispatch = telegram_dispatch();
+        dispatch.action = Action::Typing {
+            activity: wuphf_model::ChatActivity::Typing,
+        };
+        dispatch
+    };
+    harness.dispatches.send(typing()).await.unwrap();
+    // The hub handles what it receives before its next input: once the
+    // channel is drained, the early typing met no session.
+    while harness.dispatches.capacity() < harness.dispatches.max_capacity() {
+        tokio::task::yield_now().await;
+    }
+    let mut first = harness
+        .handle
+        .connect(registrations()[1].clone())
+        .await
+        .unwrap();
+    let delete = telegram_dispatch();
+    harness.dispatches.send(delete.clone()).await.unwrap();
+    let ConnectorOutput::Dispatch(received) = first.output.recv().await.unwrap() else {
+        panic!("the session should receive the delete");
+    };
+    assert_eq!(received.id, delete.id, "the early typing was dropped");
+
+    let shown = typing();
+    harness.dispatches.send(shown.clone()).await.unwrap();
+    let ConnectorOutput::Dispatch(received) = first.output.recv().await.unwrap() else {
+        panic!("the session should receive the typing");
+    };
+    assert_eq!(received.id, shown.id);
+    drop(first);
+
+    let mut second = harness
+        .handle
+        .connect(registrations()[1].clone())
+        .await
+        .unwrap();
+    let ConnectorOutput::Dispatch(redelivered) = second.output.recv().await.unwrap() else {
+        panic!("the new session should receive the unacknowledged delete");
+    };
+    assert_eq!(redelivered.id, delete.id);
+    assert!(
+        tokio::time::timeout(std::time::Duration::from_millis(50), second.output.recv())
+            .await
+            .is_err(),
+        "typing is not redelivered"
+    );
+    harness.task.abort();
+}
+
 #[tokio::test]
 async fn reconnect_after_drop_is_accepted() {
     let harness = hub_harness();

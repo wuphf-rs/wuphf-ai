@@ -193,6 +193,14 @@ type ChatReader interface {
 	MarkChatRead(context.Context, *wuphfpb.MarkReadDispatch) (chatID string, err error)
 }
 
+// Typer is implemented by senders that can show someone's typing in a chat
+// (plan 087 phase 4c). A TypingSignal is not a dispatch: it is never
+// acknowledged, and without a Typer it is dropped. ShowTyping must return at
+// once: the frame loop waits on it.
+type Typer interface {
+	ShowTyping(context.Context, *wuphfpb.TypingSignal)
+}
+
 // sendOp performs one outbound delivery attempt, returning the resulting
 // platform message id and, when a thread was provisioned, its id.
 type sendOp func(context.Context) (messageID string, threadID string, err error)
@@ -466,6 +474,10 @@ func (c Client) runSession(
 				}
 				if err := c.deliver(ctx, stream, dispatch.DispatchId, op); err != nil {
 					return err
+				}
+			case *wuphfpb.ServerFrame_Typing:
+				if typer, ok := sender.(Typer); ok {
+					typer.ShowTyping(ctx, body.Typing)
 				}
 			case *wuphfpb.ServerFrame_RunCommand:
 				command := body.RunCommand

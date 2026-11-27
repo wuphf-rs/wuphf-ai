@@ -56,6 +56,9 @@ type Normalizer struct {
 	// unread remembers incoming messages until their chat is marked read
 	// (plan 087 phase 4b). Nil in tests that do not exercise it.
 	unread *unreadLog
+	// watch names the chats whose typing is reported (plan 087 phase 4c).
+	// Nil reports none.
+	watch *typingWatch
 }
 
 // WithUnread records incoming messages for marking read.
