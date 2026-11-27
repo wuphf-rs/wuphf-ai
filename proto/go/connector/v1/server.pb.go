@@ -373,7 +373,10 @@ type MessageCreateDispatch struct {
 	// refused.
 	Post bool `protobuf:"varint,15,opt,name=post,proto3" json:"post,omitempty"`
 	// How to render it, over the connector's own `[rendering]` (plan 087).
-	Rendering     *Rendering `protobuf:"bytes,16,opt,name=rendering,proto3,oneof" json:"rendering,omitempty"`
+	Rendering *Rendering `protobuf:"bytes,16,opt,name=rendering,proto3,oneof" json:"rendering,omitempty"`
+	// How to show presence around it (plan 087 phase 4): set on sends into a
+	// source chat whose `[chats]` blocks turn typing on.
+	Presence      *PresenceHint `protobuf:"bytes,17,opt,name=presence,proto3,oneof" json:"presence,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -520,6 +523,13 @@ func (x *MessageCreateDispatch) GetRendering() *Rendering {
 	return nil
 }
 
+func (x *MessageCreateDispatch) GetPresence() *PresenceHint {
+	if x != nil {
+		return x.Presence
+	}
+	return nil
+}
+
 // How a dispatch is rendered, over the connector's own `[rendering]` defaults
 // (plan 087): each field set replaces the connector's value, from the core's
 // `[chats]` blocks. A connector ignores a field it has no use for.
@@ -594,6 +604,71 @@ func (x *Rendering) GetDeleteMode() DeleteMode {
 	return DeleteMode_DELETE_MODE_UNSPECIFIED
 }
 
+// Presence around one send (plan 087 phase 4). The connector goes online
+// (when it is not), shows "typing…" (or "recording…") in the target chat for
+// `typing_ms`, sends, shows it paused, and stays online until `active_ms`
+// after its latest such send, then goes offline: online, WhatsApp holds back
+// the phone's notifications. A burst of sends types once.
+type PresenceHint struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	TypingMs      *uint32                `protobuf:"varint,1,opt,name=typing_ms,json=typingMs,proto3,oneof" json:"typing_ms,omitempty"`
+	Recording     bool                   `protobuf:"varint,2,opt,name=recording,proto3" json:"recording,omitempty"`
+	ActiveMs      *uint32                `protobuf:"varint,3,opt,name=active_ms,json=activeMs,proto3,oneof" json:"active_ms,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *PresenceHint) Reset() {
+	*x = PresenceHint{}
+	mi := &file_server_proto_msgTypes[4]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *PresenceHint) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*PresenceHint) ProtoMessage() {}
+
+func (x *PresenceHint) ProtoReflect() protoreflect.Message {
+	mi := &file_server_proto_msgTypes[4]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use PresenceHint.ProtoReflect.Descriptor instead.
+func (*PresenceHint) Descriptor() ([]byte, []int) {
+	return file_server_proto_rawDescGZIP(), []int{4}
+}
+
+func (x *PresenceHint) GetTypingMs() uint32 {
+	if x != nil && x.TypingMs != nil {
+		return *x.TypingMs
+	}
+	return 0
+}
+
+func (x *PresenceHint) GetRecording() bool {
+	if x != nil {
+		return x.Recording
+	}
+	return false
+}
+
+func (x *PresenceHint) GetActiveMs() uint32 {
+	if x != nil && x.ActiveMs != nil {
+		return *x.ActiveMs
+	}
+	return 0
+}
+
 type MediaKinds struct {
 	state         protoimpl.MessageState `protogen:"open.v1"`
 	Kinds         []MediaKind            `protobuf:"varint,1,rep,packed,name=kinds,proto3,enum=wuphf.connector.v1.MediaKind" json:"kinds,omitempty"`
@@ -603,7 +678,7 @@ type MediaKinds struct {
 
 func (x *MediaKinds) Reset() {
 	*x = MediaKinds{}
-	mi := &file_server_proto_msgTypes[4]
+	mi := &file_server_proto_msgTypes[5]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -615,7 +690,7 @@ func (x *MediaKinds) String() string {
 func (*MediaKinds) ProtoMessage() {}
 
 func (x *MediaKinds) ProtoReflect() protoreflect.Message {
-	mi := &file_server_proto_msgTypes[4]
+	mi := &file_server_proto_msgTypes[5]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -628,7 +703,7 @@ func (x *MediaKinds) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use MediaKinds.ProtoReflect.Descriptor instead.
 func (*MediaKinds) Descriptor() ([]byte, []int) {
-	return file_server_proto_rawDescGZIP(), []int{4}
+	return file_server_proto_rawDescGZIP(), []int{5}
 }
 
 func (x *MediaKinds) GetKinds() []MediaKind {
@@ -654,7 +729,7 @@ type OpenPanelDispatch struct {
 
 func (x *OpenPanelDispatch) Reset() {
 	*x = OpenPanelDispatch{}
-	mi := &file_server_proto_msgTypes[5]
+	mi := &file_server_proto_msgTypes[6]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -666,7 +741,7 @@ func (x *OpenPanelDispatch) String() string {
 func (*OpenPanelDispatch) ProtoMessage() {}
 
 func (x *OpenPanelDispatch) ProtoReflect() protoreflect.Message {
-	mi := &file_server_proto_msgTypes[5]
+	mi := &file_server_proto_msgTypes[6]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -679,7 +754,7 @@ func (x *OpenPanelDispatch) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use OpenPanelDispatch.ProtoReflect.Descriptor instead.
 func (*OpenPanelDispatch) Descriptor() ([]byte, []int) {
-	return file_server_proto_rawDescGZIP(), []int{5}
+	return file_server_proto_rawDescGZIP(), []int{6}
 }
 
 func (x *OpenPanelDispatch) GetDispatchId() string {
@@ -728,7 +803,7 @@ type MessageEditDispatch struct {
 
 func (x *MessageEditDispatch) Reset() {
 	*x = MessageEditDispatch{}
-	mi := &file_server_proto_msgTypes[6]
+	mi := &file_server_proto_msgTypes[7]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -740,7 +815,7 @@ func (x *MessageEditDispatch) String() string {
 func (*MessageEditDispatch) ProtoMessage() {}
 
 func (x *MessageEditDispatch) ProtoReflect() protoreflect.Message {
-	mi := &file_server_proto_msgTypes[6]
+	mi := &file_server_proto_msgTypes[7]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -753,7 +828,7 @@ func (x *MessageEditDispatch) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use MessageEditDispatch.ProtoReflect.Descriptor instead.
 func (*MessageEditDispatch) Descriptor() ([]byte, []int) {
-	return file_server_proto_rawDescGZIP(), []int{6}
+	return file_server_proto_rawDescGZIP(), []int{7}
 }
 
 func (x *MessageEditDispatch) GetDispatchId() string {
@@ -827,7 +902,7 @@ type MessageDeleteDispatch struct {
 
 func (x *MessageDeleteDispatch) Reset() {
 	*x = MessageDeleteDispatch{}
-	mi := &file_server_proto_msgTypes[7]
+	mi := &file_server_proto_msgTypes[8]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -839,7 +914,7 @@ func (x *MessageDeleteDispatch) String() string {
 func (*MessageDeleteDispatch) ProtoMessage() {}
 
 func (x *MessageDeleteDispatch) ProtoReflect() protoreflect.Message {
-	mi := &file_server_proto_msgTypes[7]
+	mi := &file_server_proto_msgTypes[8]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -852,7 +927,7 @@ func (x *MessageDeleteDispatch) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use MessageDeleteDispatch.ProtoReflect.Descriptor instead.
 func (*MessageDeleteDispatch) Descriptor() ([]byte, []int) {
-	return file_server_proto_rawDescGZIP(), []int{7}
+	return file_server_proto_rawDescGZIP(), []int{8}
 }
 
 func (x *MessageDeleteDispatch) GetDispatchId() string {
@@ -906,7 +981,7 @@ type MessageRetitleDispatch struct {
 
 func (x *MessageRetitleDispatch) Reset() {
 	*x = MessageRetitleDispatch{}
-	mi := &file_server_proto_msgTypes[8]
+	mi := &file_server_proto_msgTypes[9]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -918,7 +993,7 @@ func (x *MessageRetitleDispatch) String() string {
 func (*MessageRetitleDispatch) ProtoMessage() {}
 
 func (x *MessageRetitleDispatch) ProtoReflect() protoreflect.Message {
-	mi := &file_server_proto_msgTypes[8]
+	mi := &file_server_proto_msgTypes[9]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -931,7 +1006,7 @@ func (x *MessageRetitleDispatch) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use MessageRetitleDispatch.ProtoReflect.Descriptor instead.
 func (*MessageRetitleDispatch) Descriptor() ([]byte, []int) {
-	return file_server_proto_rawDescGZIP(), []int{8}
+	return file_server_proto_rawDescGZIP(), []int{9}
 }
 
 func (x *MessageRetitleDispatch) GetDispatchId() string {
@@ -995,7 +1070,7 @@ type ReactionDispatch struct {
 
 func (x *ReactionDispatch) Reset() {
 	*x = ReactionDispatch{}
-	mi := &file_server_proto_msgTypes[9]
+	mi := &file_server_proto_msgTypes[10]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1007,7 +1082,7 @@ func (x *ReactionDispatch) String() string {
 func (*ReactionDispatch) ProtoMessage() {}
 
 func (x *ReactionDispatch) ProtoReflect() protoreflect.Message {
-	mi := &file_server_proto_msgTypes[9]
+	mi := &file_server_proto_msgTypes[10]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1020,7 +1095,7 @@ func (x *ReactionDispatch) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ReactionDispatch.ProtoReflect.Descriptor instead.
 func (*ReactionDispatch) Descriptor() ([]byte, []int) {
-	return file_server_proto_rawDescGZIP(), []int{9}
+	return file_server_proto_rawDescGZIP(), []int{10}
 }
 
 func (x *ReactionDispatch) GetDispatchId() string {
@@ -1116,7 +1191,7 @@ type DeliveryAckDispatch struct {
 
 func (x *DeliveryAckDispatch) Reset() {
 	*x = DeliveryAckDispatch{}
-	mi := &file_server_proto_msgTypes[10]
+	mi := &file_server_proto_msgTypes[11]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1128,7 +1203,7 @@ func (x *DeliveryAckDispatch) String() string {
 func (*DeliveryAckDispatch) ProtoMessage() {}
 
 func (x *DeliveryAckDispatch) ProtoReflect() protoreflect.Message {
-	mi := &file_server_proto_msgTypes[10]
+	mi := &file_server_proto_msgTypes[11]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1141,7 +1216,7 @@ func (x *DeliveryAckDispatch) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use DeliveryAckDispatch.ProtoReflect.Descriptor instead.
 func (*DeliveryAckDispatch) Descriptor() ([]byte, []int) {
-	return file_server_proto_rawDescGZIP(), []int{10}
+	return file_server_proto_rawDescGZIP(), []int{11}
 }
 
 func (x *DeliveryAckDispatch) GetDispatchId() string {
@@ -1187,7 +1262,7 @@ type SeenReceiptDispatch struct {
 
 func (x *SeenReceiptDispatch) Reset() {
 	*x = SeenReceiptDispatch{}
-	mi := &file_server_proto_msgTypes[11]
+	mi := &file_server_proto_msgTypes[12]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1199,7 +1274,7 @@ func (x *SeenReceiptDispatch) String() string {
 func (*SeenReceiptDispatch) ProtoMessage() {}
 
 func (x *SeenReceiptDispatch) ProtoReflect() protoreflect.Message {
-	mi := &file_server_proto_msgTypes[11]
+	mi := &file_server_proto_msgTypes[12]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1212,7 +1287,7 @@ func (x *SeenReceiptDispatch) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use SeenReceiptDispatch.ProtoReflect.Descriptor instead.
 func (*SeenReceiptDispatch) Descriptor() ([]byte, []int) {
-	return file_server_proto_rawDescGZIP(), []int{11}
+	return file_server_proto_rawDescGZIP(), []int{12}
 }
 
 func (x *SeenReceiptDispatch) GetDispatchId() string {
@@ -1262,7 +1337,7 @@ type MessageRefusedDispatch struct {
 
 func (x *MessageRefusedDispatch) Reset() {
 	*x = MessageRefusedDispatch{}
-	mi := &file_server_proto_msgTypes[12]
+	mi := &file_server_proto_msgTypes[13]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1274,7 +1349,7 @@ func (x *MessageRefusedDispatch) String() string {
 func (*MessageRefusedDispatch) ProtoMessage() {}
 
 func (x *MessageRefusedDispatch) ProtoReflect() protoreflect.Message {
-	mi := &file_server_proto_msgTypes[12]
+	mi := &file_server_proto_msgTypes[13]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1287,7 +1362,7 @@ func (x *MessageRefusedDispatch) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use MessageRefusedDispatch.ProtoReflect.Descriptor instead.
 func (*MessageRefusedDispatch) Descriptor() ([]byte, []int) {
-	return file_server_proto_rawDescGZIP(), []int{12}
+	return file_server_proto_rawDescGZIP(), []int{13}
 }
 
 func (x *MessageRefusedDispatch) GetDispatchId() string {
@@ -1341,7 +1416,7 @@ type Rejected struct {
 
 func (x *Rejected) Reset() {
 	*x = Rejected{}
-	mi := &file_server_proto_msgTypes[13]
+	mi := &file_server_proto_msgTypes[14]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1353,7 +1428,7 @@ func (x *Rejected) String() string {
 func (*Rejected) ProtoMessage() {}
 
 func (x *Rejected) ProtoReflect() protoreflect.Message {
-	mi := &file_server_proto_msgTypes[13]
+	mi := &file_server_proto_msgTypes[14]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1366,7 +1441,7 @@ func (x *Rejected) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use Rejected.ProtoReflect.Descriptor instead.
 func (*Rejected) Descriptor() ([]byte, []int) {
-	return file_server_proto_rawDescGZIP(), []int{13}
+	return file_server_proto_rawDescGZIP(), []int{14}
 }
 
 func (x *Rejected) GetReason() string {
@@ -1401,7 +1476,7 @@ type ServerFrame struct {
 
 func (x *ServerFrame) Reset() {
 	*x = ServerFrame{}
-	mi := &file_server_proto_msgTypes[14]
+	mi := &file_server_proto_msgTypes[15]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1413,7 +1488,7 @@ func (x *ServerFrame) String() string {
 func (*ServerFrame) ProtoMessage() {}
 
 func (x *ServerFrame) ProtoReflect() protoreflect.Message {
-	mi := &file_server_proto_msgTypes[14]
+	mi := &file_server_proto_msgTypes[15]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1426,7 +1501,7 @@ func (x *ServerFrame) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ServerFrame.ProtoReflect.Descriptor instead.
 func (*ServerFrame) Descriptor() ([]byte, []int) {
-	return file_server_proto_rawDescGZIP(), []int{14}
+	return file_server_proto_rawDescGZIP(), []int{15}
 }
 
 func (x *ServerFrame) GetBody() isServerFrame_Body {
@@ -1665,7 +1740,7 @@ type ProbeChats struct {
 
 func (x *ProbeChats) Reset() {
 	*x = ProbeChats{}
-	mi := &file_server_proto_msgTypes[15]
+	mi := &file_server_proto_msgTypes[16]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1677,7 +1752,7 @@ func (x *ProbeChats) String() string {
 func (*ProbeChats) ProtoMessage() {}
 
 func (x *ProbeChats) ProtoReflect() protoreflect.Message {
-	mi := &file_server_proto_msgTypes[15]
+	mi := &file_server_proto_msgTypes[16]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1690,7 +1765,7 @@ func (x *ProbeChats) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ProbeChats.ProtoReflect.Descriptor instead.
 func (*ProbeChats) Descriptor() ([]byte, []int) {
-	return file_server_proto_rawDescGZIP(), []int{15}
+	return file_server_proto_rawDescGZIP(), []int{16}
 }
 
 func (x *ProbeChats) GetRequestId() string {
@@ -1722,7 +1797,7 @@ type RefreshReactions struct {
 
 func (x *RefreshReactions) Reset() {
 	*x = RefreshReactions{}
-	mi := &file_server_proto_msgTypes[16]
+	mi := &file_server_proto_msgTypes[17]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1734,7 +1809,7 @@ func (x *RefreshReactions) String() string {
 func (*RefreshReactions) ProtoMessage() {}
 
 func (x *RefreshReactions) ProtoReflect() protoreflect.Message {
-	mi := &file_server_proto_msgTypes[16]
+	mi := &file_server_proto_msgTypes[17]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1747,7 +1822,7 @@ func (x *RefreshReactions) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use RefreshReactions.ProtoReflect.Descriptor instead.
 func (*RefreshReactions) Descriptor() ([]byte, []int) {
-	return file_server_proto_rawDescGZIP(), []int{16}
+	return file_server_proto_rawDescGZIP(), []int{17}
 }
 
 func (x *RefreshReactions) GetChatId() string {
@@ -1778,7 +1853,7 @@ type RunCommand struct {
 
 func (x *RunCommand) Reset() {
 	*x = RunCommand{}
-	mi := &file_server_proto_msgTypes[17]
+	mi := &file_server_proto_msgTypes[18]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1790,7 +1865,7 @@ func (x *RunCommand) String() string {
 func (*RunCommand) ProtoMessage() {}
 
 func (x *RunCommand) ProtoReflect() protoreflect.Message {
-	mi := &file_server_proto_msgTypes[17]
+	mi := &file_server_proto_msgTypes[18]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1803,7 +1878,7 @@ func (x *RunCommand) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use RunCommand.ProtoReflect.Descriptor instead.
 func (*RunCommand) Descriptor() ([]byte, []int) {
-	return file_server_proto_rawDescGZIP(), []int{17}
+	return file_server_proto_rawDescGZIP(), []int{18}
 }
 
 func (x *RunCommand) GetRequestId() string {
@@ -1837,7 +1912,7 @@ type ChatStateDispatch struct {
 
 func (x *ChatStateDispatch) Reset() {
 	*x = ChatStateDispatch{}
-	mi := &file_server_proto_msgTypes[18]
+	mi := &file_server_proto_msgTypes[19]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1849,7 +1924,7 @@ func (x *ChatStateDispatch) String() string {
 func (*ChatStateDispatch) ProtoMessage() {}
 
 func (x *ChatStateDispatch) ProtoReflect() protoreflect.Message {
-	mi := &file_server_proto_msgTypes[18]
+	mi := &file_server_proto_msgTypes[19]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1862,7 +1937,7 @@ func (x *ChatStateDispatch) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ChatStateDispatch.ProtoReflect.Descriptor instead.
 func (*ChatStateDispatch) Descriptor() ([]byte, []int) {
-	return file_server_proto_rawDescGZIP(), []int{18}
+	return file_server_proto_rawDescGZIP(), []int{19}
 }
 
 func (x *ChatStateDispatch) GetDispatchId() string {
@@ -1927,7 +2002,7 @@ const file_server_proto_rawDesc = "" +
 	"\b_chat_id\"E\n" +
 	"\x0fProvisionThread\x12\x1c\n" +
 	"\tcontainer\x18\x01 \x01(\tR\tcontainer\x12\x14\n" +
-	"\x05title\x18\x02 \x01(\tR\x05title\"\xc2\a\n" +
+	"\x05title\x18\x02 \x01(\tR\x05title\"\x92\b\n" +
 	"\x15MessageCreateDispatch\x12\x1f\n" +
 	"\vdispatch_id\x18\x01 \x01(\tR\n" +
 	"dispatchId\x12$\n" +
@@ -1948,7 +2023,8 @@ const file_server_proto_rawDesc = "" +
 	"\vsystem_note\x18\x0e \x01(\bR\n" +
 	"systemNote\x12\x12\n" +
 	"\x04post\x18\x0f \x01(\bR\x04post\x12@\n" +
-	"\trendering\x18\x10 \x01(\v2\x1d.wuphf.connector.v1.RenderingH\bR\trendering\x88\x01\x01B\x13\n" +
+	"\trendering\x18\x10 \x01(\v2\x1d.wuphf.connector.v1.RenderingH\bR\trendering\x88\x01\x01\x12A\n" +
+	"\bpresence\x18\x11 \x01(\v2 .wuphf.connector.v1.PresenceHintH\tR\bpresence\x88\x01\x01B\x13\n" +
 	"\x11_target_thread_idB\x13\n" +
 	"\x11_provision_threadB\x0e\n" +
 	"\f_participantB\a\n" +
@@ -1958,7 +2034,8 @@ const file_server_proto_rawDesc = "" +
 	"\f_sender_nameB\x0f\n" +
 	"\r_disappearingB\f\n" +
 	"\n" +
-	"_rendering\"\xbe\x02\n" +
+	"_renderingB\v\n" +
+	"\t_presence\"\xbe\x02\n" +
 	"\tRendering\x129\n" +
 	"\x05files\x18\x01 \x01(\v2\x1e.wuphf.connector.v1.MediaKindsH\x00R\x05files\x88\x01\x01\x121\n" +
 	"\x12max_message_length\x18\x02 \x01(\rH\x01R\x10maxMessageLength\x88\x01\x01\x12>\n" +
@@ -1969,7 +2046,15 @@ const file_server_proto_rawDesc = "" +
 	"\x13_max_message_lengthB\f\n" +
 	"\n" +
 	"_edit_modeB\x0e\n" +
-	"\f_delete_mode\"A\n" +
+	"\f_delete_mode\"\x8c\x01\n" +
+	"\fPresenceHint\x12 \n" +
+	"\ttyping_ms\x18\x01 \x01(\rH\x00R\btypingMs\x88\x01\x01\x12\x1c\n" +
+	"\trecording\x18\x02 \x01(\bR\trecording\x12 \n" +
+	"\tactive_ms\x18\x03 \x01(\rH\x01R\bactiveMs\x88\x01\x01B\f\n" +
+	"\n" +
+	"_typing_msB\f\n" +
+	"\n" +
+	"_active_ms\"A\n" +
 	"\n" +
 	"MediaKinds\x123\n" +
 	"\x05kinds\x18\x01 \x03(\x0e2\x1d.wuphf.connector.v1.MediaKindR\x05kinds\"\xb4\x01\n" +
@@ -2130,7 +2215,7 @@ func file_server_proto_rawDescGZIP() []byte {
 }
 
 var file_server_proto_enumTypes = make([]protoimpl.EnumInfo, 3)
-var file_server_proto_msgTypes = make([]protoimpl.MessageInfo, 19)
+var file_server_proto_msgTypes = make([]protoimpl.MessageInfo, 20)
 var file_server_proto_goTypes = []any{
 	(MediaKind)(0),                 // 0: wuphf.connector.v1.MediaKind
 	(EditMode)(0),                  // 1: wuphf.connector.v1.EditMode
@@ -2139,58 +2224,60 @@ var file_server_proto_goTypes = []any{
 	(*ProvisionThread)(nil),        // 4: wuphf.connector.v1.ProvisionThread
 	(*MessageCreateDispatch)(nil),  // 5: wuphf.connector.v1.MessageCreateDispatch
 	(*Rendering)(nil),              // 6: wuphf.connector.v1.Rendering
-	(*MediaKinds)(nil),             // 7: wuphf.connector.v1.MediaKinds
-	(*OpenPanelDispatch)(nil),      // 8: wuphf.connector.v1.OpenPanelDispatch
-	(*MessageEditDispatch)(nil),    // 9: wuphf.connector.v1.MessageEditDispatch
-	(*MessageDeleteDispatch)(nil),  // 10: wuphf.connector.v1.MessageDeleteDispatch
-	(*MessageRetitleDispatch)(nil), // 11: wuphf.connector.v1.MessageRetitleDispatch
-	(*ReactionDispatch)(nil),       // 12: wuphf.connector.v1.ReactionDispatch
-	(*DeliveryAckDispatch)(nil),    // 13: wuphf.connector.v1.DeliveryAckDispatch
-	(*SeenReceiptDispatch)(nil),    // 14: wuphf.connector.v1.SeenReceiptDispatch
-	(*MessageRefusedDispatch)(nil), // 15: wuphf.connector.v1.MessageRefusedDispatch
-	(*Rejected)(nil),               // 16: wuphf.connector.v1.Rejected
-	(*ServerFrame)(nil),            // 17: wuphf.connector.v1.ServerFrame
-	(*ProbeChats)(nil),             // 18: wuphf.connector.v1.ProbeChats
-	(*RefreshReactions)(nil),       // 19: wuphf.connector.v1.RefreshReactions
-	(*RunCommand)(nil),             // 20: wuphf.connector.v1.RunCommand
-	(*ChatStateDispatch)(nil),      // 21: wuphf.connector.v1.ChatStateDispatch
-	(*Attachment)(nil),             // 22: wuphf.connector.v1.Attachment
-	(*DisappearingTimer)(nil),      // 23: wuphf.connector.v1.DisappearingTimer
-	(*MuteState)(nil),              // 24: wuphf.connector.v1.MuteState
+	(*PresenceHint)(nil),           // 7: wuphf.connector.v1.PresenceHint
+	(*MediaKinds)(nil),             // 8: wuphf.connector.v1.MediaKinds
+	(*OpenPanelDispatch)(nil),      // 9: wuphf.connector.v1.OpenPanelDispatch
+	(*MessageEditDispatch)(nil),    // 10: wuphf.connector.v1.MessageEditDispatch
+	(*MessageDeleteDispatch)(nil),  // 11: wuphf.connector.v1.MessageDeleteDispatch
+	(*MessageRetitleDispatch)(nil), // 12: wuphf.connector.v1.MessageRetitleDispatch
+	(*ReactionDispatch)(nil),       // 13: wuphf.connector.v1.ReactionDispatch
+	(*DeliveryAckDispatch)(nil),    // 14: wuphf.connector.v1.DeliveryAckDispatch
+	(*SeenReceiptDispatch)(nil),    // 15: wuphf.connector.v1.SeenReceiptDispatch
+	(*MessageRefusedDispatch)(nil), // 16: wuphf.connector.v1.MessageRefusedDispatch
+	(*Rejected)(nil),               // 17: wuphf.connector.v1.Rejected
+	(*ServerFrame)(nil),            // 18: wuphf.connector.v1.ServerFrame
+	(*ProbeChats)(nil),             // 19: wuphf.connector.v1.ProbeChats
+	(*RefreshReactions)(nil),       // 20: wuphf.connector.v1.RefreshReactions
+	(*RunCommand)(nil),             // 21: wuphf.connector.v1.RunCommand
+	(*ChatStateDispatch)(nil),      // 22: wuphf.connector.v1.ChatStateDispatch
+	(*Attachment)(nil),             // 23: wuphf.connector.v1.Attachment
+	(*DisappearingTimer)(nil),      // 24: wuphf.connector.v1.DisappearingTimer
+	(*MuteState)(nil),              // 25: wuphf.connector.v1.MuteState
 }
 var file_server_proto_depIdxs = []int32{
-	22, // 0: wuphf.connector.v1.ReplyContext.attachments:type_name -> wuphf.connector.v1.Attachment
+	23, // 0: wuphf.connector.v1.ReplyContext.attachments:type_name -> wuphf.connector.v1.Attachment
 	4,  // 1: wuphf.connector.v1.MessageCreateDispatch.provision_thread:type_name -> wuphf.connector.v1.ProvisionThread
-	22, // 2: wuphf.connector.v1.MessageCreateDispatch.attachments:type_name -> wuphf.connector.v1.Attachment
+	23, // 2: wuphf.connector.v1.MessageCreateDispatch.attachments:type_name -> wuphf.connector.v1.Attachment
 	3,  // 3: wuphf.connector.v1.MessageCreateDispatch.reply_context:type_name -> wuphf.connector.v1.ReplyContext
-	23, // 4: wuphf.connector.v1.MessageCreateDispatch.disappearing:type_name -> wuphf.connector.v1.DisappearingTimer
+	24, // 4: wuphf.connector.v1.MessageCreateDispatch.disappearing:type_name -> wuphf.connector.v1.DisappearingTimer
 	6,  // 5: wuphf.connector.v1.MessageCreateDispatch.rendering:type_name -> wuphf.connector.v1.Rendering
-	7,  // 6: wuphf.connector.v1.Rendering.files:type_name -> wuphf.connector.v1.MediaKinds
-	1,  // 7: wuphf.connector.v1.Rendering.edit_mode:type_name -> wuphf.connector.v1.EditMode
-	2,  // 8: wuphf.connector.v1.Rendering.delete_mode:type_name -> wuphf.connector.v1.DeleteMode
-	0,  // 9: wuphf.connector.v1.MediaKinds.kinds:type_name -> wuphf.connector.v1.MediaKind
-	6,  // 10: wuphf.connector.v1.MessageEditDispatch.rendering:type_name -> wuphf.connector.v1.Rendering
-	6,  // 11: wuphf.connector.v1.MessageDeleteDispatch.rendering:type_name -> wuphf.connector.v1.Rendering
-	5,  // 12: wuphf.connector.v1.ServerFrame.message_create:type_name -> wuphf.connector.v1.MessageCreateDispatch
-	16, // 13: wuphf.connector.v1.ServerFrame.rejected:type_name -> wuphf.connector.v1.Rejected
-	9,  // 14: wuphf.connector.v1.ServerFrame.message_edit:type_name -> wuphf.connector.v1.MessageEditDispatch
-	10, // 15: wuphf.connector.v1.ServerFrame.message_delete:type_name -> wuphf.connector.v1.MessageDeleteDispatch
-	11, // 16: wuphf.connector.v1.ServerFrame.message_retitle:type_name -> wuphf.connector.v1.MessageRetitleDispatch
-	12, // 17: wuphf.connector.v1.ServerFrame.reaction:type_name -> wuphf.connector.v1.ReactionDispatch
-	13, // 18: wuphf.connector.v1.ServerFrame.delivery_ack:type_name -> wuphf.connector.v1.DeliveryAckDispatch
-	14, // 19: wuphf.connector.v1.ServerFrame.seen_receipt:type_name -> wuphf.connector.v1.SeenReceiptDispatch
-	21, // 20: wuphf.connector.v1.ServerFrame.chat_state:type_name -> wuphf.connector.v1.ChatStateDispatch
-	20, // 21: wuphf.connector.v1.ServerFrame.run_command:type_name -> wuphf.connector.v1.RunCommand
-	18, // 22: wuphf.connector.v1.ServerFrame.probe:type_name -> wuphf.connector.v1.ProbeChats
-	15, // 23: wuphf.connector.v1.ServerFrame.refused:type_name -> wuphf.connector.v1.MessageRefusedDispatch
-	8,  // 24: wuphf.connector.v1.ServerFrame.open_panel:type_name -> wuphf.connector.v1.OpenPanelDispatch
-	19, // 25: wuphf.connector.v1.ServerFrame.refresh_reactions:type_name -> wuphf.connector.v1.RefreshReactions
-	24, // 26: wuphf.connector.v1.ChatStateDispatch.mute:type_name -> wuphf.connector.v1.MuteState
-	27, // [27:27] is the sub-list for method output_type
-	27, // [27:27] is the sub-list for method input_type
-	27, // [27:27] is the sub-list for extension type_name
-	27, // [27:27] is the sub-list for extension extendee
-	0,  // [0:27] is the sub-list for field type_name
+	7,  // 6: wuphf.connector.v1.MessageCreateDispatch.presence:type_name -> wuphf.connector.v1.PresenceHint
+	8,  // 7: wuphf.connector.v1.Rendering.files:type_name -> wuphf.connector.v1.MediaKinds
+	1,  // 8: wuphf.connector.v1.Rendering.edit_mode:type_name -> wuphf.connector.v1.EditMode
+	2,  // 9: wuphf.connector.v1.Rendering.delete_mode:type_name -> wuphf.connector.v1.DeleteMode
+	0,  // 10: wuphf.connector.v1.MediaKinds.kinds:type_name -> wuphf.connector.v1.MediaKind
+	6,  // 11: wuphf.connector.v1.MessageEditDispatch.rendering:type_name -> wuphf.connector.v1.Rendering
+	6,  // 12: wuphf.connector.v1.MessageDeleteDispatch.rendering:type_name -> wuphf.connector.v1.Rendering
+	5,  // 13: wuphf.connector.v1.ServerFrame.message_create:type_name -> wuphf.connector.v1.MessageCreateDispatch
+	17, // 14: wuphf.connector.v1.ServerFrame.rejected:type_name -> wuphf.connector.v1.Rejected
+	10, // 15: wuphf.connector.v1.ServerFrame.message_edit:type_name -> wuphf.connector.v1.MessageEditDispatch
+	11, // 16: wuphf.connector.v1.ServerFrame.message_delete:type_name -> wuphf.connector.v1.MessageDeleteDispatch
+	12, // 17: wuphf.connector.v1.ServerFrame.message_retitle:type_name -> wuphf.connector.v1.MessageRetitleDispatch
+	13, // 18: wuphf.connector.v1.ServerFrame.reaction:type_name -> wuphf.connector.v1.ReactionDispatch
+	14, // 19: wuphf.connector.v1.ServerFrame.delivery_ack:type_name -> wuphf.connector.v1.DeliveryAckDispatch
+	15, // 20: wuphf.connector.v1.ServerFrame.seen_receipt:type_name -> wuphf.connector.v1.SeenReceiptDispatch
+	22, // 21: wuphf.connector.v1.ServerFrame.chat_state:type_name -> wuphf.connector.v1.ChatStateDispatch
+	21, // 22: wuphf.connector.v1.ServerFrame.run_command:type_name -> wuphf.connector.v1.RunCommand
+	19, // 23: wuphf.connector.v1.ServerFrame.probe:type_name -> wuphf.connector.v1.ProbeChats
+	16, // 24: wuphf.connector.v1.ServerFrame.refused:type_name -> wuphf.connector.v1.MessageRefusedDispatch
+	9,  // 25: wuphf.connector.v1.ServerFrame.open_panel:type_name -> wuphf.connector.v1.OpenPanelDispatch
+	20, // 26: wuphf.connector.v1.ServerFrame.refresh_reactions:type_name -> wuphf.connector.v1.RefreshReactions
+	25, // 27: wuphf.connector.v1.ChatStateDispatch.mute:type_name -> wuphf.connector.v1.MuteState
+	28, // [28:28] is the sub-list for method output_type
+	28, // [28:28] is the sub-list for method input_type
+	28, // [28:28] is the sub-list for extension type_name
+	28, // [28:28] is the sub-list for extension extendee
+	0,  // [0:28] is the sub-list for field type_name
 }
 
 func init() { file_server_proto_init() }
@@ -2202,14 +2289,15 @@ func file_server_proto_init() {
 	file_server_proto_msgTypes[0].OneofWrappers = []any{}
 	file_server_proto_msgTypes[2].OneofWrappers = []any{}
 	file_server_proto_msgTypes[3].OneofWrappers = []any{}
-	file_server_proto_msgTypes[5].OneofWrappers = []any{}
+	file_server_proto_msgTypes[4].OneofWrappers = []any{}
 	file_server_proto_msgTypes[6].OneofWrappers = []any{}
 	file_server_proto_msgTypes[7].OneofWrappers = []any{}
-	file_server_proto_msgTypes[9].OneofWrappers = []any{}
+	file_server_proto_msgTypes[8].OneofWrappers = []any{}
 	file_server_proto_msgTypes[10].OneofWrappers = []any{}
 	file_server_proto_msgTypes[11].OneofWrappers = []any{}
 	file_server_proto_msgTypes[12].OneofWrappers = []any{}
-	file_server_proto_msgTypes[14].OneofWrappers = []any{
+	file_server_proto_msgTypes[13].OneofWrappers = []any{}
+	file_server_proto_msgTypes[15].OneofWrappers = []any{
 		(*ServerFrame_MessageCreate)(nil),
 		(*ServerFrame_Rejected)(nil),
 		(*ServerFrame_MessageEdit)(nil),
@@ -2225,14 +2313,14 @@ func file_server_proto_init() {
 		(*ServerFrame_OpenPanel)(nil),
 		(*ServerFrame_RefreshReactions)(nil),
 	}
-	file_server_proto_msgTypes[18].OneofWrappers = []any{}
+	file_server_proto_msgTypes[19].OneofWrappers = []any{}
 	type x struct{}
 	out := protoimpl.TypeBuilder{
 		File: protoimpl.DescBuilder{
 			GoPackagePath: reflect.TypeOf(x{}).PkgPath(),
 			RawDescriptor: unsafe.Slice(unsafe.StringData(file_server_proto_rawDesc), len(file_server_proto_rawDesc)),
 			NumEnums:      3,
-			NumMessages:   19,
+			NumMessages:   20,
 			NumExtensions: 0,
 			NumServices:   0,
 		},

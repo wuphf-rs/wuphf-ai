@@ -2,8 +2,9 @@
 //! ("online") after every connect and whenever the push name syncs, as
 //! WhatsApp Web does when its tab is open. While a linked device is online,
 //! WhatsApp holds back the phone's notifications, so with the bridge always
-//! connected they arrive late or not at all. The Go connector never sends
-//! presence; this undoes the library's.
+//! connected they arrive late or not at all. This undoes the library's; the
+//! only presence the connector sends is the short window around the owner's
+//! sends (`active_window.rs`, plan 087 phase 4), as the Go connector does.
 
 use std::sync::Arc;
 use std::time::Duration;

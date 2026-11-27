@@ -117,6 +117,72 @@ chat_settings! {
     reactions: ChatStateDirection,
     /// Which way delivery and read receipts (👍 / 👀) cross.
     receipts: ChatStateDirection,
+    /// Before a message you send from the mirror goes out, show "typing…"
+    /// (or "recording…" for a voice message) in the chat for a moment, as a
+    /// person would. Needs the connector online: see `active_minutes`.
+    #[serde(deserialize_with = "switch")]
+    #[cfg_attr(feature = "describe", botconf(kind = botconf::describe::ValueKind::Bool))]
+    typing: bool,
+    /// The shortest typing time, in milliseconds (default 1000).
+    typing_min_ms: u32,
+    /// The longest typing time, in milliseconds (default 3000, at most
+    /// 10000): each send types for a random time in between.
+    typing_max_ms: u32,
+    /// How long the connector stays online after you send into the chat
+    /// from the mirror, in minutes (default 5). Online, WhatsApp holds back
+    /// your phone's notifications; offline, it shows no typing.
+    active_minutes: u32,
+}
+
+/// The default typing range and online window (plan 087 phase 4).
+pub const TYPING_MIN_MS: u32 = 1_000;
+pub const TYPING_MAX_MS: u32 = 3_000;
+/// The longest a send waits typing: the chat's sends queue behind it.
+pub const TYPING_CAP_MS: u32 = 10_000;
+pub const ACTIVE_MINUTES: u32 = 5;
+
+/// How a connector shows presence around one send into a source chat
+/// (plan 087 phase 4).
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct PresenceHint {
+    /// Show "typing…" (or "recording…") this long before sending.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub typing_ms: Option<u32>,
+    /// The message is a voice message: "recording…" rather than "typing…".
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub recording: bool,
+    /// Stay online this long after the send (the account goes offline when
+    /// no send has extended it).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub active_ms: Option<u32>,
+}
+
+impl ChatSettings {
+    /// The presence around a send with these settings, `None` when typing is
+    /// off. `seed` picks the typing time within the range (the dispatch's
+    /// random id, so the core needs no clock or random source).
+    pub fn presence(&self, seed: u128, recording: bool) -> Option<PresenceHint> {
+        if self.typing != Some(true) {
+            return None;
+        }
+        let low = self
+            .typing_min_ms
+            .unwrap_or(TYPING_MIN_MS)
+            .min(TYPING_CAP_MS);
+        let high = self
+            .typing_max_ms
+            .unwrap_or(TYPING_MAX_MS)
+            .min(TYPING_CAP_MS);
+        let (low, high) = (low.min(high), low.max(high));
+        let span = u128::from(high - low) + 1;
+        let typing = low + u32::try_from(seed % span).unwrap_or(0);
+        let minutes = self.active_minutes.unwrap_or(ACTIVE_MINUTES).max(1);
+        Some(PresenceHint {
+            typing_ms: Some(typing),
+            recording,
+            active_ms: Some(minutes.saturating_mul(60_000)),
+        })
+    }
 }
 
 /// A kind of message, for `skip`.
@@ -342,6 +408,36 @@ mod tests {
     }
 
     #[test]
+    fn typing_picks_a_time_in_its_range_and_keeps_a_window() {
+        assert_eq!(ChatSettings::default().presence(7, false), None);
+        let on = ChatSettings {
+            typing: Some(true),
+            ..ChatSettings::default()
+        };
+        for seed in [0_u128, 1, 1_999, 2_000, u128::MAX] {
+            let hint = on.presence(seed, false).unwrap();
+            let typing = hint.typing_ms.unwrap();
+            assert!(
+                (TYPING_MIN_MS..=TYPING_MAX_MS).contains(&typing),
+                "{typing}"
+            );
+            assert_eq!(hint.active_ms, Some(ACTIVE_MINUTES * 60_000));
+        }
+        // A reversed range is taken either way round; the cap holds.
+        let reversed = ChatSettings {
+            typing: Some(true),
+            typing_min_ms: Some(60_000),
+            typing_max_ms: Some(500),
+            active_minutes: Some(0),
+            ..ChatSettings::default()
+        };
+        let hint = reversed.presence(3, true).unwrap();
+        assert!((500..=TYPING_CAP_MS).contains(&hint.typing_ms.unwrap()));
+        assert!(hint.recording);
+        assert_eq!(hint.active_ms, Some(60_000));
+    }
+
+    #[test]
     fn every_field_is_listed() {
         assert_eq!(
             ChatSettings::FIELDS,
@@ -363,6 +459,10 @@ mod tests {
                 "deletes",
                 "reactions",
                 "receipts",
+                "typing",
+                "typing_min_ms",
+                "typing_max_ms",
+                "active_minutes",
             ]
         );
     }

@@ -334,8 +334,9 @@ where
                 Screened::Dropped => {}
             }
         }
-        // How each target renders its copy (plan 087), fixed when stored.
-        self.stamp_rendering(routing, &mut screened).await?;
+        // How each target renders its copy and shows presence (plan 087),
+        // fixed when stored.
+        self.stamp_hints(routing, &mut screened).await?;
         for dispatch in screened {
             if dispatch.is_pending()
                 && let Some(pause) = self

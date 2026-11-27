@@ -244,6 +244,22 @@ const CHAT_SETTINGS_FIELDS: &[Field] = &[
     Field::new("deletes", "Deletes cross", OPTIONAL_DIRECTION),
     Field::new("reactions", "Reactions cross", OPTIONAL_DIRECTION),
     Field::new("receipts", "Receipts (👍 👀) cross", OPTIONAL_DIRECTION),
+    Field::new("typing", "Show typing before my sends", OPTIONAL_SWITCH),
+    Field::new(
+        "typing_min_ms",
+        "Typing at least",
+        Kind::number(0, 10_000, " ms", &[500, 1_000, 2_000], true),
+    ),
+    Field::new(
+        "typing_max_ms",
+        "Typing at most",
+        Kind::number(0, 10_000, " ms", &[2_000, 3_000, 5_000], true),
+    ),
+    Field::new(
+        "active_minutes",
+        "Stay online after my sends",
+        Kind::number(1, 60, " min", &[2, 5, 10], true),
+    ),
 ];
 /// The kinds of message a block can leave out.
 const MESSAGE_KINDS: &[FixedChoice] = &[

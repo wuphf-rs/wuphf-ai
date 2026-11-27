@@ -66,6 +66,9 @@ message MessageCreateDispatch {
   bool post = 15;
   // How to render it, over the connector's own `[rendering]` (plan 087).
   optional Rendering rendering = 16;
+  // How to show presence around it (plan 087 phase 4): set on sends into a
+  // source chat whose `[chats]` blocks turn typing on.
+  optional PresenceHint presence = 17;
 }
 
 // How a dispatch is rendered, over the connector's own `[rendering]` defaults
@@ -79,6 +82,17 @@ message Rendering {
   optional uint32 max_message_length = 2;
   optional EditMode edit_mode = 3;
   optional DeleteMode delete_mode = 4;
+}
+
+// Presence around one send (plan 087 phase 4). The connector goes online
+// (when it is not), shows "typing…" (or "recording…") in the target chat for
+// `typing_ms`, sends, shows it paused, and stays online until `active_ms`
+// after its latest such send, then goes offline: online, WhatsApp holds back
+// the phone's notifications. A burst of sends types once.
+message PresenceHint {
+  optional uint32 typing_ms = 1;
+  bool recording = 2;
+  optional uint32 active_ms = 3;
 }
 
 message MediaKinds {

@@ -21,9 +21,9 @@ use std::collections::{HashMap, HashSet};
 
 use thiserror::Error;
 use wuphf_model::{
-    Action, ChatAddress, ChatRef, ChatSelector, ChatSettings, ChatSettingsBlock,
+    Action, AttachmentKind, ChatAddress, ChatRef, ChatSelector, ChatSettings, ChatSettingsBlock,
     ChatStateDirection, ChatTarget, Conversation, ConversationId, Dispatch, Endpoint, EndpointId,
-    KnownChat, MessageKind, NewMessage, OWNER_AUTHOR, Rendering,
+    KnownChat, MessageKind, NewMessage, OWNER_AUTHOR,
 };
 use wuphf_storage::Storage;
 
@@ -199,6 +199,14 @@ impl ChatSettingsTable {
     }
 }
 
+/// The settings that apply to the chat a dispatch goes to, and whether that
+/// chat is its conversation's source (where presence is shown).
+#[derive(Clone, Debug)]
+pub(crate) struct TargetSettings {
+    settings: ChatSettings,
+    is_source: bool,
+}
+
 /// Clashes met while resolving, reported to the owner once each.
 #[derive(Debug, Default)]
 pub(crate) struct ClashLog {
@@ -237,21 +245,24 @@ where
 
     /// How `target` (a chat of `conversation`) renders a copy: the rendering
     /// settings resolved from its side ([`Scope::Target`]).
-    pub(crate) async fn target_rendering(
+    pub(crate) async fn target_settings(
         &self,
         routing: &RoutingConfig,
         conversation: &Conversation,
         target: &ChatRef,
-    ) -> Result<Rendering, CoreError> {
+    ) -> Result<TargetSettings, CoreError> {
         let chats = self.chats_around(target, conversation).await?;
-        Ok(self
-            .resolve_settings(routing, &chats, Scope::Target)
-            .rendering())
+        let is_source = chats.source.is_named_by(&conversation.source);
+        Ok(TargetSettings {
+            settings: self.resolve_settings(routing, &chats, Scope::Target),
+            is_source,
+        })
     }
 
-    /// Stamp each copy, edit and delete with how its target renders it,
-    /// from the `[chats]` blocks. Other dispatches carry none.
-    pub(crate) async fn stamp_rendering(
+    /// Stamp each copy, edit and delete with how its target renders it, and
+    /// each send into a source chat with the presence around it (phase 4),
+    /// from the `[chats]` blocks. Other dispatches carry neither.
+    pub(crate) async fn stamp_hints(
         &self,
         routing: &RoutingConfig,
         dispatches: &mut [Dispatch],
@@ -259,7 +270,7 @@ where
         if routing.chat_settings().blocks().is_empty() {
             return Ok(());
         }
-        let mut known: HashMap<(ConversationId, EndpointId), Rendering> = HashMap::new();
+        let mut known: HashMap<(ConversationId, EndpointId), TargetSettings> = HashMap::new();
         for dispatch in dispatches {
             if dispatch.rendering.is_some()
                 || !matches!(
@@ -273,26 +284,34 @@ where
                 continue;
             }
             let key = (dispatch.conversation_id, dispatch.to.endpoint_id);
-            let rendering = match known.get(&key) {
-                Some(rendering) => rendering.clone(),
+            let target = match known.get(&key) {
+                Some(target) => target.clone(),
                 None => {
                     let Some(conversation) =
                         self.storage.conversation(dispatch.conversation_id).await?
                     else {
                         continue;
                     };
-                    let target = ChatRef {
+                    let chat = ChatRef {
                         connector_id: dispatch.to.connector_id.clone(),
                         address: dispatch.to.address.clone(),
                     };
-                    let rendering = self
-                        .target_rendering(routing, &conversation, &target)
-                        .await?;
-                    known.insert(key, rendering.clone());
-                    rendering
+                    let target = self.target_settings(routing, &conversation, &chat).await?;
+                    known.insert(key, target.clone());
+                    target
                 }
             };
+            let rendering = target.settings.rendering();
             dispatch.rendering = (!rendering.is_empty()).then_some(rendering);
+            if let Action::Send { message, .. } = &dispatch.action
+                && target.is_source
+            {
+                let recording = message
+                    .attachments
+                    .iter()
+                    .any(|attachment| attachment.kind == AttachmentKind::Audio);
+                dispatch.presence = target.settings.presence(dispatch.id.0.as_u128(), recording);
+            }
         }
         Ok(())
     }

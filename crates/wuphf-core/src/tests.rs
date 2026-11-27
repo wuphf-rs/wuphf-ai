@@ -3647,6 +3647,60 @@ async fn a_copy_carries_its_targets_rendering() {
     );
 }
 
+/// Plan 087 phase 4: a send into the source chat with typing on carries its
+/// presence; a copy into the mirror carries none.
+#[tokio::test]
+async fn a_send_into_the_source_carries_its_presence() {
+    let core = state_core_with(
+        ChatStatePolicy::default(),
+        vec![block(
+            "family",
+            &format!("{WHATSAPP}:{GROUP}"),
+            ChatSettings {
+                typing: Some(true),
+                active_minutes: Some(2),
+                ..ChatSettings::default()
+            },
+        )],
+    );
+    provision_group(&core, GROUP, "777").await;
+
+    let to_group = core
+        .ingest(event_in(
+            TELEGRAM,
+            MIRROR_CHAT,
+            Some("777"),
+            "tg-typing",
+            None,
+        ))
+        .await
+        .unwrap();
+    let send = to_group
+        .dispatches()
+        .iter()
+        .find(|dispatch| matches!(dispatch.action, Action::Send { .. }))
+        .unwrap();
+    let presence = send.presence.clone().expect("a presence hint");
+    let typing = presence.typing_ms.unwrap();
+    assert!(
+        (wuphf_model::TYPING_MIN_MS..=wuphf_model::TYPING_MAX_MS).contains(&typing),
+        "{typing}"
+    );
+    assert_eq!(presence.active_ms, Some(120_000));
+    assert!(!presence.recording);
+
+    let to_topic = core
+        .ingest(event(WHATSAPP, GROUP, "wa-typing", None))
+        .await
+        .unwrap();
+    assert!(
+        to_topic
+            .dispatches()
+            .iter()
+            .all(|dispatch| dispatch.presence.is_none())
+    );
+}
+
 /// `event` from `participant` in a group.
 fn event_from(chat_id: &str, native_id: &str, participant: &str) -> Event {
     let mut event = event(WHATSAPP, chat_id, native_id, None);

@@ -282,6 +282,11 @@ destination = "telegram-main:telegram:channel:2060340733"
 # `edits`, `deletes`, `reactions` and `receipts` say which way each crosses,
 # like `pin`.
 #
+# `typing = true` shows you typing in the chat for a moment before what you send
+# from the mirror goes out (`typing_min_ms` to `typing_max_ms`), which needs the
+# connector online: it stays online for `active_minutes` after your latest such
+# send, and WhatsApp holds back your phone's notifications meanwhile.
+#
 # `files`, `max_message_length`, `edit_mode` and `delete_mode` change how copies
 # are rendered, over the target connector's own `[rendering]`: `files =
 # ["image", "video"]` sends those as documents, so the platform does not
@@ -376,6 +381,23 @@ stories = false
 # Which way delivery and read receipts (👍 / 👀) cross.
 # One of: off, to_mirror, to_source, both.
 # receipts = "off"
+
+# Before a message you send from the mirror goes out, show "typing…" (or
+# "recording…" for a voice message) in the chat for a moment, as a person
+# would. Needs the connector online: see `active_minutes`.
+# typing = false
+
+# The shortest typing time, in milliseconds (default 1000).
+# typing_min_ms = 0
+
+# The longest typing time, in milliseconds (default 3000, at most 10000): each
+# send types for a random time in between.
+# typing_max_ms = 0
+
+# How long the connector stays online after you send into the chat from the
+# mirror, in minutes (default 5). Online, WhatsApp holds back your phone's
+# notifications; offline, it shows no typing.
+# active_minutes = 0
 [chats.family]
 
 # The chat, in any of its address forms: a source chat, its mirror topic (with
@@ -454,6 +476,23 @@ receive_only = true
 # Which way delivery and read receipts (👍 / 👀) cross.
 # One of: off, to_mirror, to_source, both.
 # receipts = "off"
+
+# Before a message you send from the mirror goes out, show "typing…" (or
+# "recording…" for a voice message) in the chat for a moment, as a person
+# would. Needs the connector online: see `active_minutes`.
+# typing = false
+
+# The shortest typing time, in milliseconds (default 1000).
+# typing_min_ms = 0
+
+# The longest typing time, in milliseconds (default 3000, at most 10000): each
+# send types for a random time in between.
+# typing_max_ms = 0
+
+# How long the connector stays online after you send into the chat from the
+# mirror, in minutes (default 5). Online, WhatsApp holds back your phone's
+# notifications; offline, it shows no typing.
+# active_minutes = 0
 [chats.whatsapp]
 
 # The chat, in any of its address forms: a source chat, its mirror topic (with
@@ -532,6 +571,23 @@ keep_mirror_deletes = true
 # Which way delivery and read receipts (👍 / 👀) cross.
 # One of: off, to_mirror, to_source, both.
 # receipts = "off"
+
+# Before a message you send from the mirror goes out, show "typing…" (or
+# "recording…" for a voice message) in the chat for a moment, as a person
+# would. Needs the connector online: see `active_minutes`.
+# typing = false
+
+# The shortest typing time, in milliseconds (default 1000).
+# typing_min_ms = 0
+
+# The longest typing time, in milliseconds (default 3000, at most 10000): each
+# send types for a random time in between.
+# typing_max_ms = 0
+
+# How long the connector stays online after you send into the chat from the
+# mirror, in minutes (default 5). Online, WhatsApp holds back your phone's
+# notifications; offline, it shows no typing.
+# active_minutes = 0
 
 # Pin, mute and archive sync between a source chat and its mirror topic
 # (Telegram: a pinned topic, the topic's notifications, a closed topic). Muting

@@ -175,6 +175,12 @@ pub struct Configuration {
     /// stored. Your own messages always go. `edits`, `deletes`, `reactions`
     /// and `receipts` say which way each crosses, like `pin`.
     ///
+    /// `typing = true` shows you typing in the chat for a moment before what
+    /// you send from the mirror goes out (`typing_min_ms` to
+    /// `typing_max_ms`), which needs the connector online: it stays online
+    /// for `active_minutes` after your latest such send, and WhatsApp holds
+    /// back your phone's notifications meanwhile.
+    ///
     /// `files`, `max_message_length`, `edit_mode` and `delete_mode` change
     /// how copies are rendered, over the target connector's own
     /// `[rendering]`: `files = ["image", "video"]` sends those as documents,

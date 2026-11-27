@@ -2299,3 +2299,26 @@ From the 2026-10-22 remote-functions design:
     has no such flags and the connectors do not report them; skipping them
     needs connector work first.
   - Tests: model +1, core +3, settings +1.
+- **087 phase 4a (2026-11-27).** The active window and typing before a
+  send, on branch `chat-state-override-aliases`. Wire change
+  (`PresenceHint`, `MessageCreateDispatch.presence`); no migration.
+  Live test pending the owner.
+  - `[chats]` gains `typing` (switch), `typing_min_ms` / `typing_max_ms`
+    (default 1000 / 3000, capped at 10000) and `active_minutes` (default
+    5), each in the panel form. Off by default: nothing changes until a
+    block turns `typing` on.
+  - Core: `stamp_hints` (was `stamp_rendering`) also stamps a
+    `PresenceHint` on each send whose target is the conversation's source
+    chat, from the target-side settings (`ChatSettings::presence`). The
+    typing time is picked in the range from the dispatch's random id, so
+    the core stays clock- and RNG-free; `recording` for an audio
+    attachment.
+  - Connectors: WhatsApp Go (`presence.go`, `activeWindow`) and
+    whatsapp-rust (`active_window.rs`, `WaClient::chat_presence`) go
+    online when offline, type for `typing_ms`, send, pause, and go offline
+    once `active_ms` after the latest such send has passed. A send within
+    15 s of the last typing in that chat skips the typing (a burst types
+    once). Presence failures are logged, never fail the send.
+  - Moved to 4b: the privacy report (it gates read receipts, which 4b
+    sends). Typing is not gated by privacy (open question 2).
+  - Tests: model +1, core +1, WhatsApp Go +2, whatsapp-rust +2.

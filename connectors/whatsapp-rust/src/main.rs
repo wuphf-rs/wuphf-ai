@@ -3,6 +3,7 @@
 //! core events and executes dispatch commands; all routing decisions live in
 //! the core.
 
+mod active_window;
 mod addressing;
 mod avatars;
 mod chat_list;
@@ -229,6 +230,27 @@ async fn main() -> anyhow::Result<()> {
     // The core session lives as long as the process; the WhatsApp session
     // below is replaced after a logout, and the sender always reaches the
     // current one.
+    // Online only around the owner's sends (plan 087 phase 4).
+    let window = active_window::ActiveWindow::new({
+        let linked = linked.clone();
+        Arc::new(move |online| {
+            let linked = linked.clone();
+            Box::pin(async move {
+                let Ok(client) = linked.get() else {
+                    return;
+                };
+                let presence = client.presence();
+                let result = if online {
+                    presence.set_available().await
+                } else {
+                    presence.set_unavailable().await
+                };
+                if let Err(error) = result {
+                    tracing::debug!(?error, online, "could not change the session's presence");
+                }
+            })
+        })
+    });
     let session = core_client.run(
         WhatsAppSender::new(
             LiveClient::new(linked.clone(), Arc::clone(&groups)),
@@ -238,7 +260,8 @@ async fn main() -> anyhow::Result<()> {
             fallback,
             Arc::clone(&identity),
             Arc::clone(&addresses),
-        ),
+        )
+        .with_window(window),
         inputs_rx,
         cancel.clone(),
     );

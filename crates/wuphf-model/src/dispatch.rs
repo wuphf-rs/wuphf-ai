@@ -17,6 +17,10 @@ pub struct Dispatch {
     /// 087): set by the core from the `[chats]` blocks when it is stored.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub rendering: Option<Rendering>,
+    /// How the target shows presence around it (plan 087 phase 4): set on
+    /// sends into a source chat whose blocks turn typing on.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub presence: Option<PresenceHint>,
 }
 
 impl Dispatch {
@@ -38,6 +42,7 @@ impl Dispatch {
             conversation_id,
             action,
             rendering: None,
+            presence: None,
         }
     }
 

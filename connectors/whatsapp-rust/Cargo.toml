@@ -42,3 +42,5 @@ wuphf-proto = { path = "../../crates/wuphf-proto" }
 # Decodes the shared settings fixture's descriptor (already in the lock, via
 # tonic).
 prost = "0.13"
+# Paused time for the presence window's tests.
+tokio = { version = "1", features = ["test-util"] }

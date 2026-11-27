@@ -10,7 +10,7 @@
 use std::future::Future;
 use std::sync::Arc;
 
-use tracing::warn;
+use tracing::{debug, warn};
 use whatsapp_rust::types::message::AddressingMode;
 use whatsapp_rust::wacore::proto_helpers::{
     MessageBuilderExt, MessageExt, build_quote_context_with_info,
@@ -30,9 +30,10 @@ use crate::outbound::{optional, outbound_media, quoted_body, text_exceeds_limit,
 use crate::rendering;
 // The sender never posts to the story feed for a dispatch (plan 083): the core
 // keeps it receive-only, and this is the backstop if it ever does not.
+use crate::active_window::ActiveWindow;
 use crate::posting::is_status_broadcast;
 use crate::stickermeta::apply_sticker_metadata;
-use crate::wa_client::{ChatAction, LiveClient, OutboundMedia, StickerOptions, WaClient};
+use crate::wa_client::{ChatAction, LiveClient, OutboundMedia, StickerOptions, Typing, WaClient};
 
 /// A WhatsApp sticker's format; an animated one is an animated WebP.
 const WEBP: &str = "image/webp";
@@ -91,6 +92,9 @@ pub struct WhatsAppSender<C = LiveClient, M = MediaClient, S = MediaConverter> {
     /// the chat is addressed in before it goes on the wire.
     identity: Arc<Identity>,
     addresses: Arc<AddressBook>,
+    /// The online window around the owner's sends (plan 087 phase 4); `None`
+    /// shows no presence.
+    window: Option<Arc<ActiveWindow>>,
 }
 
 impl<C: WaClient, M: CoreMedia, S: StickerConverter> WhatsAppSender<C, M, S> {
@@ -111,6 +115,45 @@ impl<C: WaClient, M: CoreMedia, S: StickerConverter> WhatsAppSender<C, M, S> {
             fallback,
             identity,
             addresses,
+            window: None,
+        }
+    }
+
+    /// The sender with a window for the presence around the owner's sends.
+    pub fn with_window(mut self, window: Arc<ActiveWindow>) -> Self {
+        self.window = Some(window);
+        self
+    }
+
+    /// Presence before a send (plan 087 phase 4): the window extended, and
+    /// "typing…" (or "recording…") for the hint's time unless the chat is in
+    /// a burst. Returns whether typing was shown, to end it once sent. A
+    /// presence that fails is logged: it never holds the message back.
+    async fn type_before(&self, chat: &Jid, dispatch: &pb::MessageCreateDispatch) -> bool {
+        let (Some(window), Some(hint)) = (self.window.as_ref(), dispatch.presence.as_ref()) else {
+            return false;
+        };
+        if !window.begin(&dispatch.target_chat_id, hint).await {
+            return false;
+        }
+        let state = if hint.recording {
+            Typing::Recording
+        } else {
+            Typing::Composing
+        };
+        if let Err(error) = self.client.chat_presence(chat.clone(), state).await {
+            debug!(%error, "could not show typing");
+            return false;
+        }
+        let typing = u64::from(hint.typing_ms.unwrap_or_default());
+        tokio::time::sleep(std::time::Duration::from_millis(typing)).await;
+        true
+    }
+
+    /// End the typing [`Self::type_before`] showed.
+    async fn end_typing(&self, chat: Jid, typed: bool) {
+        if typed && let Err(error) = self.client.chat_presence(chat, Typing::Paused).await {
+            debug!(%error, "could not end typing");
         }
     }
 
@@ -441,6 +484,9 @@ impl<C: WaClient, M: CoreMedia, S: StickerConverter> Sender for WhatsAppSender<C
             ));
         }
         let context = self.reply_context(&dispatch, &chat, mode).await?;
+        // "typing…" first when the core asked for it (plan 087 phase 4).
+        let typing = self.type_before(&chat, &dispatch).await;
+        let typed_chat = chat.clone();
         // Every part of a content send carries the chat's timer, so it
         // disappears like the rest of the chat instead of showing "will not
         // disappear".
@@ -487,6 +533,8 @@ impl<C: WaClient, M: CoreMedia, S: StickerConverter> Sender for WhatsAppSender<C
             stamp(&mut message, timer.as_ref());
             self.client.send(chat, message).await?
         };
+        // A failed send leaves the typing to WhatsApp, which ends it itself.
+        self.end_typing(typed_chat, typing).await;
         Ok(Delivery {
             message_id,
             thread_id: None,
@@ -595,6 +643,7 @@ mod tests {
         revokes: Mutex<Vec<(Jid, String)>>,
         reactions: Mutex<Vec<(Jid, wa::MessageKey, String)>>,
         actions: Mutex<Vec<ChatAction>>,
+        presence: Mutex<Vec<(Jid, Typing)>>,
         /// The send (0-based) that fails, transiently.
         fail_send_at: Option<usize>,
         /// Runs once, after the first upload.
@@ -685,6 +734,11 @@ mod tests {
 
         async fn chat_action(&self, _chat: Jid, action: ChatAction) -> Result<(), Failure> {
             self.actions.lock().unwrap().push(action);
+            Ok(())
+        }
+
+        async fn chat_presence(&self, chat: Jid, state: Typing) -> Result<(), Failure> {
+            self.presence.lock().unwrap().push((chat, state));
             Ok(())
         }
 
@@ -885,6 +939,35 @@ mod tests {
         assert_eq!(delivery.message_id, "wa-1");
         assert_eq!(delivery.thread_id, None);
         assert_eq!(sends(&sender)[0].text_content(), Some("hi"));
+    }
+
+    /// Plan 087 phase 4: a send with a presence hint types first and pauses
+    /// after; without a window or a hint, no presence is shown.
+    #[tokio::test(start_paused = true)]
+    async fn a_presence_hint_types_around_the_send() {
+        let set_online: crate::active_window::SetOnline = Arc::new(|_| Box::pin(async {}));
+        let typer = sender(fake(), FakeMedia::default()).with_window(ActiveWindow::new(set_online));
+        let mut dispatch = text("hi");
+        dispatch.presence = Some(pb::PresenceHint {
+            typing_ms: Some(1_500),
+            recording: false,
+            active_ms: Some(60_000),
+        });
+        typer.send_message(dispatch).await.unwrap();
+        let presence: Vec<Typing> = typer
+            .client
+            .presence
+            .lock()
+            .unwrap()
+            .iter()
+            .map(|(_, state)| *state)
+            .collect();
+        assert_eq!(presence, [Typing::Composing, Typing::Paused]);
+        assert_eq!(sends(&typer).len(), 1);
+
+        let plain = sender(fake(), FakeMedia::default());
+        plain.send_message(text("hi")).await.unwrap();
+        assert!(plain.client.presence.lock().unwrap().is_empty());
     }
 
     #[tokio::test]

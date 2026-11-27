@@ -55,10 +55,20 @@ type Sender struct {
 	// channel is set while one channel post is sent (plan 085): its media is
 	// uploaded unencrypted, and the upload's handle goes with the send.
 	channel *channelUpload
+	// window shows presence around the owner's sends (plan 087 phase 4).
+	// Nil sends none.
+	window *activeWindow
 }
 
 func NewSender(client SendClient, media MediaBroker, converter StickerConverter, addressing Addressing, runtime *settings.Live[config.Runtime]) Sender {
 	return Sender{client: client, media: media, converter: converter, addressing: addressing, runtime: runtime}
+}
+
+// WithPresence returns the sender with a window for the presence around the
+// owner's sends.
+func (s Sender) WithPresence(window *activeWindow) Sender {
+	s.window = window
+	return s
 }
 
 // WithTimers returns the sender with a fallback for sends whose dispatch
@@ -129,6 +139,9 @@ func (s Sender) SendMessage(ctx context.Context, dispatch *wuphfpb.MessageCreate
 			return "", "", err
 		}
 	}
+	// "typing…" first when the core asked for it (plan 087); paused once sent.
+	after := s.window.before(ctx, chat, dispatch.GetPresence())
+	defer after()
 	// Every part of a content send carries the chat's timer, so it disappears
 	// like the rest of the chat instead of showing "will not disappear".
 	timer := s.disappearing(ctx, dispatch, chat)

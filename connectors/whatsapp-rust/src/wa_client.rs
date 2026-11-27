@@ -49,6 +49,14 @@ pub struct StickerOptions {
     pub is_animated: bool,
 }
 
+/// A chat presence shown around one send (plan 087 phase 4).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Typing {
+    Composing,
+    Recording,
+    Paused,
+}
+
 /// One chat action of a chat-state dispatch.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum ChatAction {
@@ -104,6 +112,13 @@ pub trait WaClient: Account + LidStore + Send + Sync + 'static {
         &self,
         chat: Jid,
         action: ChatAction,
+    ) -> impl Future<Output = Result<(), Failure>> + Send;
+
+    /// Show "typing…" or "recording…" in `chat`, or end it.
+    fn chat_presence(
+        &self,
+        chat: Jid,
+        state: Typing,
     ) -> impl Future<Output = Result<(), Failure>> + Send;
 
     /// A group's facts (subject, timer, …), cached.
@@ -196,6 +211,17 @@ impl WaClient for LiveClient {
                 sticker_message(UploadedMedia::from(&upload), options)
             }
         })
+    }
+
+    async fn chat_presence(&self, chat: Jid, state: Typing) -> Result<(), Failure> {
+        let client = self.linked.get()?;
+        let chatstate = client.chatstate();
+        let result = match state {
+            Typing::Composing => chatstate.send_composing(&chat).await,
+            Typing::Recording => chatstate.send_recording(&chat).await,
+            Typing::Paused => chatstate.send_paused(&chat).await,
+        };
+        result.map_err(|error| Failure::Transient(anyhow::anyhow!("chat presence: {error:?}")))
     }
 
     async fn chat_action(&self, chat: Jid, action: ChatAction) -> Result<(), Failure> {

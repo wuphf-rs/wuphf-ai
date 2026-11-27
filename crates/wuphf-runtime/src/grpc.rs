@@ -15,8 +15,8 @@ use wuphf_model::{
     ChatUpdate, Connector, ConnectorCapabilities, ConnectorId, ConnectorInput, ConnectorOutput,
     DeleteMode, DirectoryChatKind, DisappearingTimer, DispatchAck, DispatchFailed, EditMode, Event,
     EventKind, InboundWork, ListedChat, MediaId, MediaKind, MuteState, NewMessage, NoticeKind,
-    ParticipantChange, ParticipantChangeKind, Platform, ReactionCount, ReactorReaction,
-    ReceiptKind, Rendering, ReplyContext, ReportedAvatar, SourceAddress,
+    ParticipantChange, ParticipantChangeKind, Platform, PresenceHint, ReactionCount,
+    ReactorReaction, ReceiptKind, Rendering, ReplyContext, ReportedAvatar, SourceAddress,
 };
 use wuphf_proto::connector as pb;
 use wuphf_proto::connector::connector_transport_server::ConnectorTransport;
@@ -494,6 +494,7 @@ fn output_to_proto(output: ConnectorOutput) -> pb::ServerFrame {
             let dispatch_id = dispatch.id.to_string();
             let target = dispatch.to;
             let rendering = dispatch.rendering.map(rendering_to_proto);
+            let presence = dispatch.presence.map(presence_to_proto);
             match dispatch.action {
                 Action::Send {
                     message,
@@ -528,6 +529,7 @@ fn output_to_proto(output: ConnectorOutput) -> pb::ServerFrame {
                         system_note: false,
                         post: false,
                         rendering,
+                        presence,
                     }))
                 }
                 // A note is a plain create with no author, reply or timer; the
@@ -556,6 +558,7 @@ fn output_to_proto(output: ConnectorOutput) -> pb::ServerFrame {
                         system_note: false,
                         post: true,
                         rendering,
+                        presence: None,
                     }))
                 }
                 Action::OpenPanel { actor } => {
@@ -587,6 +590,7 @@ fn output_to_proto(output: ConnectorOutput) -> pb::ServerFrame {
                         system_note: true,
                         post: false,
                         rendering: None,
+                        presence: None,
                     }))
                 }
                 Action::Edit { message, native_id } => {
@@ -784,6 +788,15 @@ fn timer_from_proto(timer: pb::DisappearingTimer) -> DisappearingTimer {
     DisappearingTimer {
         seconds: timer.seconds,
         setting_timestamp: timer.setting_timestamp,
+    }
+}
+
+/// A send's presence hint (plan 087 phase 4), as the connector reads it.
+fn presence_to_proto(presence: PresenceHint) -> pb::PresenceHint {
+    pb::PresenceHint {
+        typing_ms: presence.typing_ms,
+        recording: presence.recording,
+        active_ms: presence.active_ms,
     }
 }
 

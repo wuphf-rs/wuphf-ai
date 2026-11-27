@@ -206,6 +206,15 @@ connection dies silently; the SDKs keep retrying with backoff until then.
   cannot send its attachments sends the text and acknowledges.
 - `MessageEditDispatch` / `MessageDeleteDispatch` — the target copy's native
   id.
+- `presence` on `MessageCreateDispatch` (plan 087 phase 4) — set on sends
+  into a source chat whose `[chats]` blocks turn `typing` on:
+  `typing_ms`, `recording` and `active_ms`. Go online when offline, show
+  "typing…" (or "recording…") in the chat for `typing_ms`, send, show it
+  paused, and stay online until `active_ms` after the latest such send,
+  then go offline. Skip the typing for a send within 15 s of the last one
+  that typed in that chat (a burst types once). A presence the platform
+  refuses is logged and the send goes on. The core picks `typing_ms`; the
+  connector never adds its own.
 - `rendering` on `MessageCreateDispatch`, `MessageEditDispatch` and
   `MessageDeleteDispatch` (plan 087) — the core's hint from its `[chats]`
   blocks, over the connector's own `[rendering]`: `files` (the media kinds

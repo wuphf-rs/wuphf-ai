@@ -263,7 +263,10 @@ func (c Connector) runSession(ctx context.Context, deps sessionDeps) error {
 	}
 	ownJID := *client.Store.ID
 	c.logger.Info().Str("jid", ownJID.String()).Msg("WhatsApp session connected")
-	sender := NewSender(client, deps.media, deps.converter, addresses, deps.runtime.Live)
+	// Online only around the owner's sends (plan 087 phase 4).
+	window := newActiveWindow(client, c.logger)
+	defer window.stop()
+	sender := NewSender(client, deps.media, deps.converter, addresses, deps.runtime.Live).WithPresence(window)
 	if c.cfg.SupportsDisappearingTimers {
 		sender = sender.WithTimers(newTimerSource(client, inputs, ctx))
 	}
