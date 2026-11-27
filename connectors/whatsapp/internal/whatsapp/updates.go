@@ -53,6 +53,15 @@ type Normalizer struct {
 	// profiles reports chat pictures and the first-sighting snapshot. Nil in
 	// tests that do not exercise it.
 	profiles *chatProfiler
+	// unread remembers incoming messages until their chat is marked read
+	// (plan 087 phase 4b). Nil in tests that do not exercise it.
+	unread *unreadLog
+}
+
+// WithUnread records incoming messages for marking read.
+func (n Normalizer) WithUnread(unread *unreadLog) Normalizer {
+	n.unread = unread
+	return n
 }
 
 // WithProfiles enables picture reports and the first-sighting snapshot.
@@ -199,6 +208,10 @@ func (n Normalizer) handle(ctx context.Context, message *events.Message, broadca
 				return err
 			}
 		}
+	}
+	// An incoming message stays unread until its chat is marked read.
+	if !message.Info.IsFromMe && !isStatusBroadcast(message.Info.Chat) {
+		n.unread.add(event.GetChatId(), message.Info.Sender, message.Info.ID)
 	}
 	return n.send(ctx, &wuphfpb.ClientFrame{
 		Body: &wuphfpb.ClientFrame_MessageCreate{MessageCreate: event},

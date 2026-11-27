@@ -206,6 +206,21 @@ connection dies silently; the SDKs keep retrying with backoff until then.
   cannot send its attachments sends the text and acknowledges.
 - `MessageEditDispatch` / `MessageDeleteDispatch` — the target copy's native
   id.
+- `MarkReadDispatch` (plan 087 phase 4b) — mark the target chat read up to
+  its newest message: the core sends it ahead of the owner's send into a
+  chat whose `[chats]` blocks say `mark_read = ["on_send"]`, and on a
+  "Mark read" tap. The connector receipts the incoming messages it has not
+  marked yet (both WhatsApp connectors keep the last 200 per chat since
+  they started); the platform's privacy decides whether senders see it
+  (WhatsApp `read-self` while read receipts are off). Acknowledge with the
+  target chat id; a connector without it acknowledges unchanged
+  (`coreclient.ChatReader`, the Rust SDK's `Sender::mark_read`).
+- `rendering.read_button` (plan 087 phase 4b) — the copy is the newest
+  incoming one in its topic and carries a "Mark read" button; remove the
+  button from the topic's previous copy. Report a tap as a client
+  `ReadRequestEvent { chat_id, thread_id, platform_message_id, actor }`;
+  the core checks `actor` against `owner_ids` and marks the conversation's
+  source read.
 - `presence` on `MessageCreateDispatch` (plan 087 phase 4) — set on sends
   into a source chat whose `[chats]` blocks turn `typing` on:
   `typing_ms`, `recording` and `active_ms`. Go online when offline, show

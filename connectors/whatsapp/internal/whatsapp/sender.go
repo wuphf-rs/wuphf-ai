@@ -58,10 +58,20 @@ type Sender struct {
 	// window shows presence around the owner's sends (plan 087 phase 4).
 	// Nil sends none.
 	window *activeWindow
+	// unread is what MarkChatRead receipts (plan 087 phase 4b); the normalizer
+	// fills it. Nil marks nothing.
+	unread *unreadLog
 }
 
 func NewSender(client SendClient, media MediaBroker, converter StickerConverter, addressing Addressing, runtime *settings.Live[config.Runtime]) Sender {
 	return Sender{client: client, media: media, converter: converter, addressing: addressing, runtime: runtime}
+}
+
+// WithUnread returns the sender with the log of incoming messages it marks
+// read.
+func (s Sender) WithUnread(unread *unreadLog) Sender {
+	s.unread = unread
+	return s
 }
 
 // WithPresence returns the sender with a window for the presence around the

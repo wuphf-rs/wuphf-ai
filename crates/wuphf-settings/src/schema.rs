@@ -260,6 +260,16 @@ const CHAT_SETTINGS_FIELDS: &[Field] = &[
         "Stay online after my sends",
         Kind::number(1, 60, " min", &[2, 5, 10], true),
     ),
+    Field::new(
+        "mark_read",
+        "Mark read",
+        Kind::set_of(Choices::fixed(MARK_READ_TRIGGERS), false),
+    ),
+];
+/// What marks a chat read.
+const MARK_READ_TRIGGERS: &[FixedChoice] = &[
+    FixedChoice::new("on_send", "When I send into it"),
+    FixedChoice::new("button", "With a button on the newest copy"),
 ];
 /// The kinds of message a block can leave out.
 const MESSAGE_KINDS: &[FixedChoice] = &[

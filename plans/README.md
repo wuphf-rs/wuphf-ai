@@ -2322,3 +2322,22 @@ From the 2026-10-22 remote-functions design:
   - Moved to 4b: the privacy report (it gates read receipts, which 4b
     sends). Typing is not gated by privacy (open question 2).
   - Tests: model +1, core +1, WhatsApp Go +2, whatsapp-rust +2.
+- **087 phase 4b, part 1 (2026-11-27).** Mark read, core and WhatsApp, on
+  branch `chat-state-override-aliases`. Wire change (`MarkReadDispatch`,
+  `ReadRequestEvent`, `Rendering.read_button`); no migration. Live test
+  pending the owner. The Telegram button is part 2.
+  - `[chats]` gains `mark_read` (`on_send`, `button`), in the panel form.
+  - Core: `stamp_hints` puts a `MarkRead` ahead of each send into a source
+    chat with `on_send`, and sets `read_button` on copies into its mirror
+    with `button`. `read.rs`: a `ReadRequest` (a tap) by an `owner_ids`
+    account on a known copy marks the conversation's source read.
+  - SDKs: Go `coreclient.ChatReader`, Rust `Sender::mark_read`; both
+    acknowledge unchanged without it.
+  - WhatsApp Go (`unread.go`) and whatsapp-rust (`unread.rs`) remember each
+    chat's incoming messages (200 per chat, in memory, by the canonical
+    chat id) and receipt them per sender on `MarkRead`; a failed receipt
+    puts the rest back for the redelivery.
+  - Deviation: no `AccountPrivacy` report. Both libraries already send
+    `read-self` while the account's read receipts are off, so the platform
+    keeps decision 9 itself; nothing for the core to gate.
+  - Tests: core +2, WhatsApp Go +2, whatsapp-rust +2.

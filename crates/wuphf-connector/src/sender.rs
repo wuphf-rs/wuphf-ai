@@ -120,6 +120,15 @@ pub trait Sender: Send + Sync + 'static {
         async move { Ok(dispatch.target_chat_id) }
     }
 
+    /// Mark the target chat read up to its newest message (plan 087 phase 4b)
+    /// and return its id. This default acknowledges without marking.
+    fn mark_read(
+        &self,
+        dispatch: pb::MarkReadDispatch,
+    ) -> impl Future<Output = Result<String, Failure>> + Send {
+        async move { Ok(dispatch.target_chat_id) }
+    }
+
     /// Surface that the bridge did not send a copy on (plan 083): mark it and
     /// post the reason as a reply note. Returns the copy's platform message
     /// id unchanged. This default acknowledges without surfacing anything.

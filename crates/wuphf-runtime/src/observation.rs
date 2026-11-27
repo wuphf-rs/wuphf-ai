@@ -98,6 +98,7 @@ where
             EventKind::Reaction { .. }
             | EventKind::ReactionSet { .. }
             | EventKind::ReactionSummary { .. }
+            | EventKind::ReadRequest { .. }
             | EventKind::Receipt { .. } => None,
         };
         if let Some(observed) = captured {

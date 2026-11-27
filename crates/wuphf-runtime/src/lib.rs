@@ -348,6 +348,7 @@ where
         EventKind::Reaction { .. } => "reaction",
         EventKind::ReactionSet { .. } => "reactions",
         EventKind::ReactionSummary { .. } => "reaction_summary",
+        EventKind::ReadRequest { .. } => "read_request",
         EventKind::Receipt {
             kind: ReceiptKind::Delivered,
             ..

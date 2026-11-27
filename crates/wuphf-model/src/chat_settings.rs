@@ -132,6 +132,20 @@ chat_settings! {
     /// from the mirror, in minutes (default 5). Online, WhatsApp holds back
     /// your phone's notifications; offline, it shows no typing.
     active_minutes: u32,
+    /// When the chat is marked read on WhatsApp: `on_send`, as you send into
+    /// it from the mirror; `button`, by the "Mark read" button on the newest
+    /// copy in its topic. With read receipts off in WhatsApp, only your
+    /// phone sees it read.
+    mark_read: Vec<MarkReadTrigger>,
+}
+
+/// What marks a chat read (plan 087 phase 4b).
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "describe", derive(botconf::Describe))]
+#[serde(rename_all = "snake_case")]
+pub enum MarkReadTrigger {
+    OnSend,
+    Button,
 }
 
 /// The default typing range and online window (plan 087 phase 4).
@@ -266,6 +280,10 @@ pub struct Rendering {
     pub edit_mode: Option<EditMode>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub delete_mode: Option<DeleteMode>,
+    /// The copy carries a "Mark read" button (plan 087 phase 4b): it is the
+    /// newest incoming copy in its topic.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub read_button: bool,
 }
 
 impl Rendering {
@@ -314,6 +332,7 @@ impl ChatSettings {
             max_message_length: self.max_message_length,
             edit_mode: self.edit_mode,
             delete_mode: self.delete_mode,
+            read_button: false,
         }
     }
 }
@@ -463,6 +482,7 @@ mod tests {
                 "typing_min_ms",
                 "typing_max_ms",
                 "active_minutes",
+                "mark_read",
             ]
         );
     }

@@ -336,7 +336,7 @@ where
         }
         // How each target renders its copy and shows presence (plan 087),
         // fixed when stored.
-        self.stamp_hints(routing, &mut screened).await?;
+        let screened = self.stamp_hints(routing, screened).await?;
         for dispatch in screened {
             if dispatch.is_pending()
                 && let Some(pause) = self

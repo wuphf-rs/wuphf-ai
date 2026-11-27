@@ -184,7 +184,9 @@ func (c Connector) runSession(ctx context.Context, deps sessionDeps) error {
 	addresses := newAddressBook(identity, whatsmeowAccount{client: client})
 	namer := newChatNamer(client)
 	profiles := newChatProfiler(client, httpFetch, deps.media, namer, c.logger)
-	normalizer := NewNormalizer(inputs, NewMediaCodec(deps.media, client), namer, identity, client, addresses).WithProfiles(profiles)
+	// Incoming messages until their chat is marked read (plan 087 phase 4b).
+	unread := newUnreadLog()
+	normalizer := NewNormalizer(inputs, NewMediaCodec(deps.media, client), namer, identity, client, addresses).WithProfiles(profiles).WithUnread(unread)
 	posting := postingReporter{normalizer: normalizer, directory: whatsmeowProbe{client}, logger: c.logger}
 	// reportPosting runs off the event goroutine: it makes WhatsApp calls,
 	// and whatsmeow delivers events one at a time.
@@ -266,7 +268,7 @@ func (c Connector) runSession(ctx context.Context, deps sessionDeps) error {
 	// Online only around the owner's sends (plan 087 phase 4).
 	window := newActiveWindow(client, c.logger)
 	defer window.stop()
-	sender := NewSender(client, deps.media, deps.converter, addresses, deps.runtime.Live).WithPresence(window)
+	sender := NewSender(client, deps.media, deps.converter, addresses, deps.runtime.Live).WithPresence(window).WithUnread(unread)
 	if c.cfg.SupportsDisappearingTimers {
 		sender = sender.WithTimers(newTimerSource(client, inputs, ctx))
 	}

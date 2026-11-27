@@ -23,7 +23,7 @@ use thiserror::Error;
 use wuphf_model::{
     Action, AttachmentKind, ChatAddress, ChatRef, ChatSelector, ChatSettings, ChatSettingsBlock,
     ChatStateDirection, ChatTarget, Conversation, ConversationId, Dispatch, Endpoint, EndpointId,
-    KnownChat, MessageKind, NewMessage, OWNER_AUTHOR,
+    KnownChat, MarkReadTrigger, MessageKind, NewMessage, OWNER_AUTHOR,
 };
 use wuphf_storage::Storage;
 
@@ -265,13 +265,14 @@ where
     pub(crate) async fn stamp_hints(
         &self,
         routing: &RoutingConfig,
-        dispatches: &mut [Dispatch],
-    ) -> Result<(), CoreError> {
+        dispatches: Vec<Dispatch>,
+    ) -> Result<Vec<Dispatch>, CoreError> {
         if routing.chat_settings().blocks().is_empty() {
-            return Ok(());
+            return Ok(dispatches);
         }
         let mut known: HashMap<(ConversationId, EndpointId), TargetSettings> = HashMap::new();
-        for dispatch in dispatches {
+        let mut stamped = Vec::with_capacity(dispatches.len());
+        for mut dispatch in dispatches {
             if dispatch.rendering.is_some()
                 || !matches!(
                     dispatch.action,
@@ -281,6 +282,7 @@ where
                         | Action::Delete { .. }
                 )
             {
+                stamped.push(dispatch);
                 continue;
             }
             let key = (dispatch.conversation_id, dispatch.to.endpoint_id);
@@ -290,6 +292,7 @@ where
                     let Some(conversation) =
                         self.storage.conversation(dispatch.conversation_id).await?
                     else {
+                        stamped.push(dispatch);
                         continue;
                     };
                     let chat = ChatRef {
@@ -301,7 +304,17 @@ where
                     target
                 }
             };
-            let rendering = target.settings.rendering();
+            let mut rendering = target.settings.rendering();
+            let marks = |trigger| {
+                target
+                    .settings
+                    .mark_read
+                    .as_ref()
+                    .is_some_and(|triggers| triggers.contains(&trigger))
+            };
+            let send = matches!(dispatch.action, Action::Send { .. });
+            // The newest incoming copy in a mirror carries the button.
+            rendering.read_button = send && !target.is_source && marks(MarkReadTrigger::Button);
             dispatch.rendering = (!rendering.is_empty()).then_some(rendering);
             if let Action::Send { message, .. } = &dispatch.action
                 && target.is_source
@@ -311,9 +324,19 @@ where
                     .iter()
                     .any(|attachment| attachment.kind == AttachmentKind::Audio);
                 dispatch.presence = target.settings.presence(dispatch.id.0.as_u128(), recording);
+                // Read first, as a person would before replying.
+                if marks(MarkReadTrigger::OnSend) {
+                    stamped.push(Dispatch::new(
+                        dispatch.to.clone(),
+                        dispatch.conversation_id,
+                        Action::MarkRead,
+                        None,
+                    ));
+                }
             }
+            stamped.push(dispatch);
         }
-        Ok(())
+        Ok(stamped)
     }
 
     /// Whether a new message from `origin` is not mirrored (phase 3): it

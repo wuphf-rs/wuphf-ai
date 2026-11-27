@@ -295,6 +295,15 @@ impl Client {
                 })
                 .await
             }
+            Some(pb::server_frame::Body::MarkRead(dispatch)) => {
+                let dispatch_id = dispatch.dispatch_id.clone();
+                self.deliver(outbound, &dispatch_id, move || {
+                    let sender = Arc::clone(sender);
+                    let dispatch = dispatch.clone();
+                    async move { Ok((sender.mark_read(dispatch).await?, None)) }
+                })
+                .await
+            }
             Some(pb::server_frame::Body::ChatState(dispatch)) => {
                 let dispatch_id = dispatch.dispatch_id.clone();
                 self.deliver(outbound, &dispatch_id, move || {

@@ -287,6 +287,10 @@ destination = "telegram-main:telegram:channel:2060340733"
 # connector online: it stays online for `active_minutes` after your latest such
 # send, and WhatsApp holds back your phone's notifications meanwhile.
 #
+# `mark_read = ["on_send", "button"]` marks the chat read on WhatsApp as you
+# send into it from the mirror, and with a "Mark read" button on the newest copy
+# in its topic. With read receipts off in WhatsApp only your phone sees it read.
+#
 # `files`, `max_message_length`, `edit_mode` and `delete_mode` change how copies
 # are rendered, over the target connector's own `[rendering]`: `files =
 # ["image", "video"]` sends those as documents, so the platform does not
@@ -398,6 +402,11 @@ stories = false
 # mirror, in minutes (default 5). Online, WhatsApp holds back your phone's
 # notifications; offline, it shows no typing.
 # active_minutes = 0
+
+# When the chat is marked read on WhatsApp: `on_send`, as you send into it from
+# the mirror; `button`, by the "Mark read" button on the newest copy in its
+# topic. With read receipts off in WhatsApp, only your phone sees it read.
+# mark_read = []
 [chats.family]
 
 # The chat, in any of its address forms: a source chat, its mirror topic (with
@@ -493,6 +502,11 @@ receive_only = true
 # mirror, in minutes (default 5). Online, WhatsApp holds back your phone's
 # notifications; offline, it shows no typing.
 # active_minutes = 0
+
+# When the chat is marked read on WhatsApp: `on_send`, as you send into it from
+# the mirror; `button`, by the "Mark read" button on the newest copy in its
+# topic. With read receipts off in WhatsApp, only your phone sees it read.
+# mark_read = []
 [chats.whatsapp]
 
 # The chat, in any of its address forms: a source chat, its mirror topic (with
@@ -588,6 +602,11 @@ keep_mirror_deletes = true
 # mirror, in minutes (default 5). Online, WhatsApp holds back your phone's
 # notifications; offline, it shows no typing.
 # active_minutes = 0
+
+# When the chat is marked read on WhatsApp: `on_send`, as you send into it from
+# the mirror; `button`, by the "Mark read" button on the newest copy in its
+# topic. With read receipts off in WhatsApp, only your phone sees it read.
+# mark_read = []
 
 # Pin, mute and archive sync between a source chat and its mirror topic
 # (Telegram: a pinned topic, the topic's notifications, a closed topic). Muting

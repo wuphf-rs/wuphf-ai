@@ -194,6 +194,7 @@ chat = "whatsapp-main:120363033333333333@g.us"
 skip = ["sticker", "animated_sticker"]   # text image video gif audio file sticker animated_sticker
 senders_except = ["whatsapp-main:15550009999@s.whatsapp.net"]  # or senders_only = [...]
 reactions = "to_mirror"         # edits, deletes, reactions, receipts: off, to_mirror, to_source, both
+mark_read = ["on_send"]         # and "button": see below
 typing = true                   # "typing…" before what you send from the mirror
 # typing_min_ms = 1000          # each send types for a random time in between
 # typing_max_ms = 3000          # (at most 10000)
@@ -214,6 +215,11 @@ delete_mode = "tombstone"       # revoke or tombstone
 - `edits`, `deletes`, `reactions` and `receipts` (the 👍 / 👀 on copies)
   cross as their direction says; a held one is still recorded where it
   happened. A reaction by lone-emoji reply counts as a reaction.
+- `mark_read = ["on_send"]` marks the WhatsApp chat read as you send into
+  it from the mirror (as your phone does when you reply). With read
+  receipts off in WhatsApp, only your phone sees it read: the senders get
+  no blue ticks. The connector remembers the incoming messages it has not
+  marked since it started.
 - `typing = true`: before a message you send from the mirror goes out, the
   WhatsApp chat shows you typing (recording, for a voice message) for a
   random 1–3 s (`typing_min_ms` / `typing_max_ms`, at most 10 s). A burst

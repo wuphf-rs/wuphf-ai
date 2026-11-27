@@ -285,6 +285,13 @@ pub enum EventKind {
         counts: Vec<ReactionCount>,
         received_at_ms: i64,
     },
+    /// The owner tapped a copy's "Mark read" button (plan 087 phase 4b):
+    /// mark the conversation's source chat read. `native_id` is the tapped
+    /// copy; `actor` who tapped, checked against `owner_ids`.
+    ReadRequest {
+        native_id: String,
+        actor: String,
+    },
     /// A delivery or read receipt observed on the source platform. Surfaced on
     /// the message's other copies (a 👍 for delivered, 👀 for read in DMs).
     /// `native_id` names the receipted message; `observer` is the peer that

@@ -17,6 +17,7 @@ mod notes;
 mod notify;
 mod posts;
 mod profile;
+mod read;
 mod refusal;
 mod reply_reaction;
 mod resolve;
@@ -205,6 +206,10 @@ where
                 )
                 .await
             }
+            EventKind::ReadRequest { native_id, actor } => {
+                self.ingest_read_request(&routing, &origin, native_id, &actor)
+                    .await
+            }
             EventKind::Receipt {
                 native_id,
                 observer: _,
@@ -236,6 +241,8 @@ pub enum CoreError {
     ReactionTargetNotStored(MessageId),
     #[error("receipted message {0} maps from a copy but is not stored")]
     ReceiptTargetNotStored(MessageId),
+    #[error("message {0} marked read maps from a copy but is not stored")]
+    ReadTargetNotStored(MessageId),
     #[error("attachment media {0} is not uploaded to the core")]
     UnknownMedia(MediaId),
     #[error("attachment metadata for media {0} differs from the core record")]

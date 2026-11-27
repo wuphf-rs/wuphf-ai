@@ -3701,6 +3701,93 @@ async fn a_send_into_the_source_carries_its_presence() {
     );
 }
 
+/// The family group's `[chats]` block marking it read both ways.
+fn marking_read() -> Vec<ChatSettingsBlock> {
+    use wuphf_model::MarkReadTrigger;
+    vec![block(
+        "family",
+        &format!("{WHATSAPP}:{GROUP}"),
+        ChatSettings {
+            mark_read: Some(vec![MarkReadTrigger::OnSend, MarkReadTrigger::Button]),
+            ..ChatSettings::default()
+        },
+    )]
+}
+
+/// Plan 087 phase 4b: sending into the source from the mirror marks it read
+/// first; an incoming copy in the topic carries the button.
+#[tokio::test]
+async fn sending_marks_the_source_read_and_copies_carry_the_button() {
+    let core = state_core_with(ChatStatePolicy::default(), marking_read());
+    provision_group(&core, GROUP, "777").await;
+
+    let to_group = core
+        .ingest(event_in(
+            TELEGRAM,
+            MIRROR_CHAT,
+            Some("777"),
+            "tg-read",
+            None,
+        ))
+        .await
+        .unwrap();
+    let actions: Vec<&Action> = to_group
+        .dispatches()
+        .iter()
+        .map(|dispatch| &dispatch.action)
+        .collect();
+    assert!(
+        matches!(actions.as_slice(), [Action::MarkRead, Action::Send { .. }]),
+        "{actions:?}"
+    );
+    assert_eq!(to_group.dispatches()[0].to.connector_id.0, WHATSAPP);
+
+    let to_topic = core
+        .ingest(event(WHATSAPP, GROUP, "wa-read", None))
+        .await
+        .unwrap();
+    let rendering = send_rendering(to_topic.dispatches()).expect("a rendering hint");
+    assert!(rendering.read_button);
+}
+
+#[tokio::test]
+async fn the_owners_tap_marks_the_source_read() {
+    let config = with_blocks(
+        RoutingConfig::new(
+            vec![group_rule("family", GROUP), group_rule("work", OTHER_GROUP)],
+            connectors(),
+        )
+        .with_owners(HashMap::from([(
+            ConnectorId(TELEGRAM.into()),
+            HashSet::from(["704338780".to_owned()]),
+        )])),
+        marking_read(),
+    );
+    let core = Core::new(Arc::new(InMemoryStorage::default()), Arc::new(config));
+    provision_group(&core, GROUP, "777").await;
+    let tap = |actor: &str| Event {
+        source: SourceAddress {
+            connector_id: ConnectorId(TELEGRAM.into()),
+            address: ChatAddress::new(MIRROR_CHAT, Some("777".into())),
+            chat_title: None,
+        },
+        payload: EventKind::ReadRequest {
+            native_id: format!("{GROUP}-tg-1"),
+            actor: actor.into(),
+        },
+    };
+
+    let outcome = core.ingest(tap("704338780")).await.unwrap();
+    assert_eq!(outcome.dispatches().len(), 1);
+    assert!(matches!(outcome.dispatches()[0].action, Action::MarkRead));
+    assert_eq!(outcome.dispatches()[0].to.address.chat_id, GROUP);
+
+    assert_eq!(
+        core.ingest(tap("someone-else")).await.unwrap(),
+        IngestOutcome::Ignored(IgnoreReason::Unmatched)
+    );
+}
+
 /// `event` from `participant` in a group.
 fn event_from(chat_id: &str, native_id: &str, participant: &str) -> Event {
     let mut event = event(WHATSAPP, chat_id, native_id, None);

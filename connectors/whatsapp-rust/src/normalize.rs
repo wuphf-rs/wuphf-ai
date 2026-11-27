@@ -25,7 +25,8 @@ use crate::disappearing::{
 };
 use crate::identity::{Identity, MigrationGate, migrations_for};
 use crate::media;
-use crate::posting::is_broadcast_list;
+use crate::posting::{is_broadcast_list, is_status_broadcast};
+use crate::unread::UnreadLog;
 
 /// Follows the sender's name on a message that came through a broadcast list
 /// (plan 085; Go `broadcastTag`).
@@ -44,6 +45,8 @@ pub struct Normalizer {
     identity: Arc<Identity>,
     migrations: Arc<MigrationGate>,
     addresses: Arc<AddressBook>,
+    /// Incoming messages until their chat is marked read (plan 087 phase 4b).
+    unread: Option<Arc<UnreadLog>>,
 }
 
 /// The names a message needs, resolved from the contacts table before it is
@@ -79,7 +82,14 @@ impl Normalizer {
             identity,
             migrations,
             addresses,
+            unread: None,
         }
+    }
+
+    /// The normalizer recording incoming messages for marking read.
+    pub fn with_unread(mut self, unread: Arc<UnreadLog>) -> Self {
+        self.unread = Some(unread);
+        self
     }
 
     /// A message, handled in each direct chat it belongs to (see
@@ -174,6 +184,14 @@ impl Normalizer {
         };
         self.report_first_sighting(client, info, &chat_id, title)
             .await;
+        // An incoming message stays unread until its chat is marked read.
+        if let Some(unread) = &self.unread
+            && !info.source.is_from_me
+            && !is_status_broadcast(&info.source.chat)
+            && matches!(frame.body, Some(pb::client_frame::Body::MessageCreate(_)))
+        {
+            unread.add(&chat_id, info.source.sender.clone(), info.id.clone());
+        }
         if self.inputs.send(frame).await.is_err() {
             warn!("core session input closed; dropping inbound WhatsApp event");
         }

@@ -542,8 +542,12 @@ type Rendering struct {
 	MaxMessageLength *uint32     `protobuf:"varint,2,opt,name=max_message_length,json=maxMessageLength,proto3,oneof" json:"max_message_length,omitempty"`
 	EditMode         *EditMode   `protobuf:"varint,3,opt,name=edit_mode,json=editMode,proto3,enum=wuphf.connector.v1.EditMode,oneof" json:"edit_mode,omitempty"`
 	DeleteMode       *DeleteMode `protobuf:"varint,4,opt,name=delete_mode,json=deleteMode,proto3,enum=wuphf.connector.v1.DeleteMode,oneof" json:"delete_mode,omitempty"`
-	unknownFields    protoimpl.UnknownFields
-	sizeCache        protoimpl.SizeCache
+	// Carry a "Mark read" button (plan 087 phase 4b): the copy is the newest
+	// incoming one in its topic. The connector removes the button from the
+	// topic's previous copy, and reports a tap as a ReadRequestEvent.
+	ReadButton    bool `protobuf:"varint,5,opt,name=read_button,json=readButton,proto3" json:"read_button,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
 }
 
 func (x *Rendering) Reset() {
@@ -602,6 +606,13 @@ func (x *Rendering) GetDeleteMode() DeleteMode {
 		return *x.DeleteMode
 	}
 	return DeleteMode_DELETE_MODE_UNSPECIFIED
+}
+
+func (x *Rendering) GetReadButton() bool {
+	if x != nil {
+		return x.ReadButton
+	}
+	return false
 }
 
 // Presence around one send (plan 087 phase 4). The connector goes online
@@ -1469,6 +1480,7 @@ type ServerFrame struct {
 	//	*ServerFrame_Refused
 	//	*ServerFrame_OpenPanel
 	//	*ServerFrame_RefreshReactions
+	//	*ServerFrame_MarkRead
 	Body          isServerFrame_Body `protobuf_oneof:"body"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
@@ -1637,6 +1649,15 @@ func (x *ServerFrame) GetRefreshReactions() *RefreshReactions {
 	return nil
 }
 
+func (x *ServerFrame) GetMarkRead() *MarkReadDispatch {
+	if x != nil {
+		if x, ok := x.Body.(*ServerFrame_MarkRead); ok {
+			return x.MarkRead
+		}
+	}
+	return nil
+}
+
 type isServerFrame_Body interface {
 	isServerFrame_Body()
 }
@@ -1697,6 +1718,10 @@ type ServerFrame_RefreshReactions struct {
 	RefreshReactions *RefreshReactions `protobuf:"bytes,14,opt,name=refresh_reactions,json=refreshReactions,proto3,oneof"`
 }
 
+type ServerFrame_MarkRead struct {
+	MarkRead *MarkReadDispatch `protobuf:"bytes,15,opt,name=mark_read,json=markRead,proto3,oneof"`
+}
+
 func (*ServerFrame_MessageCreate) isServerFrame_Body() {}
 
 func (*ServerFrame_Rejected) isServerFrame_Body() {}
@@ -1725,6 +1750,65 @@ func (*ServerFrame_OpenPanel) isServerFrame_Body() {}
 
 func (*ServerFrame_RefreshReactions) isServerFrame_Body() {}
 
+func (*ServerFrame_MarkRead) isServerFrame_Body() {}
+
+// Mark the target chat read up to its newest message (plan 087 phase 4b): as
+// the owner sends into it from the mirror, or taps a copy's "Mark read"
+// button. The connector receipts the incoming messages it has not marked
+// yet; the platform's own privacy (WhatsApp read receipts off) decides
+// whether the senders see it. Acknowledged with the target chat id.
+type MarkReadDispatch struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	DispatchId    string                 `protobuf:"bytes,1,opt,name=dispatch_id,json=dispatchId,proto3" json:"dispatch_id,omitempty"`
+	TargetChatId  string                 `protobuf:"bytes,2,opt,name=target_chat_id,json=targetChatId,proto3" json:"target_chat_id,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *MarkReadDispatch) Reset() {
+	*x = MarkReadDispatch{}
+	mi := &file_server_proto_msgTypes[16]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *MarkReadDispatch) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*MarkReadDispatch) ProtoMessage() {}
+
+func (x *MarkReadDispatch) ProtoReflect() protoreflect.Message {
+	mi := &file_server_proto_msgTypes[16]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use MarkReadDispatch.ProtoReflect.Descriptor instead.
+func (*MarkReadDispatch) Descriptor() ([]byte, []int) {
+	return file_server_proto_rawDescGZIP(), []int{16}
+}
+
+func (x *MarkReadDispatch) GetDispatchId() string {
+	if x != nil {
+		return x.DispatchId
+	}
+	return ""
+}
+
+func (x *MarkReadDispatch) GetTargetChatId() string {
+	if x != nil {
+		return x.TargetChatId
+	}
+	return ""
+}
+
 // Report what this account can do in these chats (plan 079): the core checks
 // its rules against the answers. Not a dispatch: never stored or redelivered.
 // Answer with a ProbeResult carrying the same request_id, within 20 s (the
@@ -1740,7 +1824,7 @@ type ProbeChats struct {
 
 func (x *ProbeChats) Reset() {
 	*x = ProbeChats{}
-	mi := &file_server_proto_msgTypes[16]
+	mi := &file_server_proto_msgTypes[17]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1752,7 +1836,7 @@ func (x *ProbeChats) String() string {
 func (*ProbeChats) ProtoMessage() {}
 
 func (x *ProbeChats) ProtoReflect() protoreflect.Message {
-	mi := &file_server_proto_msgTypes[16]
+	mi := &file_server_proto_msgTypes[17]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1765,7 +1849,7 @@ func (x *ProbeChats) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ProbeChats.ProtoReflect.Descriptor instead.
 func (*ProbeChats) Descriptor() ([]byte, []int) {
-	return file_server_proto_rawDescGZIP(), []int{16}
+	return file_server_proto_rawDescGZIP(), []int{17}
 }
 
 func (x *ProbeChats) GetRequestId() string {
@@ -1797,7 +1881,7 @@ type RefreshReactions struct {
 
 func (x *RefreshReactions) Reset() {
 	*x = RefreshReactions{}
-	mi := &file_server_proto_msgTypes[17]
+	mi := &file_server_proto_msgTypes[18]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1809,7 +1893,7 @@ func (x *RefreshReactions) String() string {
 func (*RefreshReactions) ProtoMessage() {}
 
 func (x *RefreshReactions) ProtoReflect() protoreflect.Message {
-	mi := &file_server_proto_msgTypes[17]
+	mi := &file_server_proto_msgTypes[18]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1822,7 +1906,7 @@ func (x *RefreshReactions) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use RefreshReactions.ProtoReflect.Descriptor instead.
 func (*RefreshReactions) Descriptor() ([]byte, []int) {
-	return file_server_proto_rawDescGZIP(), []int{17}
+	return file_server_proto_rawDescGZIP(), []int{18}
 }
 
 func (x *RefreshReactions) GetChatId() string {
@@ -1853,7 +1937,7 @@ type RunCommand struct {
 
 func (x *RunCommand) Reset() {
 	*x = RunCommand{}
-	mi := &file_server_proto_msgTypes[18]
+	mi := &file_server_proto_msgTypes[19]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1865,7 +1949,7 @@ func (x *RunCommand) String() string {
 func (*RunCommand) ProtoMessage() {}
 
 func (x *RunCommand) ProtoReflect() protoreflect.Message {
-	mi := &file_server_proto_msgTypes[18]
+	mi := &file_server_proto_msgTypes[19]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1878,7 +1962,7 @@ func (x *RunCommand) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use RunCommand.ProtoReflect.Descriptor instead.
 func (*RunCommand) Descriptor() ([]byte, []int) {
-	return file_server_proto_rawDescGZIP(), []int{18}
+	return file_server_proto_rawDescGZIP(), []int{19}
 }
 
 func (x *RunCommand) GetRequestId() string {
@@ -1912,7 +1996,7 @@ type ChatStateDispatch struct {
 
 func (x *ChatStateDispatch) Reset() {
 	*x = ChatStateDispatch{}
-	mi := &file_server_proto_msgTypes[19]
+	mi := &file_server_proto_msgTypes[20]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1924,7 +2008,7 @@ func (x *ChatStateDispatch) String() string {
 func (*ChatStateDispatch) ProtoMessage() {}
 
 func (x *ChatStateDispatch) ProtoReflect() protoreflect.Message {
-	mi := &file_server_proto_msgTypes[19]
+	mi := &file_server_proto_msgTypes[20]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1937,7 +2021,7 @@ func (x *ChatStateDispatch) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ChatStateDispatch.ProtoReflect.Descriptor instead.
 func (*ChatStateDispatch) Descriptor() ([]byte, []int) {
-	return file_server_proto_rawDescGZIP(), []int{19}
+	return file_server_proto_rawDescGZIP(), []int{20}
 }
 
 func (x *ChatStateDispatch) GetDispatchId() string {
@@ -2035,13 +2119,15 @@ const file_server_proto_rawDesc = "" +
 	"\r_disappearingB\f\n" +
 	"\n" +
 	"_renderingB\v\n" +
-	"\t_presence\"\xbe\x02\n" +
+	"\t_presence\"\xdf\x02\n" +
 	"\tRendering\x129\n" +
 	"\x05files\x18\x01 \x01(\v2\x1e.wuphf.connector.v1.MediaKindsH\x00R\x05files\x88\x01\x01\x121\n" +
 	"\x12max_message_length\x18\x02 \x01(\rH\x01R\x10maxMessageLength\x88\x01\x01\x12>\n" +
 	"\tedit_mode\x18\x03 \x01(\x0e2\x1c.wuphf.connector.v1.EditModeH\x02R\beditMode\x88\x01\x01\x12D\n" +
 	"\vdelete_mode\x18\x04 \x01(\x0e2\x1e.wuphf.connector.v1.DeleteModeH\x03R\n" +
-	"deleteMode\x88\x01\x01B\b\n" +
+	"deleteMode\x88\x01\x01\x12\x1f\n" +
+	"\vread_button\x18\x05 \x01(\bR\n" +
+	"readButtonB\b\n" +
 	"\x06_filesB\x15\n" +
 	"\x13_max_message_lengthB\f\n" +
 	"\n" +
@@ -2139,7 +2225,7 @@ const file_server_proto_rawDesc = "" +
 	"\rnote_ttl_secs\x18\x06 \x01(\rR\vnoteTtlSecsB\x13\n" +
 	"\x11_target_thread_id\"\"\n" +
 	"\bRejected\x12\x16\n" +
-	"\x06reason\x18\x01 \x01(\tR\x06reason\"\xa6\b\n" +
+	"\x06reason\x18\x01 \x01(\tR\x06reason\"\xeb\b\n" +
 	"\vServerFrame\x12R\n" +
 	"\x0emessage_create\x18\x01 \x01(\v2).wuphf.connector.v1.MessageCreateDispatchH\x00R\rmessageCreate\x12:\n" +
 	"\brejected\x18\x02 \x01(\v2\x1c.wuphf.connector.v1.RejectedH\x00R\brejected\x12L\n" +
@@ -2158,8 +2244,13 @@ const file_server_proto_rawDesc = "" +
 	"\arefused\x18\f \x01(\v2*.wuphf.connector.v1.MessageRefusedDispatchH\x00R\arefused\x12F\n" +
 	"\n" +
 	"open_panel\x18\r \x01(\v2%.wuphf.connector.v1.OpenPanelDispatchH\x00R\topenPanel\x12S\n" +
-	"\x11refresh_reactions\x18\x0e \x01(\v2$.wuphf.connector.v1.RefreshReactionsH\x00R\x10refreshReactionsB\x06\n" +
-	"\x04body\"F\n" +
+	"\x11refresh_reactions\x18\x0e \x01(\v2$.wuphf.connector.v1.RefreshReactionsH\x00R\x10refreshReactions\x12C\n" +
+	"\tmark_read\x18\x0f \x01(\v2$.wuphf.connector.v1.MarkReadDispatchH\x00R\bmarkReadB\x06\n" +
+	"\x04body\"Y\n" +
+	"\x10MarkReadDispatch\x12\x1f\n" +
+	"\vdispatch_id\x18\x01 \x01(\tR\n" +
+	"dispatchId\x12$\n" +
+	"\x0etarget_chat_id\x18\x02 \x01(\tR\ftargetChatId\"F\n" +
 	"\n" +
 	"ProbeChats\x12\x1d\n" +
 	"\n" +
@@ -2215,7 +2306,7 @@ func file_server_proto_rawDescGZIP() []byte {
 }
 
 var file_server_proto_enumTypes = make([]protoimpl.EnumInfo, 3)
-var file_server_proto_msgTypes = make([]protoimpl.MessageInfo, 20)
+var file_server_proto_msgTypes = make([]protoimpl.MessageInfo, 21)
 var file_server_proto_goTypes = []any{
 	(MediaKind)(0),                 // 0: wuphf.connector.v1.MediaKind
 	(EditMode)(0),                  // 1: wuphf.connector.v1.EditMode
@@ -2236,20 +2327,21 @@ var file_server_proto_goTypes = []any{
 	(*MessageRefusedDispatch)(nil), // 16: wuphf.connector.v1.MessageRefusedDispatch
 	(*Rejected)(nil),               // 17: wuphf.connector.v1.Rejected
 	(*ServerFrame)(nil),            // 18: wuphf.connector.v1.ServerFrame
-	(*ProbeChats)(nil),             // 19: wuphf.connector.v1.ProbeChats
-	(*RefreshReactions)(nil),       // 20: wuphf.connector.v1.RefreshReactions
-	(*RunCommand)(nil),             // 21: wuphf.connector.v1.RunCommand
-	(*ChatStateDispatch)(nil),      // 22: wuphf.connector.v1.ChatStateDispatch
-	(*Attachment)(nil),             // 23: wuphf.connector.v1.Attachment
-	(*DisappearingTimer)(nil),      // 24: wuphf.connector.v1.DisappearingTimer
-	(*MuteState)(nil),              // 25: wuphf.connector.v1.MuteState
+	(*MarkReadDispatch)(nil),       // 19: wuphf.connector.v1.MarkReadDispatch
+	(*ProbeChats)(nil),             // 20: wuphf.connector.v1.ProbeChats
+	(*RefreshReactions)(nil),       // 21: wuphf.connector.v1.RefreshReactions
+	(*RunCommand)(nil),             // 22: wuphf.connector.v1.RunCommand
+	(*ChatStateDispatch)(nil),      // 23: wuphf.connector.v1.ChatStateDispatch
+	(*Attachment)(nil),             // 24: wuphf.connector.v1.Attachment
+	(*DisappearingTimer)(nil),      // 25: wuphf.connector.v1.DisappearingTimer
+	(*MuteState)(nil),              // 26: wuphf.connector.v1.MuteState
 }
 var file_server_proto_depIdxs = []int32{
-	23, // 0: wuphf.connector.v1.ReplyContext.attachments:type_name -> wuphf.connector.v1.Attachment
+	24, // 0: wuphf.connector.v1.ReplyContext.attachments:type_name -> wuphf.connector.v1.Attachment
 	4,  // 1: wuphf.connector.v1.MessageCreateDispatch.provision_thread:type_name -> wuphf.connector.v1.ProvisionThread
-	23, // 2: wuphf.connector.v1.MessageCreateDispatch.attachments:type_name -> wuphf.connector.v1.Attachment
+	24, // 2: wuphf.connector.v1.MessageCreateDispatch.attachments:type_name -> wuphf.connector.v1.Attachment
 	3,  // 3: wuphf.connector.v1.MessageCreateDispatch.reply_context:type_name -> wuphf.connector.v1.ReplyContext
-	24, // 4: wuphf.connector.v1.MessageCreateDispatch.disappearing:type_name -> wuphf.connector.v1.DisappearingTimer
+	25, // 4: wuphf.connector.v1.MessageCreateDispatch.disappearing:type_name -> wuphf.connector.v1.DisappearingTimer
 	6,  // 5: wuphf.connector.v1.MessageCreateDispatch.rendering:type_name -> wuphf.connector.v1.Rendering
 	7,  // 6: wuphf.connector.v1.MessageCreateDispatch.presence:type_name -> wuphf.connector.v1.PresenceHint
 	8,  // 7: wuphf.connector.v1.Rendering.files:type_name -> wuphf.connector.v1.MediaKinds
@@ -2266,18 +2358,19 @@ var file_server_proto_depIdxs = []int32{
 	13, // 18: wuphf.connector.v1.ServerFrame.reaction:type_name -> wuphf.connector.v1.ReactionDispatch
 	14, // 19: wuphf.connector.v1.ServerFrame.delivery_ack:type_name -> wuphf.connector.v1.DeliveryAckDispatch
 	15, // 20: wuphf.connector.v1.ServerFrame.seen_receipt:type_name -> wuphf.connector.v1.SeenReceiptDispatch
-	22, // 21: wuphf.connector.v1.ServerFrame.chat_state:type_name -> wuphf.connector.v1.ChatStateDispatch
-	21, // 22: wuphf.connector.v1.ServerFrame.run_command:type_name -> wuphf.connector.v1.RunCommand
-	19, // 23: wuphf.connector.v1.ServerFrame.probe:type_name -> wuphf.connector.v1.ProbeChats
+	23, // 21: wuphf.connector.v1.ServerFrame.chat_state:type_name -> wuphf.connector.v1.ChatStateDispatch
+	22, // 22: wuphf.connector.v1.ServerFrame.run_command:type_name -> wuphf.connector.v1.RunCommand
+	20, // 23: wuphf.connector.v1.ServerFrame.probe:type_name -> wuphf.connector.v1.ProbeChats
 	16, // 24: wuphf.connector.v1.ServerFrame.refused:type_name -> wuphf.connector.v1.MessageRefusedDispatch
 	9,  // 25: wuphf.connector.v1.ServerFrame.open_panel:type_name -> wuphf.connector.v1.OpenPanelDispatch
-	20, // 26: wuphf.connector.v1.ServerFrame.refresh_reactions:type_name -> wuphf.connector.v1.RefreshReactions
-	25, // 27: wuphf.connector.v1.ChatStateDispatch.mute:type_name -> wuphf.connector.v1.MuteState
-	28, // [28:28] is the sub-list for method output_type
-	28, // [28:28] is the sub-list for method input_type
-	28, // [28:28] is the sub-list for extension type_name
-	28, // [28:28] is the sub-list for extension extendee
-	0,  // [0:28] is the sub-list for field type_name
+	21, // 26: wuphf.connector.v1.ServerFrame.refresh_reactions:type_name -> wuphf.connector.v1.RefreshReactions
+	19, // 27: wuphf.connector.v1.ServerFrame.mark_read:type_name -> wuphf.connector.v1.MarkReadDispatch
+	26, // 28: wuphf.connector.v1.ChatStateDispatch.mute:type_name -> wuphf.connector.v1.MuteState
+	29, // [29:29] is the sub-list for method output_type
+	29, // [29:29] is the sub-list for method input_type
+	29, // [29:29] is the sub-list for extension type_name
+	29, // [29:29] is the sub-list for extension extendee
+	0,  // [0:29] is the sub-list for field type_name
 }
 
 func init() { file_server_proto_init() }
@@ -2312,15 +2405,16 @@ func file_server_proto_init() {
 		(*ServerFrame_Refused)(nil),
 		(*ServerFrame_OpenPanel)(nil),
 		(*ServerFrame_RefreshReactions)(nil),
+		(*ServerFrame_MarkRead)(nil),
 	}
-	file_server_proto_msgTypes[19].OneofWrappers = []any{}
+	file_server_proto_msgTypes[20].OneofWrappers = []any{}
 	type x struct{}
 	out := protoimpl.TypeBuilder{
 		File: protoimpl.DescBuilder{
 			GoPackagePath: reflect.TypeOf(x{}).PkgPath(),
 			RawDescriptor: unsafe.Slice(unsafe.StringData(file_server_proto_rawDesc), len(file_server_proto_rawDesc)),
 			NumEnums:      3,
-			NumMessages:   20,
+			NumMessages:   21,
 			NumExtensions: 0,
 			NumServices:   0,
 		},

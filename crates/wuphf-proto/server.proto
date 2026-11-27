@@ -82,6 +82,10 @@ message Rendering {
   optional uint32 max_message_length = 2;
   optional EditMode edit_mode = 3;
   optional DeleteMode delete_mode = 4;
+  // Carry a "Mark read" button (plan 087 phase 4b): the copy is the newest
+  // incoming one in its topic. The connector removes the button from the
+  // topic's previous copy, and reports a tap as a ReadRequestEvent.
+  bool read_button = 5;
 }
 
 // Presence around one send (plan 087 phase 4). The connector goes online
@@ -250,7 +254,18 @@ message ServerFrame {
     MessageRefusedDispatch refused = 12;
     OpenPanelDispatch open_panel = 13;
     RefreshReactions refresh_reactions = 14;
+    MarkReadDispatch mark_read = 15;
   }
+}
+
+// Mark the target chat read up to its newest message (plan 087 phase 4b): as
+// the owner sends into it from the mirror, or taps a copy's "Mark read"
+// button. The connector receipts the incoming messages it has not marked
+// yet; the platform's own privacy (WhatsApp read receipts off) decides
+// whether the senders see it. Acknowledged with the target chat id.
+message MarkReadDispatch {
+  string dispatch_id = 1;
+  string target_chat_id = 2;
 }
 
 // Report what this account can do in these chats (plan 079): the core checks

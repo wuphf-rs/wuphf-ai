@@ -372,6 +372,7 @@ fn dead_letter(letter: &Dispatch) -> String {
         Action::RenameThread { .. } => "topic rename",
         Action::Note { .. } => "note",
         Action::SetChatState { .. } => "chat state",
+        Action::MarkRead => "mark read",
     };
     let reason = match &letter.state {
         DispatchState::Failed { reason } => reason.as_str(),

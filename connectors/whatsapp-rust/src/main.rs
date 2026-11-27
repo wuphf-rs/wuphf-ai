@@ -38,6 +38,7 @@ mod stickermeta;
 mod supervise;
 #[cfg(test)]
 mod testing;
+mod unread;
 mod wa_client;
 
 use std::path::PathBuf;
@@ -180,6 +181,7 @@ async fn main() -> anyhow::Result<()> {
     ));
     let resync = CurrentResync::default();
     let contacts = CurrentContacts::default();
+    let unread = Arc::new(unread::UnreadLog::default());
 
     let core_client = wuphf_connector::Client::new(wuphf_connector::Options {
         core_address: config.core_address.clone(),
@@ -261,7 +263,8 @@ async fn main() -> anyhow::Result<()> {
             Arc::clone(&identity),
             Arc::clone(&addresses),
         )
-        .with_window(window),
+        .with_window(window)
+        .with_unread(Arc::clone(&unread)),
         inputs_rx,
         cancel.clone(),
     );
@@ -279,6 +282,7 @@ async fn main() -> anyhow::Result<()> {
         resync_all: AtomicBool::new(cli.resync_app_state),
         resync,
         contacts,
+        unread,
         identity,
         addresses,
         migrations: Arc::default(),

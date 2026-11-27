@@ -33,6 +33,7 @@ use crate::rendering;
 use crate::active_window::ActiveWindow;
 use crate::posting::is_status_broadcast;
 use crate::stickermeta::apply_sticker_metadata;
+use crate::unread::UnreadLog;
 use crate::wa_client::{ChatAction, LiveClient, OutboundMedia, StickerOptions, Typing, WaClient};
 
 /// A WhatsApp sticker's format; an animated one is an animated WebP.
@@ -95,6 +96,9 @@ pub struct WhatsAppSender<C = LiveClient, M = MediaClient, S = MediaConverter> {
     /// The online window around the owner's sends (plan 087 phase 4); `None`
     /// shows no presence.
     window: Option<Arc<ActiveWindow>>,
+    /// The incoming messages not marked read yet (plan 087 phase 4b), filled
+    /// by the normalizer; `None` marks nothing.
+    unread: Option<Arc<UnreadLog>>,
 }
 
 impl<C: WaClient, M: CoreMedia, S: StickerConverter> WhatsAppSender<C, M, S> {
@@ -116,7 +120,14 @@ impl<C: WaClient, M: CoreMedia, S: StickerConverter> WhatsAppSender<C, M, S> {
             identity,
             addresses,
             window: None,
+            unread: None,
         }
+    }
+
+    /// The sender with the log of incoming messages it marks read.
+    pub fn with_unread(mut self, unread: Arc<UnreadLog>) -> Self {
+        self.unread = Some(unread);
+        self
     }
 
     /// The sender with a window for the presence around the owner's sends.
@@ -563,6 +574,30 @@ impl<C: WaClient, M: CoreMedia, S: StickerConverter> Sender for WhatsAppSender<C
     /// comes back through the event handlers, and the core finds it equal to
     /// what it stored. WhatsApp has no threads, so `target_thread_id` is
     /// never set here.
+    /// Receipt the chat's unread messages, sender by sender (plan 087 phase
+    /// 4b). A receipt that fails puts the rest back for the redelivery.
+    async fn mark_read(&self, dispatch: pb::MarkReadDispatch) -> Result<String, Failure> {
+        let Some(unread) = &self.unread else {
+            return Ok(dispatch.target_chat_id);
+        };
+        let (chat, _) = self.target(&dispatch.target_chat_id).await?;
+        // A group's receipt names the message's sender; a DM's does not.
+        let group = chat.server == Server::Group;
+        let pending = unread.take(&dispatch.target_chat_id);
+        for (index, (sender, ids)) in pending.iter().enumerate() {
+            let participant = group.then(|| sender.clone());
+            if let Err(error) = self
+                .client
+                .mark_read(chat.clone(), participant, ids.clone())
+                .await
+            {
+                unread.restore(&dispatch.target_chat_id, pending[index..].to_vec());
+                return Err(error);
+            }
+        }
+        Ok(dispatch.target_chat_id)
+    }
+
     async fn apply_chat_state(&self, dispatch: pb::ChatStateDispatch) -> Result<String, Failure> {
         let (chat, _) = self.target(&dispatch.target_chat_id).await?;
         if let Some(pinned) = dispatch.pinned {
@@ -632,6 +667,9 @@ mod tests {
     const DM: &str = "1555@s.whatsapp.net";
     const GROUP: &str = "123@g.us";
 
+    /// One recorded read receipt: the chat, the group sender, the ids.
+    type Read = (Jid, Option<Jid>, Vec<String>);
+
     /// WhatsApp, recorded: every send, upload, edit, revoke and chat action.
     #[derive(Default)]
     struct FakeClient {
@@ -644,6 +682,7 @@ mod tests {
         reactions: Mutex<Vec<(Jid, wa::MessageKey, String)>>,
         actions: Mutex<Vec<ChatAction>>,
         presence: Mutex<Vec<(Jid, Typing)>>,
+        reads: Mutex<Vec<Read>>,
         /// The send (0-based) that fails, transiently.
         fail_send_at: Option<usize>,
         /// Runs once, after the first upload.
@@ -739,6 +778,16 @@ mod tests {
 
         async fn chat_presence(&self, chat: Jid, state: Typing) -> Result<(), Failure> {
             self.presence.lock().unwrap().push((chat, state));
+            Ok(())
+        }
+
+        async fn mark_read(
+            &self,
+            chat: Jid,
+            sender: Option<Jid>,
+            ids: Vec<String>,
+        ) -> Result<(), Failure> {
+            self.reads.lock().unwrap().push((chat, sender, ids));
             Ok(())
         }
 
@@ -968,6 +1017,37 @@ mod tests {
         let plain = sender(fake(), FakeMedia::default());
         plain.send_message(text("hi")).await.unwrap();
         assert!(plain.client.presence.lock().unwrap().is_empty());
+    }
+
+    /// Plan 087 phase 4b: marking a group read receipts each sender's unread
+    /// messages, naming the sender; then nothing is left.
+    #[tokio::test]
+    async fn marking_a_group_read_receipts_each_senders_unread() {
+        let unread = Arc::new(UnreadLog::default());
+        let reader = sender(fake(), FakeMedia::default()).with_unread(Arc::clone(&unread));
+        let alice: Jid = "1555@s.whatsapp.net".parse().unwrap();
+        let bob: Jid = "1666@s.whatsapp.net".parse().unwrap();
+        unread.add(GROUP, alice.clone(), "a1".into());
+        unread.add(GROUP, bob.clone(), "b1".into());
+        let dispatch = pb::MarkReadDispatch {
+            dispatch_id: "d".into(),
+            target_chat_id: GROUP.into(),
+        };
+        assert_eq!(reader.mark_read(dispatch.clone()).await.unwrap(), GROUP);
+        let reads = reader.client.reads.lock().unwrap().clone();
+        assert_eq!(
+            reads
+                .iter()
+                .map(|(_, sender, ids)| (sender.clone(), ids.clone()))
+                .collect::<Vec<_>>(),
+            [
+                (Some(alice), vec!["a1".to_owned()]),
+                (Some(bob), vec!["b1".to_owned()]),
+            ]
+        );
+        reader.client.reads.lock().unwrap().clear();
+        reader.mark_read(dispatch).await.unwrap();
+        assert!(reader.client.reads.lock().unwrap().is_empty());
     }
 
     #[tokio::test]

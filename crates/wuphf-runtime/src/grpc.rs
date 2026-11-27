@@ -379,6 +379,20 @@ fn input_from_proto(
                     .collect::<Result<_, WireError>>()?,
             })))
         }
+        Some(pb::client_frame::Body::ReadRequest(event)) => Ok(ConnectorInput::event(Event {
+            source: SourceAddress {
+                connector_id: connector_id.clone(),
+                address: ChatAddress::new(
+                    required_string(event.chat_id, "chat_id")?,
+                    event.thread_id,
+                ),
+                chat_title: None,
+            },
+            payload: EventKind::ReadRequest {
+                native_id: required_string(event.platform_message_id, "platform_message_id")?,
+                actor: required_string(event.actor, "actor")?,
+            },
+        })),
         Some(pb::client_frame::Body::ChatList(event)) => {
             Ok(ConnectorInput::Work(Box::new(InboundWork::ChatList {
                 connector_id: connector_id.clone(),
@@ -628,6 +642,10 @@ fn output_to_proto(output: ConnectorOutput) -> pb::ServerFrame {
                     }),
                     archived,
                 }),
+                Action::MarkRead => pb::server_frame::Body::MarkRead(pb::MarkReadDispatch {
+                    dispatch_id,
+                    target_chat_id: target.address.chat_id,
+                }),
                 Action::RenameThread { title, .. } => {
                     pb::server_frame::Body::MessageRetitle(pb::MessageRetitleDispatch {
                         dispatch_id,
@@ -827,6 +845,7 @@ fn rendering_to_proto(rendering: Rendering) -> pb::Rendering {
             }
             .into()
         }),
+        read_button: rendering.read_button,
     }
 }
 
@@ -982,6 +1001,7 @@ mod tests {
                 max_message_length: Some(0),
                 edit_mode: None,
                 delete_mode: Some(pb::DeleteMode::Tombstone.into()),
+                read_button: false,
             })
         );
         let pb::server_frame::Body::MessageDelete(plain) = body(dispatch(

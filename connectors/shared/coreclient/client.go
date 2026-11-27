@@ -185,6 +185,14 @@ type ChatStateApplier interface {
 	ApplyChatState(context.Context, *wuphfpb.ChatStateDispatch) (chatID string, err error)
 }
 
+// ChatReader is implemented by senders that can mark a chat read (plan 087
+// phase 4b). Without it, a MarkRead dispatch is acknowledged unchanged.
+type ChatReader interface {
+	// MarkChatRead marks the target chat read up to its newest message and
+	// returns the target chat id.
+	MarkChatRead(context.Context, *wuphfpb.MarkReadDispatch) (chatID string, err error)
+}
+
 // sendOp performs one outbound delivery attempt, returning the resulting
 // platform message id and, when a thread was provisioned, its id.
 type sendOp func(context.Context) (messageID string, threadID string, err error)
@@ -441,6 +449,18 @@ func (c Client) runSession(
 				if applier, ok := sender.(ChatStateApplier); ok {
 					op = func(ctx context.Context) (string, string, error) {
 						chatID, err := applier.ApplyChatState(ctx, dispatch)
+						return chatID, "", err
+					}
+				}
+				if err := c.deliver(ctx, stream, dispatch.DispatchId, op); err != nil {
+					return err
+				}
+			case *wuphfpb.ServerFrame_MarkRead:
+				dispatch := body.MarkRead
+				op := ackOnly(dispatch.TargetChatId)
+				if reader, ok := sender.(ChatReader); ok {
+					op = func(ctx context.Context) (string, string, error) {
+						chatID, err := reader.MarkChatRead(ctx, dispatch)
 						return chatID, "", err
 					}
 				}

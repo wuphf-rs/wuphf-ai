@@ -325,6 +325,16 @@ message OwnerNotice {
   // text still goes out.
   repeated string media_ids = 3;
 }
+// The owner tapped a copy's "Mark read" button (plan 087 phase 4b): mark the
+// conversation's source chat read. `platform_message_id` is the copy's id in
+// this chat (and thread); `actor` is who tapped, checked against owner_ids.
+message ReadRequestEvent {
+  string chat_id = 1;
+  optional string thread_id = 2;
+  string platform_message_id = 3;
+  string actor = 4;
+}
+
 // What a listed chat is.
 enum ChatKind {
   CHAT_KIND_UNSPECIFIED = 0;
@@ -375,6 +385,7 @@ message ClientFrame {
     ReactionsEvent reactions_set = 14;
     ReactionSummaryEvent reaction_summary = 15;
     ChatListEvent chat_list = 16;
+    ReadRequestEvent read_request = 17;
   }
 }
 

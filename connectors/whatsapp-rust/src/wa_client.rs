@@ -114,6 +114,14 @@ pub trait WaClient: Account + LidStore + Send + Sync + 'static {
         action: ChatAction,
     ) -> impl Future<Output = Result<(), Failure>> + Send;
 
+    /// Send read receipts for `ids` in `chat` (from `sender` in a group).
+    fn mark_read(
+        &self,
+        chat: Jid,
+        sender: Option<Jid>,
+        ids: Vec<String>,
+    ) -> impl Future<Output = Result<(), Failure>> + Send;
+
     /// Show "typing…" or "recording…" in `chat`, or end it.
     fn chat_presence(
         &self,
@@ -211,6 +219,20 @@ impl WaClient for LiveClient {
                 sticker_message(UploadedMedia::from(&upload), options)
             }
         })
+    }
+
+    async fn mark_read(
+        &self,
+        chat: Jid,
+        sender: Option<Jid>,
+        ids: Vec<String>,
+    ) -> Result<(), Failure> {
+        let client = self.linked.get()?;
+        let ids: Vec<&str> = ids.iter().map(String::as_str).collect();
+        client
+            .mark_as_read(&chat, sender.as_ref(), &ids)
+            .await
+            .map_err(|error| Failure::Transient(error.context("mark the chat read")))
     }
 
     async fn chat_presence(&self, chat: Jid, state: Typing) -> Result<(), Failure> {

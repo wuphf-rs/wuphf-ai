@@ -181,6 +181,11 @@ pub struct Configuration {
     /// for `active_minutes` after your latest such send, and WhatsApp holds
     /// back your phone's notifications meanwhile.
     ///
+    /// `mark_read = ["on_send", "button"]` marks the chat read on WhatsApp as
+    /// you send into it from the mirror, and with a "Mark read" button on the
+    /// newest copy in its topic. With read receipts off in WhatsApp only your
+    /// phone sees it read.
+    ///
     /// `files`, `max_message_length`, `edit_mode` and `delete_mode` change
     /// how copies are rendered, over the target connector's own
     /// `[rendering]`: `files = ["image", "video"]` sends those as documents,

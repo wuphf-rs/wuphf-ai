@@ -112,6 +112,9 @@ pub struct Shared {
     pub resync_all: AtomicBool,
     /// The current session's resyncs, for the panel's "resync app state".
     pub resync: CurrentResync,
+    /// Incoming messages until their chat is marked read (plan 087 phase 4b):
+    /// the sessions fill it, the sender marks them.
+    pub unread: Arc<crate::unread::UnreadLog>,
     /// The current session's contact names, for the chat list.
     pub contacts: CurrentContacts,
     /// Canonical ids for every frame the sessions send, and the identity
@@ -181,7 +184,8 @@ async fn run_once(shared: &Shared, cancel: &CancellationToken) -> anyhow::Result
         Arc::clone(&shared.identity),
         Arc::clone(&shared.migrations),
         Arc::clone(&shared.addresses),
-    );
+    )
+    .with_unread(Arc::clone(&shared.unread));
     let chat_events = ChatEvents::new(
         inputs.clone(),
         titles,

@@ -62,7 +62,7 @@ fn bind_native_parent(dispatch: &mut Dispatch, parent: Message, native_id: Strin
         Action::RenameThread { .. } => {}
         // A note or a chat-state change is never blocked: it quotes nothing
         // and acts on no copy.
-        Action::Note { .. } | Action::SetChatState { .. } => {}
+        Action::Note { .. } | Action::SetChatState { .. } | Action::MarkRead => {}
         // A post quotes nothing and is never blocked (plan 084); nor is
         // opening the panel.
         Action::Post { .. } | Action::OpenPanel { .. } => {}

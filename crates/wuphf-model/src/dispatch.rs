@@ -61,6 +61,7 @@ impl Dispatch {
             Action::RenameThread { .. }
             | Action::Note { .. }
             | Action::SetChatState { .. }
+            | Action::MarkRead
             | Action::OpenPanel { .. } => None,
         }
     }
@@ -198,6 +199,9 @@ pub enum Action {
         #[serde(default, skip_serializing_if = "Option::is_none")]
         archived: Option<bool>,
     },
+    /// Mark the target chat read up to its newest message (plan 087 phase
+    /// 4b). It acts on no one message and records no copy.
+    MarkRead,
 }
 
 /// Lifecycle of a [`Dispatch`].
@@ -426,6 +430,7 @@ mod tests {
                 },
                 false,
             ),
+            (Action::MarkRead, false),
         ]
     }
 
@@ -461,7 +466,10 @@ mod tests {
         for (action, _) in actions() {
             let renames = matches!(
                 action,
-                Action::RenameThread { .. } | Action::Note { .. } | Action::SetChatState { .. }
+                Action::RenameThread { .. }
+                    | Action::Note { .. }
+                    | Action::SetChatState { .. }
+                    | Action::MarkRead
             );
             let dispatch = Dispatch::new(target(), ConversationId::new(), action, None);
             assert_eq!(
