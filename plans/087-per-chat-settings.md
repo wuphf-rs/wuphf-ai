@@ -165,15 +165,24 @@ come from the connector's `[rendering]`; `[chats]` only overrides.
 5. Tests: core (privacy gates, window, random range with a seeded RNG),
    connectors with fakes; docs; live test list for the owner.
 
-## Open questions (ask the owner when the phase starts)
+### Phase 4 decisions (asked of the owner, 2026-11-27)
 
-1. **Buttons under a Telegram user session**: only bots can attach inline
-   buttons, and copies sent by a user session cannot carry one. Options:
-   the panel helper bot (`panel_bot_token`) posts the button as its own
-   small message; a reaction (e.g. ✓) on a copy marks read instead; or the
-   button works only for bot-sent copies.
-2. **Does hiding "online" on WhatsApp also hide typing?** To verify before
-   phase 4 step 2; if typing still shows, decision 9 does not gate it.
+| # | Decision |
+|---|---|
+| 14 | **The "Mark read" button rides on the helper bot's inline results**, as labelled stickers do (`sticker_inline.go`): a user session sends the copy as the helper's inline result, which carries the bot's button. A bot session attaches it directly. |
+| 15 | **Only the newest incoming copy per topic carries it**; when a newer one arrives, the previous copy's button is removed (the helper edits it by its inline message id, which needs inline feedback on: @BotFather → `/setinlinefeedback`). Tapping marks the chat read up to that message and removes the button. |
+| 16 | **Media copies carry it too**: the helper uploads the media for its inline result, as it does stickers (twice the upload). An inline send past its budget falls back to the plain send without a button. |
+| 17 | **An active window instead of always offline**: the WhatsApp connectors stay offline (so the phone gets its notifications) until the owner sends into a chat through the mirror; then the connector is online for `active_minutes` (default 5, per chat in `[chats]`), and offline again. Typing before a send, and their typing in the topic, work inside the window. The owner shows as online there only as their WhatsApp privacy allows. |
+
+Phase 4 lands in three commits: **4a** privacy report, active window and
+typing before a send; **4b** mark read (on send, and the button); **4c**
+their typing in the topic.
+
+## Open questions
+
+1. ~~Buttons under a Telegram user session~~: decisions 14–16.
+2. **Does hiding "online" on WhatsApp also hide typing?** Not verified;
+   decision 9 does not gate typing until a live test says otherwise.
 
 ## Follow-ups (not in this plan)
 
