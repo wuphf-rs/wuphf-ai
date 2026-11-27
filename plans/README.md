@@ -104,7 +104,7 @@ code).
 | 084 | Post your own WhatsApp stories from Telegram (`/status`, `/status!`, note button, panel; preview + confirm); story mutes; story-copy expiry | P2 | L | 083 | DONE (migration 0024; botconf go/v0.18.0; live test pending the owner; see notes) |
 | 085 | WhatsApp channels (mirror, post to owned, edits/deletes, polled reaction counts as a footer), communities, broadcast-list tag | P2 | L | 083, 084, 086 | DONE (migration 0025; live test pending the owner; see notes) |
 | 086 | Telegram edits that no longer fit as text swap the copy in place (spilled `.txt`, too long, long captions) | P2 | S–M | — | DONE (live test pending the owner; see notes) |
-| 087 | Per-chat settings in one `[chats.<name>]` block (chat / community / connector), rendering hints (media as files), event options (skip kinds, senders, follow-up toggles), typing before a send, mark read, their typing in the topic | P1 | XL | 088 | IN PROGRESS (phases 1–3 done: migration 0027; branch `chat-state-override-aliases`; see notes) |
+| 087 | Per-chat settings in one `[chats.<name>]` block (chat / community / connector), rendering hints (media as files), event options (skip kinds, senders, follow-up toggles), typing before a send, mark read, their typing in the topic | P1 | XL | 088 | IN PROGRESS (phases 1–4b done, 4c left: migration 0027; branch `chat-state-override-aliases`; see notes) |
 | 088 | Chat pickers offer every chat a connector can see (connectors push their chat list; the panel merges it with observed chats), not only chats with messages since start | P1 | M | — | DONE (migration 0026; branch `chat-state-override-aliases`; live test pending the owner; see notes) |
 
 Status values: TODO | IN PROGRESS | DONE | BLOCKED (with one-line reason) |
@@ -2341,3 +2341,24 @@ From the 2026-10-22 remote-functions design:
     `read-self` while the account's read receipts are off, so the platform
     keeps decision 9 itself; nothing for the core to gate.
   - Tests: core +2, WhatsApp Go +2, whatsapp-rust +2.
+- **087 phase 4b, part 2 (2026-11-27).** The Telegram "Mark read" button, on
+  branch `chat-state-override-aliases`. Telegram connector only; no wire
+  change. Live test pending the owner (turn on the helper bot's inline
+  feedback first: @BotFather → `/setinlinefeedback`).
+  - `read_buttons.go`: `ReadButtons` keeps each topic's button copy, takes
+    the button off the previous one when a newer copy gets it, and turns a
+    tap (bot `UpdateBotCallbackQuery`, helper `UpdateInlineBotCallbackQuery`)
+    into a `ReadRequestEvent`, answers "Marked read" and removes the button.
+  - Bot session: the copy carries the button in its own keyboard (a
+    labelled sticker gets both rows).
+  - User session (`inline_copies.go`): the copy goes through the helper's
+    inline results as stickers do (`copy:` nonces): text as an article,
+    media uploaded by the helper as a photo or document, both with the
+    button. The helper's inline feedback (`UpdateBotInlineSend`) names the
+    inline message, linked whichever comes first; edits go to the inline
+    message's data center (`helper.DC`). An inline send past its budget, or
+    without a helper, falls back to the plain send without a button.
+  - Not carried: albums (Telegram allows no buttons on them), a user
+    session's stickers (their labelled route), text spilled to a file from a
+    user session.
+  - Tests: Telegram +4.

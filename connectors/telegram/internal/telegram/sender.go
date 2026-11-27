@@ -12,7 +12,6 @@ import (
 	"unicode/utf16"
 
 	"github.com/gotd/td/telegram/message"
-	"github.com/gotd/td/telegram/message/markup"
 	"github.com/gotd/td/telegram/message/styling"
 	"github.com/gotd/td/tg"
 	coreclient "github.com/wuphf-rs/wuphf-ai/connectors/shared/coreclient"
@@ -50,6 +49,9 @@ type Sender struct {
 	// panel opens the settings panel when the core asks (plan 084); nil
 	// without one.
 	panel panelOpener
+	// buttons tracks the "Mark read" button's copies (plan 087 phase 4b);
+	// nil puts none on.
+	buttons *ReadButtons
 }
 
 func NewSender(api *tg.Client, peers *PeerCache, media MediaBroker, converter StickerConverter, runtime *settings.Live[config.Runtime], bot bool) Sender {
@@ -133,16 +135,39 @@ func (s Sender) SendMessage(ctx context.Context, dispatch *wuphfpb.MessageCreate
 
 	rendering := s.rendering()
 	body := attributedText(senderName, participant, dispatch.GetText())
+	maxLength := render.MaxMessageLength(dispatch.GetRendering(), rendering.MaxMessageLength)
+	asFile := len(dispatch.Attachments) == 1 && render.AsFile(dispatch.GetRendering(), dispatch.Attachments[0], rendering.AttachmentsAsFiles)
+
+	// The "Mark read" button (plan 087 phase 4b): a bot attaches it, a user
+	// session sends the copy through the helper bot to carry it, and falls
+	// back to a plain send (no button) when the helper cannot.
+	readButton := s.wantsReadButton(dispatch)
+	target.readButton = readButton && s.bot
+	if target.readButton {
+		builder = builder.Markup(readButtonMarkup())
+	}
 	var updates tg.UpdatesClass
-	switch {
-	case len(dispatch.Attachments) > 1:
-		updates, err = s.sendAlbum(ctx, builder, dispatch.Attachments, body, render.AnyAsFile(dispatch.GetRendering(), dispatch.Attachments, rendering.AttachmentsAsFiles))
-	case len(dispatch.Attachments) > 0:
-		updates, err = s.sendAttachment(ctx, builder, target, dispatch.Attachments[0], body, senderLabel(senderName, participant), render.AsFile(dispatch.GetRendering(), dispatch.Attachments[0], rendering.AttachmentsAsFiles))
-	case textExceedsLimit(dispatch.GetText(), render.MaxMessageLength(dispatch.GetRendering(), rendering.MaxMessageLength)):
-		updates, err = s.sendTextAsFile(ctx, builder, senderName, participant, dispatch.GetText())
-	default:
-		updates, err = builder.StyledText(ctx, body...)
+	nonce := ""
+	if readButton && !s.bot && s.stickers.Ready() && inlineable(dispatch, maxLength) {
+		inlineCtx, cancel := context.WithTimeout(ctx, s.stickers.budget)
+		updates, nonce, err = s.sendInlineCopy(inlineCtx, target, dispatch, body, asFile)
+		cancel()
+		if err != nil {
+			s.peers.logger.Warn().Err(err).Msg("inline copy failed; sending it without the Mark read button")
+			updates, nonce = nil, ""
+		}
+	}
+	if updates == nil {
+		switch {
+		case len(dispatch.Attachments) > 1:
+			updates, err = s.sendAlbum(ctx, builder, dispatch.Attachments, body, render.AnyAsFile(dispatch.GetRendering(), dispatch.Attachments, rendering.AttachmentsAsFiles))
+		case len(dispatch.Attachments) > 0:
+			updates, err = s.sendAttachment(ctx, builder, target, dispatch.Attachments[0], body, senderLabel(senderName, participant), asFile)
+		case textExceedsLimit(dispatch.GetText(), maxLength):
+			updates, err = s.sendTextAsFile(ctx, builder, senderName, participant, dispatch.GetText())
+		default:
+			updates, err = builder.StyledText(ctx, body...)
+		}
 	}
 	if err != nil {
 		return "", "", fmt.Errorf("send Telegram message: %w", err)
@@ -150,6 +175,13 @@ func (s Sender) SendMessage(ctx context.Context, dispatch *wuphfpb.MessageCreate
 	messageID, err := sentMessageID(updates)
 	if err != nil {
 		return "", "", err
+	}
+	if readButton && (s.bot || nonce != "") {
+		thread := dispatch.GetTargetThreadId()
+		if provisionedThread != "" {
+			thread = provisionedThread
+		}
+		s.placeButton(ctx, peer, dispatch.TargetChatId, thread, messageID, nonce)
 	}
 	return strconv.Itoa(messageID), provisionedThread, nil
 }
@@ -620,7 +652,11 @@ func (s Sender) sendSticker(
 	}
 	if label != "" {
 		if s.bot {
-			builder = builder.Markup(markup.InlineRow(markup.Callback(label, []byte(labelCallbackData))))
+			rows := labelMarkup(label).Rows
+			if target.readButton {
+				rows = append(rows, readButtonMarkup().Rows...)
+			}
+			builder = builder.Markup(&tg.ReplyInlineMarkup{Rows: rows})
 		} else {
 			if s.stickers.Ready() {
 				inlineCtx, cancel := context.WithTimeout(ctx, s.stickers.budget)
@@ -660,6 +696,8 @@ func (s Sender) sendSticker(
 type sendTarget struct {
 	peer    tg.InputPeerClass
 	replyTo int
+	// readButton adds the "Mark read" row to a bot's sticker keyboard.
+	readButton bool
 }
 
 // animatedStickerWebM returns the sticker as WebM/VP9 bytes, transcoding from

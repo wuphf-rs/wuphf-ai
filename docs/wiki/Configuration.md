@@ -220,6 +220,15 @@ delete_mode = "tombstone"       # revoke or tombstone
   receipts off in WhatsApp, only your phone sees it read: the senders get
   no blue ticks. The connector remembers the incoming messages it has not
   marked since it started.
+- `mark_read = ["button"]` puts a "✓ Mark read" button on the newest
+  incoming copy in the chat's topic; when a newer copy arrives the button
+  moves to it. Tapping it marks the WhatsApp chat read. A bot session
+  attaches the button itself. A user session sends that copy through its
+  panel helper bot (`panel_bot_token`), as it does labelled stickers, so the
+  copy shows "via @yourhelperbot", takes a moment longer, and its media is
+  uploaded twice. For the old copy's button to come off, turn on inline
+  feedback for the helper bot once:  → `/setinlinefeedback` →
+  the bot → Enabled. Albums and a user session's stickers carry no button.
 - `typing = true`: before a message you send from the mirror goes out, the
   WhatsApp chat shows you typing (recording, for a voice message) for a
   random 1–3 s (`typing_min_ms` / `typing_max_ms`, at most 10 s). A burst

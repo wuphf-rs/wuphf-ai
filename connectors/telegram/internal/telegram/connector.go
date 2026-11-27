@@ -100,6 +100,10 @@ func (c Connector) Run(ctx context.Context) error {
 	panel := NewPanel(c.cfg.Panel.CommandName(), peers, c.logger)
 	// Labelled stickers of a user session go through the same helper bot.
 	stickers := NewInlineStickers(c.logger)
+	// The "Mark read" button on the newest copy in each topic (plan 087 phase
+	// 4b); a user session's copies carry it through the same helper bot.
+	buttons := NewReadButtons(inputs, c.logger)
+	stickers.onInlineSent(buttons.inlineSent)
 	// Owners can also open the panel by messaging the helper bot privately.
 	chats := NewHelperChats(c.cfg.Panel.CommandName(), c.logger)
 	reactions := NewReactions(peers, c.logger)
@@ -110,6 +114,9 @@ func (c Connector) Run(ctx context.Context) error {
 	// answered at once with no notification.
 	dispatcher.OnBotCallbackQuery(func(ctx context.Context, _ tg.Entities, update *tg.UpdateBotCallbackQuery) error {
 		if taken, err := panel.HandleCallback(ctx, update); taken {
+			return err
+		}
+		if taken, err := buttons.HandleBotTap(ctx, client.API(), update); taken {
 			return err
 		}
 		if string(update.Data) != labelCallbackData {
@@ -133,14 +140,14 @@ func (c Connector) Run(ctx context.Context) error {
 	var helperOnce sync.Once
 	startHelper := func() {
 		helperOnce.Do(func() {
-			group.Go(func() error { return c.runHelper(ctx, panel, stickers, chats, panelClient, helperReady) })
+			group.Go(func() error { return c.runHelper(ctx, panel, stickers, buttons, chats, panelClient, helperReady) })
 		})
 	}
 	group.Go(func() error {
 		return client.Run(ctx, func(ctx context.Context) error {
 			return c.serve(ctx, client, peers, panel, stickers, panelClient, helperReady, startHelper, func(ctx context.Context, self *tg.User) error {
 				reactions.SetSelf(self.ID)
-				sender := NewSender(client.API(), peers, media, converter, runtime.Live, self.Bot).WithInlineStickers(stickers).WithPanel(panel)
+				sender := NewSender(client.API(), peers, media, converter, runtime.Live, self.Bot).WithInlineStickers(stickers).WithPanel(panel).WithReadButtons(buttons)
 				// Every dialog, for the panel's pickers (plan 088); a bot
 				// cannot list its dialogs.
 				var chats coreclient.ChatLister
@@ -279,6 +286,14 @@ func (c Connector) attachHelper(ctx context.Context, api *tg.Client, panel *Pane
 	panel.startUser(panelClient, api, render.NewInlinePanel(panelClient, api, helper, botUser, session.self, render.WithInlineContext(panelContext)), session)
 	panel.addNames(helperSelf.Username)
 	stickers.attach(api, helper.API(), botUser, session.self)
+	stickers.attachDC(func(ctx context.Context, dc int, call func(*tg.Client) error) error {
+		invoker, err := helper.DC(ctx, dc, 1)
+		if err != nil {
+			return err
+		}
+		defer invoker.Close()
+		return call(tg.NewClient(invoker))
+	})
 	c.logger.Info().Str("helper", helperSelf.Username).Msg("settings panel uses the helper bot")
 }
 
@@ -304,9 +319,9 @@ func resolveHelperBot(ctx context.Context, api *tg.Client, helper *tg.User) (tg.
 // through: it answers the panel's inline queries and its button presses, and
 // serves the panel to owners in its own private chats. Once logged in it
 // hands itself to the main session over ready.
-func (c Connector) runHelper(ctx context.Context, panel *Panel, stickers *InlineStickers, chats *HelperChats, panelClient *botconf.Client, ready chan<- *gotd.Client) error {
+func (c Connector) runHelper(ctx context.Context, panel *Panel, stickers *InlineStickers, buttons *ReadButtons, chats *HelperChats, panelClient *botconf.Client, ready chan<- *gotd.Client) error {
 	var helper *gotd.Client
-	dispatcher := newHelperDispatcher(panel, stickers, chats, func() *tg.Client { return helper.API() })
+	dispatcher := newHelperDispatcher(panel, stickers, buttons, chats, func() *tg.Client { return helper.API() })
 	helper = gotd.NewClient(c.credentials.AppID, c.credentials.AppHash, gotd.Options{
 		SessionStorage: &session.FileStorage{Path: c.cfg.Panel.SessionFile},
 		UpdateHandler:  dispatcher,
@@ -339,7 +354,7 @@ func (c Connector) runHelper(ctx context.Context, panel *Panel, stickers *Inline
 // unanswered press leaves the client spinning. Private messages and presses
 // in the helper's own chats go to chats (when set); nothing the helper
 // receives is mirrored.
-func newHelperDispatcher(panel *Panel, stickers *InlineStickers, chats *HelperChats, api func() *tg.Client) tg.UpdateDispatcher {
+func newHelperDispatcher(panel *Panel, stickers *InlineStickers, buttons *ReadButtons, chats *HelperChats, api func() *tg.Client) tg.UpdateDispatcher {
 	dispatcher := tg.NewUpdateDispatcher()
 	if chats != nil {
 		dispatcher.OnNewMessage(func(ctx context.Context, entities tg.Entities, update *tg.UpdateNewMessage) error {
@@ -374,8 +389,17 @@ func newHelperDispatcher(panel *Panel, stickers *InlineStickers, chats *HelperCh
 		if taken, err := panel.HandleInlineCallback(ctx, update); taken {
 			return err
 		}
+		if taken, err := buttons.HandleInlineTap(ctx, api(), stickers, update); taken {
+			return err
+		}
 		_, err := api().MessagesSetBotCallbackAnswer(ctx, &tg.MessagesSetBotCallbackAnswerRequest{QueryID: update.QueryID})
 		return err
+	})
+	// Inline feedback ( → /setinlinefeedback) names the inline
+	// message a copy became, so its Mark read button can come off later.
+	dispatcher.OnBotInlineSend(func(_ context.Context, _ tg.Entities, update *tg.UpdateBotInlineSend) error {
+		stickers.HandleInlineSend(update)
+		return nil
 	})
 	return dispatcher
 }

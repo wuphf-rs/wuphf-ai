@@ -28,7 +28,7 @@ func newHelperChatsFixture(t *testing.T, server *settingstest.Server) helperChat
 	chats.start(settingstest.Start(t, server), helperAPI, "PropheciTestBot")
 	panel := NewPanel("wuphf", NewPeerCache(), zerolog.Nop())
 	return helperChatsFixture{
-		dispatcher: newHelperDispatcher(panel, NewInlineStickers(zerolog.Nop()), chats, func() *tg.Client { return helperAPI }),
+		dispatcher: newHelperDispatcher(panel, NewInlineStickers(zerolog.Nop()), nil, chats, func() *tg.Client { return helperAPI }),
 		server:     server,
 		api:        api,
 	}

@@ -51,6 +51,13 @@ type InlineStickers struct {
 	mu      sync.Mutex
 	route   *inlineStickerRoute
 	pending map[string]pendingSticker
+	// copies wait for their inline query like pending stickers do (plan 087
+	// phase 4b, inline_copies.go).
+	copies map[string]pendingCopy
+	// onSent hears which inline message a copy became (inline feedback).
+	onSent func(nonce string, id tg.InputBotInlineMessageIDClass)
+	// onDC reaches a data center as the helper, to edit an inline message.
+	onDC func(ctx context.Context, dc int, call func(*tg.Client) error) error
 }
 
 // inlineStickerRoute is everything the inline route needs once the helper is
@@ -205,6 +212,9 @@ func (s *InlineStickers) take(nonce string, user int64) (pendingSticker, *inline
 // account gets the sticker with its label button; anything else under the
 // prefix gets an empty answer.
 func (s *InlineStickers) HandleInlineQuery(ctx context.Context, helper *tg.Client, entities tg.Entities, update *tg.UpdateBotInlineQuery) (bool, error) {
+	if s != nil && strings.HasPrefix(update.Query, copyNoncePrefix) {
+		return true, s.handleCopyQuery(ctx, helper, entities, update)
+	}
 	if s == nil || !strings.HasPrefix(update.Query, stickerNoncePrefix) {
 		return false, nil
 	}

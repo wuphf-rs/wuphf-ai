@@ -72,6 +72,10 @@ supports_topic_create = true
 # chat from their own account, which gets an ordinary button panel: use that
 # when the bridge runs on an account other than yours, and list your own user id
 # in the core's owner_ids, not the bridge account's.
+#
+# The core's Mark read button ([chats] mark_read = ["button"]) rides on this bot
+# too: turn on its inline feedback (@BotFather → /setinlinefeedback) so the
+# button moves to the newest copy.
 # panel_bot_token = ""
 
 # How much the connector logs (WUPHF_LOG_LEVEL wins)
