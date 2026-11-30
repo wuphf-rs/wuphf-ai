@@ -108,7 +108,7 @@ code).
 | 088 | Chat pickers offer every chat a connector can see (connectors push their chat list; the panel merges it with observed chats), not only chats with messages since start | P1 | M | — | DONE (migration 0026; merged into main 2026-12-01; live test pending the owner; see notes) |
 | 089 | Text spans: WhatsApp mentions link to the person's DM topic (else wa.me) and survive edits; Instagram post links as "Open on Instagram"; Instagram photos with music as one video (`media.still_video@1`) | P2 | M–L | — | DONE (no migration; live test pending the owner; see notes) |
 | 090 | A whole Telegram sticker set to WhatsApp: `/pack` replying to a sticker sends its set as installable packs (60 each), made ready by `media.sticker_pack@1`; both WhatsApp connectors (Go without the thumbnail) | P2 | L | — | DONE (no migration; live test pending the owner; see notes) |
-| 091 | `/resync` in a mirror topic renames it to the title the core stores (even when unchanged); `/resync all` does every topic of the forum, paced one per 3 s | P3 | S–M | — | PLANNED |
+| 091 | `/resync` in a mirror topic renames it to the title the core stores (even when unchanged); `/resync all` does every topic of the forum, paced one per 3 s | P3 | S–M | — | DONE (no migration; live test pending the owner; see notes) |
 | 092 | WhatsApp bios and picture updates as notes (per-chat `off`/`topics`/`mirror`, empty bios ignored), number changes moved and noted; Go connector on the `wuphf-rs/whatsmeow` fork | P2 | M–L | — | DONE (no migration; live test pending the owner; see notes) |
 
 Status values: TODO | IN PROGRESS | DONE | BLOCKED (with one-line reason) |
@@ -2466,3 +2466,19 @@ From the 2026-10-22 remote-functions design:
     (branch `wuphf` on 1956f9683795: number changes, empty abouts, and
     `UploadWithMediaKey` + `MediaStickerPackThumbnail`, so Go packs now get
     their thumbnail; the 090 patch file is superseded).
+- **091 (2026-12-01).** `/resync`.
+  - Core: `commands.rs` is the one owner-command parser (`/word[!][@bot]
+    [rest]`); `posts::post_command` moved onto it. `resync.rs`: the owner's
+    `/resync` in a mirror topic is stored, never routed, deleted at its
+    origin (`Action::Delete`), and renames that topic to
+    `Conversation.title` without `retitle_conversation`'s unchanged check
+    (no title yet: no rename). `/resync all` queues every thread endpoint of
+    the origin's (connector, chat) in an in-memory set-backed queue;
+    `Core::next_resync` hands out one saved rename per call, skipping
+    non-mirrors and untitled conversations.
+  - Storage: `TopologyStore::thread_endpoints` (aliases with a thread key;
+    no migration), both backends.
+  - Runtime: `OwnerMessageSender::spawn_title_resyncs(3 s)`, spawned and
+    aborted by `wuphf-server` next to the story and reaction tasks.
+  - Telegram: `RetitleThread` treats `TOPIC_NOT_MODIFIED` as done
+    (`alreadyDone`, shared with chat state).

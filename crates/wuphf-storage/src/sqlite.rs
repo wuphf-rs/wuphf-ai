@@ -126,6 +126,24 @@ impl TopologyStore for SqliteStorage {
         Ok(row.map(|row| row.get("chat_id")))
     }
 
+    async fn thread_endpoints(
+        &self,
+        connector_id: &ConnectorId,
+        chat_id: &str,
+    ) -> StorageResult<Vec<EndpointId>> {
+        let rows = sqlx::query(
+            "SELECT DISTINCT endpoint_id FROM aliases
+             WHERE connector_id = ? AND chat_id = ? AND thread_key <> ''",
+        )
+        .bind(connector_id.to_string())
+        .bind(chat_id)
+        .fetch_all(&self.pool)
+        .await?;
+        rows.iter()
+            .map(|row| parse_endpoint_id(row.get("endpoint_id")))
+            .collect()
+    }
+
     async fn put_address_link(&self, link: AddressLink) -> StorageResult<()> {
         if link.address == link.linked_address {
             return Ok(());

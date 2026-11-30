@@ -331,7 +331,9 @@ func (s Sender) RetitleThread(ctx context.Context, dispatch *wuphfpb.MessageReti
 		TopicID: topicID,
 	}
 	request.SetTitle(dispatch.Title)
-	if _, err := s.api.MessagesEditForumTopic(ctx, request); err != nil {
+	// A topic that already has the title (a /resync of a topic that was
+	// right, plan 091) is renamed already.
+	if _, err := s.api.MessagesEditForumTopic(ctx, request); alreadyDone(err) != nil {
 		return "", fmt.Errorf("edit Telegram forum topic: %w", err)
 	}
 	return dispatch.TargetThreadId, nil

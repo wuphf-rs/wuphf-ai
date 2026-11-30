@@ -62,6 +62,13 @@ pub trait TopologyStore: Send + Sync + 'static {
     /// names the chat by now (the newest side of its last identity
     /// migration).
     async fn canonical_chat_id(&self, endpoint_id: EndpointId) -> StorageResult<Option<String>>;
+    /// The endpoints of the threads (forum topics) known in a chat on the
+    /// connector, each once, in no particular order (plan 091).
+    async fn thread_endpoints(
+        &self,
+        connector_id: &ConnectorId,
+        chat_id: &str,
+    ) -> StorageResult<Vec<EndpointId>>;
     /// Record that two addresses on a connector name the same chat. Stored
     /// symmetrically, so a later lookup from either address finds the other.
     /// Independent of endpoints: a link is kept for chats that have never been

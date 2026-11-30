@@ -425,3 +425,10 @@ Everything else (`listen`, `database_url`, the connectors, tokens,
   and in its `[[connectors]]` entry (NixOS: `stickerPacks = true`), and
   wuphf-mediaconv serving `media.sticker_pack`. A target without packs gets
   the set's link instead.
+- **A topic's name is wrong** (a rename failed, or someone renamed it by
+  hand): type `/resync` in it. It goes back to the name wuphf has for the
+  chat, and the command is deleted. `/resync all` in any topic does every
+  topic of that forum, one every 3 seconds so your messages are not held up
+  (300 topics take 15 minutes; a restart drops the rest, send it again). It
+  uses the name wuphf already has: a name only the WhatsApp connector has
+  learned since arrives with the chat's next message or contact sync.

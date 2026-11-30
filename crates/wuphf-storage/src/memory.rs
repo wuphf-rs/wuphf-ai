@@ -140,6 +140,26 @@ impl TopologyStore for InMemoryStorage {
             .map(|alias| alias.address.chat_id.clone()))
     }
 
+    async fn thread_endpoints(
+        &self,
+        connector_id: &ConnectorId,
+        chat_id: &str,
+    ) -> StorageResult<Vec<EndpointId>> {
+        let state = self.state.read().await;
+        let mut seen = HashSet::new();
+        Ok(state
+            .aliases
+            .values()
+            .filter(|alias| {
+                alias.connector_id == *connector_id
+                    && alias.address.chat_id == chat_id
+                    && alias.address.thread_id.is_some()
+            })
+            .map(|alias| alias.endpoint_id)
+            .filter(|endpoint| seen.insert(*endpoint))
+            .collect())
+    }
+
     async fn put_address_link(&self, link: AddressLink) -> StorageResult<()> {
         if link.address == link.linked_address {
             return Ok(());

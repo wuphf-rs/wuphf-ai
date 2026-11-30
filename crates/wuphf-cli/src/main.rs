@@ -343,6 +343,8 @@ async fn serve(path: PathBuf) -> Result<()> {
     // every minute; each chat is polled every channels.counts_poll_minutes.
     let reaction_task = story_sender
         .spawn_reaction_polls(Arc::clone(&sessions), std::time::Duration::from_secs(60));
+    // `/resync all` (plan 091): one topic rename every 3 s.
+    let resync_task = story_sender.spawn_title_resyncs(std::time::Duration::from_secs(3));
     let hub_task = tokio::spawn(hub.run());
     let function_task = tokio::spawn(function_hub.run());
     tracing::info!(listen = %configuration.listen, "wuphf connector gRPC server listening");
@@ -382,6 +384,7 @@ async fn serve(path: PathBuf) -> Result<()> {
     health_task.abort();
     story_task.abort();
     reaction_task.abort();
+    resync_task.abort();
     function_task.abort();
     Ok(())
 }

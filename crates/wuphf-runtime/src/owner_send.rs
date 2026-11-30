@@ -158,6 +158,35 @@ where
         })
     }
 
+    /// Send the next topic rename a `/resync all` queued (plan 091), if any.
+    pub async fn resync_next(&self) -> Result<bool, OwnerSendError> {
+        match self.core.next_resync().await? {
+            Some(rename) => {
+                self.inject(rename).await?;
+                Ok(true)
+            }
+            None => Ok(false),
+        }
+    }
+
+    /// Send one queued `/resync all` rename every `every`, until the task is
+    /// aborted: a forum's renames go out spaced, so they never hold up its
+    /// messages at once or run into the platform's rate limits.
+    pub fn spawn_title_resyncs(&self, every: std::time::Duration) -> tokio::task::JoinHandle<()> {
+        let sender = self.clone();
+        tokio::spawn(async move {
+            let mut ticks = tokio::time::interval(every);
+            loop {
+                ticks.tick().await;
+                match sender.resync_next().await {
+                    Ok(_) => {}
+                    Err(OwnerSendError::RuntimeStopped) => return,
+                    Err(error) => tracing::warn!(%error, "could not resync a topic name"),
+                }
+            }
+        })
+    }
+
     /// Ask the connectors for the reaction counts due a poll (plan 085),
     /// returning how many chats were asked. A chat whose connector is away
     /// stays due, and is asked once it is back.

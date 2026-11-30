@@ -10,6 +10,7 @@ use wuphf_storage::{Storage, StorageError};
 mod acknowledge;
 mod chat_settings;
 mod chat_state;
+mod commands;
 mod config;
 mod hold;
 mod ingest;
@@ -22,6 +23,7 @@ mod read;
 mod refusal;
 mod reply_reaction;
 mod resolve;
+mod resync;
 mod router;
 mod send;
 mod sticker_packs;
@@ -73,6 +75,9 @@ pub struct Core<S> {
     /// `[chats]` clashes met while resolving (plan 087), each reported to the
     /// owner once per run. See [`Core::settings_notices`].
     clashes: Mutex<chat_settings::ClashLog>,
+    /// The topics a `/resync all` still has to rename (plan 091), handed out
+    /// one per [`Core::next_resync`] call. In memory, like pending posts.
+    resyncs: Mutex<resync::ResyncQueue>,
 }
 
 /// A conversation's in-flight thread provisioning: the dispatches whose
@@ -97,6 +102,7 @@ where
             posts: Mutex::new(HashMap::new()),
             reaction_polls: Mutex::new(HashMap::new()),
             clashes: Mutex::default(),
+            resyncs: Mutex::default(),
         }
     }
 

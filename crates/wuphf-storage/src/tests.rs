@@ -2036,3 +2036,52 @@ async fn story_expiries_come_due_in_order<S: Storage>(storage: S) {
     storage.forget_expiry(late).await.unwrap();
     assert!(storage.due_expiries(500, 10).await.unwrap().is_empty());
 }
+
+#[tokio::test]
+async fn memory_thread_endpoints_list_a_chats_topics_once() {
+    thread_endpoints_list_a_chats_topics_once(InMemoryStorage::default()).await;
+}
+
+#[tokio::test]
+async fn sqlite_thread_endpoints_list_a_chats_topics_once() {
+    let path = std::env::temp_dir().join(format!("wuphf-threads-{}.sqlite", DispatchId::new()));
+    let url = format!("sqlite://{}", path.display());
+    thread_endpoints_list_a_chats_topics_once(SqliteStorage::connect(&url).await.unwrap()).await;
+}
+
+/// Plan 091: every topic endpoint of a forum, each once however many
+/// aliases it has; never the forum itself, another forum's or another
+/// connector's.
+async fn thread_endpoints_list_a_chats_topics_once<S: Storage>(storage: S) {
+    let telegram = ConnectorId("telegram-main".into());
+    let (a, b, forum, other) = (
+        EndpointId::new(),
+        EndpointId::new(),
+        EndpointId::new(),
+        EndpointId::new(),
+    );
+    for (connector, chat, thread, endpoint_id) in [
+        (&telegram, "-100", Some("7"), a),
+        (&telegram, "-100", Some("8"), b),
+        (&telegram, "-100", Some("9"), b),
+        (&telegram, "-100", None, forum),
+        (&telegram, "-200", Some("7"), other),
+        (&ConnectorId("telegram-2".into()), "-100", Some("7"), other),
+    ] {
+        storage
+            .put_alias(Alias {
+                connector_id: connector.clone(),
+                address: ChatAddress::new(chat, thread.map(str::to_owned)),
+                endpoint_id,
+                is_canonical: true,
+            })
+            .await
+            .unwrap();
+    }
+    let found = storage.thread_endpoints(&telegram, "-100").await.unwrap();
+    assert_eq!(found.len(), 2, "{found:?}");
+    assert_eq!(
+        found.into_iter().collect::<std::collections::HashSet<_>>(),
+        std::collections::HashSet::from([a, b])
+    );
+}

@@ -22,6 +22,7 @@ use wuphf_model::{
 };
 use wuphf_storage::Storage;
 
+use crate::commands::owner_command;
 use crate::refusal::refusal_dispatch;
 use crate::{Core, CoreError, RoutingConfig};
 
@@ -44,20 +45,13 @@ pub(crate) struct PostCommand {
 
 /// The post command `text` is, if it is one.
 pub(crate) fn post_command(text: &str) -> Option<PostCommand> {
-    let text = text.trim_start();
-    let body = text.strip_prefix('/')?;
-    let (head, rest) = body.split_once(char::is_whitespace).unwrap_or((body, ""));
-    let head = head.split_once('@').map_or(head, |(word, _)| word);
-    let (word, force) = match head.strip_suffix('!') {
-        Some(word) => (word, true),
-        None => (head, false),
-    };
+    let command = owner_command(text)?;
     COMMANDS
         .iter()
-        .any(|command| command.eq_ignore_ascii_case(word))
+        .any(|word| command.is(word))
         .then(|| PostCommand {
-            force,
-            rest: rest.trim().to_owned(),
+            force: command.bang,
+            rest: command.rest.to_owned(),
         })
 }
 
@@ -434,7 +428,7 @@ where
 }
 
 /// A dispatch target at `endpoint`.
-fn target_of(endpoint: &Endpoint) -> Target {
+pub(crate) fn target_of(endpoint: &Endpoint) -> Target {
     Target {
         endpoint_id: endpoint.id,
         connector_id: endpoint.connector_id.clone(),

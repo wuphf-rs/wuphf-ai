@@ -6405,3 +6405,114 @@ async fn a_number_change_posts_a_note() {
         ["📱 Changed their number from +15550001 to +15550002"]
     );
 }
+
+// ---- Plan 091: /resync ----
+
+/// The group and `DM` mirrored into topics 777 and 778, with an owner on
+/// Telegram.
+async fn resync_core() -> Core<InMemoryStorage> {
+    let mut rule = mirror_rule();
+    if let RuleKind::ManyToOne {
+        source_chats_filter: ChatFilter::Only { chats },
+        ..
+    } = &mut rule.flow
+    {
+        chats.push(ChatAddress::new(DM, None));
+    }
+    let core = core_with_owner(vec![rule]);
+    for (chat, thread) in [(GROUP, "777"), (DM, "778")] {
+        let card = core
+            .ingest(event(WHATSAPP, chat, &format!("wa-{thread}"), None))
+            .await
+            .unwrap()
+            .dispatches()[0]
+            .clone();
+        core.acknowledge_dispatch(DispatchAck {
+            dispatch_id: card.id,
+            native_id: format!("tg-card-{thread}"),
+            thread_id: Some(thread.into()),
+        })
+        .await
+        .unwrap();
+    }
+    core
+}
+
+fn renames(dispatches: &[Dispatch]) -> Vec<(Option<String>, String)> {
+    dispatches
+        .iter()
+        .filter_map(|dispatch| match &dispatch.action {
+            Action::RenameThread { title } => {
+                Some((dispatch.to.address.thread_id.clone(), title.clone()))
+            }
+            _ => None,
+        })
+        .collect()
+}
+
+fn deletes(dispatches: &[Dispatch]) -> Vec<String> {
+    dispatches
+        .iter()
+        .filter_map(|dispatch| match &dispatch.action {
+            Action::Delete { native_id, .. } => Some(native_id.clone()),
+            _ => None,
+        })
+        .collect()
+}
+
+#[tokio::test]
+async fn resync_renames_its_topic_even_unchanged_and_deletes_itself() {
+    let core = resync_core().await;
+    let dispatches = owner_in_topic(&core, "777", "tg-cmd", "/resync", None).await;
+    assert_eq!(
+        renames(&dispatches),
+        [(Some("777".to_owned()), "Title".to_owned())]
+    );
+    assert_eq!(deletes(&dispatches), ["tg-cmd"]);
+    assert_eq!(
+        dispatches.len(),
+        2,
+        "nothing reaches WhatsApp: {dispatches:?}"
+    );
+    assert!(
+        dispatches
+            .iter()
+            .all(|dispatch| dispatch.to.address.chat_id == MIRROR_CHAT)
+    );
+}
+
+#[tokio::test]
+async fn resync_from_anyone_else_is_an_ordinary_message() {
+    let core = resync_core().await;
+    let mut event = event_in(TELEGRAM, MIRROR_CHAT, Some("777"), "tg-x", None);
+    if let EventKind::NewMessage(message) = &mut event.payload {
+        message.text = Some("/resync".into());
+        message.author_account = Some("someone-else".into());
+    }
+    let (dispatches, _) = routed(core.ingest(event).await.unwrap());
+    assert!(renames(&dispatches).is_empty(), "{dispatches:?}");
+    assert!(
+        dispatches
+            .iter()
+            .any(|dispatch| matches!(dispatch.action, Action::Send { .. })),
+        "{dispatches:?}"
+    );
+}
+
+#[tokio::test]
+async fn resync_all_queues_every_topic_of_the_forum_once() {
+    let core = resync_core().await;
+    let dispatches = owner_in_topic(&core, "777", "tg-cmd", "/resync all", None).await;
+    assert!(renames(&dispatches).is_empty(), "paced, not at once");
+    assert_eq!(deletes(&dispatches), ["tg-cmd"]);
+    owner_in_topic(&core, "778", "tg-cmd-2", "/resync ALL", None).await;
+    assert_eq!(core.queued_resyncs(), 2);
+
+    let mut threads = Vec::new();
+    while let Some(rename) = core.next_resync().await.unwrap() {
+        threads.extend(renames(&[rename]).into_iter().map(|(thread, _)| thread));
+    }
+    threads.sort();
+    assert_eq!(threads, [Some("777".to_owned()), Some("778".to_owned())]);
+    assert_eq!(core.queued_resyncs(), 0);
+}

@@ -130,6 +130,15 @@ where
                 return Ok(outcome);
             }
         }
+        // So is a resync (plan 091): it renames, and is deleted.
+        if let Some(command) =
+            self.owner_resync_command(routing, &origin, &message, author_account.as_deref())
+            && let Some(outcome) = self
+                .ingest_resync(routing, origin_endpoint, &message, &native_id, command)
+                .await?
+        {
+            return Ok(outcome);
+        }
         if let (Some(parent), Some(emoji)) = (
             message.reply_to,
             self.reply_reaction_emoji(routing, &origin, &message, author_account.as_deref()),
