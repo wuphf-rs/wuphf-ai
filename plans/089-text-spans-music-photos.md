@@ -50,7 +50,11 @@ Three things the owner saw on the mirror (2026-11-30):
   keeps the links that fit.
 - **Instagram**: `postLinkSpans` canonicalizes a line that is a post link
   and labels it; `musicOf` reads `music_metadata` (licensed track or
-  original sound); `MediaCodec.WithStillVideos` composes through
+  original sound). The web media API sends that object with every field
+  null, so for a single photo `MediaCodec.musicFor` asks the app media API
+  (`AppAPI.FetchMedia`, `i.instagram.com/api/v1/media/<id>/info/`, the
+  session the forwarded-comment lookup uses): one more request per shared
+  single photo. `MediaCodec.WithStillVideos` composes through
   `functions.StillVideoMaker`, downloads the MP4 and stores it as the
   connector's own attachment. `instagram.fetch_media` does the same and
   names the track in its result's `music`, which wuphf-misc appends to the
@@ -70,9 +74,15 @@ Three things the owner saw on the mirror (2026-11-30):
 
 ## Not done
 
-- The `music_metadata` shape is read from the media API as documented by
-  other clients; it was not checked against the owner's example post (the
-  account had just been banned, so no extra API calls were made). Live test.
 - A carousel with music keeps its photos without the track.
 - WhatsApp targets ignore spans: a mention from Telegram is not turned into a
   WhatsApp mention.
+
+## Notes
+
+- Live test, 2026-12-01: the example post (`DgUWXGlsVpU`, an original sound)
+  still arrived as the photo. Its web media API item had `music_metadata`
+  with `music_info` and `original_sound_info` null; the logged-out GraphQL
+  item names no audio either. The app media API names it in
+  `original_sound_info` (`progressive_download_url`, 83 s, no clip window),
+  the shape `musicOf` reads, so the connector now asks that API.

@@ -163,3 +163,106 @@ func TestPostLinkLinesGetALabelledSpan(t *testing.T) {
 		t.Fatalf("span = %q → %v", linked, span)
 	}
 }
+
+// webNoMusic is music_metadata as the web media API sends it for a photo
+// post with music: every field null.
+const webNoMusic = `{"audio_type":null,"music_canonical_id":"0","pinned_media_ids":null,"music_info":null,"original_sound_info":null}`
+
+// appOriginalSound is the same post's music_metadata from the app media API
+// (trimmed; the real one also carries a DASH manifest).
+const appOriginalSound = `{"audio_type":"original_sounds","music_canonical_id":"18559586605011063","music_info":null,
+	"original_sound_info":{"audio_asset_id":25682689301388802,"duration_in_ms":83200,"original_audio_title":"Original audio",
+	"progressive_download_url":"https://cdn.example/sound.m4a","overlap_duration_in_ms":0,"audio_asset_start_time_in_ms":0,
+	"ig_artist":{"username":"lostmemesfinder"}}}`
+
+func mediaResponse(items ...*responses.Items) *responses.FetchMediaResponse {
+	return &responses.FetchMediaResponse{Items: items}
+}
+
+func TestAPhotosMusicIsReadOffTheAppAPI(t *testing.T) {
+	t.Parallel()
+	app := &postFetcher{response: mediaResponse(photoPost(t, appOriginalSound))}
+	codec := NewMediaCodec(&recordingBroker{}, echoCDN{}, nil).WithMusicFetcher(app)
+
+	music, ok, err := codec.musicFor(context.Background(), "4040953110304217684", "DgUWXGlsVpU", photoPost(t, webNoMusic))
+	want := postMusic{url: "https://cdn.example/sound.m4a", lengthMs: 30_000, title: "Original audio", artist: "lostmemesfinder"}
+	if err != nil || !ok || music != want {
+		t.Fatalf("musicFor() = %+v, %v, %v, want %+v", music, ok, err, want)
+	}
+	if !slices.Equal(app.asked, [][2]string{{"4040953110304217684", "DgUWXGlsVpU"}}) {
+		t.Fatalf("app asked %v", app.asked)
+	}
+}
+
+func TestTheAppAPIIsAskedOnlyForASinglePhotoWithoutMusic(t *testing.T) {
+	t.Parallel()
+	app := &postFetcher{response: mediaResponse(photoPost(t, appOriginalSound))}
+	codec := NewMediaCodec(&recordingBroker{}, echoCDN{}, nil).WithMusicFetcher(app)
+	carousel := photoPost(t, webNoMusic)
+	carousel.CarouselMedia = []*responses.Items{{}}
+	video := photoPost(t, webNoMusic)
+	video.VideoVersions = []responses.VideoVersions{{URL: "v"}}
+
+	for name, item := range map[string]*responses.Items{"a carousel": carousel, "a video": video} {
+		if _, ok, err := codec.musicFor(context.Background(), "1", "", item); ok || err != nil {
+			t.Errorf("%s: found music (%v)", name, err)
+		}
+	}
+	// The web item already names the track.
+	if music, ok, _ := codec.musicFor(context.Background(), "1", "", photoPost(t, licensedTrack)); !ok || music.title != "Song" {
+		t.Fatalf("licensed track = %+v, %v", music, ok)
+	}
+	if len(app.asked) != 0 {
+		t.Fatalf("app asked %v", app.asked)
+	}
+}
+
+func TestAFailedAppLookupLeavesThePhotoWithoutMusic(t *testing.T) {
+	t.Parallel()
+	codec := NewMediaCodec(&recordingBroker{}, echoCDN{}, nil).WithMusicFetcher(&postFetcher{err: errors.New("401")})
+	if _, ok, err := codec.musicFor(context.Background(), "1", "", photoPost(t, webNoMusic)); ok || err == nil {
+		t.Fatalf("musicFor() = %v, %v, want no music and the error", ok, err)
+	}
+	// Without an app fetcher there is nothing to ask.
+	if _, ok, err := NewMediaCodec(&recordingBroker{}, echoCDN{}, nil).musicFor(context.Background(), "1", "", photoPost(t, webNoMusic)); ok || err != nil {
+		t.Fatalf("no fetcher: %v, %v", ok, err)
+	}
+}
+
+func TestAnOriginalSoundPlaysItsOwnClip(t *testing.T) {
+	t.Parallel()
+	music, ok := musicOf(photoPost(t, `{"original_sound_info":{"progressive_download_url":"u","duration_in_ms":60000,
+		"audio_asset_start_time_in_ms":20000,"overlap_duration_in_ms":12000}}`))
+	if !ok || music.startMs != 20_000 || music.lengthMs != 12_000 {
+		t.Fatalf("musicOf() = %+v, %v", music, ok)
+	}
+}
+
+// A shared photo whose web item names no music arrives as the video of it
+// over the track the app API names.
+func TestASharedPhotoGetsItsMusicFromTheAppAPI(t *testing.T) {
+	t.Parallel()
+	broker, stills := &recordingBroker{}, &stubStills{}
+	web := &postFetcher{response: mediaResponse(photoPost(t, webNoMusic))}
+	app := &postFetcher{response: mediaResponse(photoPost(t, appOriginalSound))}
+	codec := NewMediaCodec(broker, echoCDN{}, web).WithStillVideos(stills).WithMusicFetcher(app)
+	share := mediaRef{
+		metadata: &wuphfpb.MediaMetadata{Kind: wuphfpb.Attachment_KIND_IMAGE},
+		url:      "https://cdn.example/preview.jpg",
+		share:    &shareMedia{mediaID: "4040953110304217684", shortcode: "DgUWXGlsVpU"},
+	}
+	fetched, err := codec.fetchAll(context.Background(), []mediaRef{share})
+	if err != nil {
+		t.Fatal(err)
+	}
+	wantKinds := []wuphfpb.Attachment_Kind{wuphfpb.Attachment_KIND_IMAGE, wuphfpb.Attachment_KIND_AUDIO, wuphfpb.Attachment_KIND_VIDEO}
+	if !slices.Equal(broker.kinds, wantKinds) || string(broker.uploads[1]) != "https://cdn.example/sound.m4a" {
+		t.Fatalf("uploaded %v", broker.kinds)
+	}
+	if len(stills.calls) != 1 || !slices.Equal(stills.calls[0], []any{"media-1", "media-2", uint32(0), uint32(30_000)}) {
+		t.Fatalf("still video calls = %v", stills.calls)
+	}
+	if !slices.Equal(fetched.notes, []string{"🎵 Original audio — lostmemesfinder"}) || len(fetched.degraded) != 0 {
+		t.Fatalf("notes = %q, degraded = %v", fetched.notes, fetched.degraded)
+	}
+}

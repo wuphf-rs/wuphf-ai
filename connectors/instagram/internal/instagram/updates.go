@@ -170,7 +170,7 @@ func (n *Normalizer) emitCreate(ctx context.Context, threadKey int64, message *s
 			attachments = fetched.attachments
 		}
 		for _, err := range fetched.degraded {
-			n.logger.Warn().Err(err).Str("message_id", message.ID).Msg("Instagram photo with music bridged as the photo")
+			n.logger.Warn().Err(err).Str("message_id", message.ID).Msg("Instagram photo bridged without its music")
 		}
 		for _, line := range fetched.notes {
 			body.text = appendLine(body.text, line)

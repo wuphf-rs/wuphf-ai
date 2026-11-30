@@ -175,3 +175,29 @@ func TestDeepLinkMediaID(t *testing.T) {
 		}
 	}
 }
+
+func TestAppAPIFetchesMedia(t *testing.T) {
+	t.Parallel()
+	doer := &pagedDoer{bodies: []string{`{"items":[{"media_type":1,"music_metadata":` + appOriginalSound + `}],"status":"ok"}`}}
+	media, err := newTestAppAPI(doer).FetchMedia(context.Background(), "4040953110304217684_48405297288", "DgUWXGlsVpU")
+	if err != nil {
+		t.Fatal(err)
+	}
+	request := doer.requests[0]
+	if request.URL.String() != "https://i.instagram.com/api/v1/media/4040953110304217684/info/" {
+		t.Fatalf("url = %s", request.URL)
+	}
+	if request.Header.Get("User-Agent") != useragent.AndroidUserAgent || !strings.HasPrefix(request.Header.Get("Authorization"), "Bearer IGT:2:") {
+		t.Fatalf("headers = %v", request.Header)
+	}
+	if music, ok := musicOf(media.Items[0]); !ok || music.title != "Original audio" {
+		t.Fatalf("music = %+v, %v", music, ok)
+	}
+
+	if _, err := newTestAppAPI(&pagedDoer{}).FetchMedia(context.Background(), "DgUWX", ""); err == nil {
+		t.Fatal("a non-numeric media id was fetched")
+	}
+	if _, err := newTestAppAPI(&pagedDoer{status: http.StatusUnauthorized}).FetchMedia(context.Background(), "1", ""); err == nil {
+		t.Fatal("a 401 was not an error")
+	}
+}

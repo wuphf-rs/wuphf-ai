@@ -14,6 +14,7 @@ import (
 
 	"go.mau.fi/mautrix-meta/pkg/messagix/cookies"
 	"go.mau.fi/mautrix-meta/pkg/messagix/httpclient"
+	"go.mau.fi/mautrix-meta/pkg/messagix/responses"
 	"go.mau.fi/mautrix-meta/pkg/messagix/useragent"
 )
 
@@ -55,9 +56,10 @@ type CommentResolver interface {
 	ResolveComment(ctx context.Context, threadLongID, messageID string) (commentTarget, error)
 }
 
-// AppAPI reads threads from Instagram's Android app REST API, authenticated
-// with the same session the web client uses (the app's bearer token is built
-// from the session cookies). It is used only to resolve forwarded comments.
+// AppAPI reads Instagram's Android app REST API, authenticated with the same
+// session the web client uses (the app's bearer token is built from the
+// session cookies). It is used only for what the web API leaves out: the post
+// a forwarded comment was left on, and a photo post's music.
 type AppAPI struct {
 	http    HTTPDoer
 	cookies func() *cookies.Cookies
@@ -160,28 +162,53 @@ func (a *AppAPI) threadPage(ctx context.Context, threadLongID, cursor string) (*
 		query.Set("cursor", cursor)
 	}
 	endpoint := fmt.Sprintf("%s/api/v1/direct_v2/threads/%s/?%s", a.baseURL, url.PathEscape(threadLongID), query.Encode())
+	var page appThreadPage
+	if err := a.get(ctx, endpoint, "app thread", &page); err != nil {
+		return nil, err
+	}
+	return &page, nil
+}
+
+// FetchMedia reads a post from the app's media API. Unlike the web one, it
+// carries a photo post's music (plan 089), so MediaCodec asks it for that.
+// It satisfies MediaFetcher; shortcode is unused. mediaID may carry its
+// owner (<media>_<owner>).
+func (a *AppAPI) FetchMedia(ctx context.Context, mediaID, _ string) (*responses.FetchMediaResponse, error) {
+	mediaID, _, _ = strings.Cut(mediaID, "_")
+	if !isNumericID(mediaID) {
+		return nil, fmt.Errorf("media id %q is not numeric", mediaID)
+	}
+	endpoint := fmt.Sprintf("%s/api/v1/media/%s/info/", a.baseURL, mediaID)
+	var media responses.FetchMediaResponse
+	if err := a.get(ctx, endpoint, "app media", &media); err != nil {
+		return nil, err
+	}
+	return &media, nil
+}
+
+// get decodes one app API GET into out; what names it in errors.
+func (a *AppAPI) get(ctx context.Context, endpoint, what string, out any) error {
 	request, err := http.NewRequestWithContext(ctx, http.MethodGet, endpoint, nil)
 	if err != nil {
-		return nil, fmt.Errorf("build Instagram app thread request: %w", err)
+		return fmt.Errorf("build Instagram %s request: %w", what, err)
 	}
 	headers, err := a.headers()
 	if err != nil {
-		return nil, err
+		return err
 	}
 	request.Header = headers
 	response, err := a.http.Do(request)
 	if err != nil {
-		return nil, fmt.Errorf("fetch Instagram app thread: %w", err)
+		return fmt.Errorf("fetch Instagram %s: %w", what, err)
 	}
 	defer response.Body.Close()
 	if response.StatusCode != http.StatusOK {
-		return nil, fmt.Errorf("fetch Instagram app thread: unexpected status %s", response.Status)
+		return fmt.Errorf("fetch Instagram %s: unexpected status %s", what, response.Status)
 	}
-	var page appThreadPage
-	if err := json.NewDecoder(io.LimitReader(response.Body, maxAppResponseBytes)).Decode(&page); err != nil {
-		return nil, fmt.Errorf("decode Instagram app thread: %w", err)
+	if err := json.NewDecoder(io.LimitReader(response.Body, maxAppResponseBytes)).Decode(out); err != nil {
+		return fmt.Errorf("decode Instagram %s: %w", what, err)
 	}
-	return &page, nil
+	return nil
 }
 
 // headers are the Android app's, with the bearer token the app derives from

@@ -50,19 +50,29 @@ type musicMetadata struct {
 		} `json:"music_consumption_info"`
 	} `json:"music_info"`
 	OriginalSoundInfo *struct {
-		ProgressiveDownloadURL string `json:"progressive_download_url"`
-		OriginalAudioTitle     string `json:"original_audio_title"`
-		DurationInMs           int64  `json:"duration_in_ms"`
-		IgArtist               struct {
+		ProgressiveDownloadURL  string `json:"progressive_download_url"`
+		OriginalAudioTitle      string `json:"original_audio_title"`
+		DurationInMs            int64  `json:"duration_in_ms"`
+		AudioAssetStartTimeInMs int64  `json:"audio_asset_start_time_in_ms"`
+		OverlapDurationInMs     int64  `json:"overlap_duration_in_ms"`
+		IgArtist                struct {
 			Username string `json:"username"`
 		} `json:"ig_artist"`
 	} `json:"original_sound_info"`
 }
 
-// musicOf is the music of a single-photo post. A video brings its own sound,
-// and a carousel's music plays across all its items, so neither is read.
+// isSinglePhoto says whether item is a post of one photo, the only kind whose
+// music is bridged: a video brings its own sound, and a carousel's music
+// plays across all its items.
+func isSinglePhoto(item *responses.Items) bool {
+	return item != nil && len(item.VideoVersions) == 0 && len(item.CarouselMedia) == 0
+}
+
+// musicOf is the music of a single-photo post, as a media API item names it.
+// The web API names none (music_metadata's fields are null); the app API's
+// item does, so MediaCodec.musicFor asks it.
 func musicOf(item *responses.Items) (postMusic, bool) {
-	if item == nil || item.MusicMetadata == nil || len(item.VideoVersions) > 0 || len(item.CarouselMedia) > 0 {
+	if !isSinglePhoto(item) || item.MusicMetadata == nil {
 		return postMusic{}, false
 	}
 	raw, err := json.Marshal(item.MusicMetadata)
@@ -75,14 +85,10 @@ func musicOf(item *responses.Items) (postMusic, bool) {
 	}
 	if info := metadata.MusicInfo; info != nil && info.MusicAssetInfo.ProgressiveDownloadURL != "" {
 		asset, use := info.MusicAssetInfo, info.MusicConsumptionInfo
-		length := use.OverlapDurationInMs
-		if length <= 0 {
-			length = min(asset.DurationInMs-use.AudioAssetStartTimeInMs, defaultMusicClipMs)
-		}
 		return postMusic{
 			url:      asset.ProgressiveDownloadURL,
 			startMs:  clampMs(use.AudioAssetStartTimeInMs),
-			lengthMs: clampMs(length),
+			lengthMs: clipMs(use.AudioAssetStartTimeInMs, use.OverlapDurationInMs, asset.DurationInMs),
 			title:    asset.Title,
 			artist:   asset.DisplayArtist,
 		}, true
@@ -90,12 +96,40 @@ func musicOf(item *responses.Items) (postMusic, bool) {
 	if sound := metadata.OriginalSoundInfo; sound != nil && sound.ProgressiveDownloadURL != "" {
 		return postMusic{
 			url:      sound.ProgressiveDownloadURL,
-			lengthMs: clampMs(min(sound.DurationInMs, defaultMusicClipMs)),
+			startMs:  clampMs(sound.AudioAssetStartTimeInMs),
+			lengthMs: clipMs(sound.AudioAssetStartTimeInMs, sound.OverlapDurationInMs, sound.DurationInMs),
 			title:    sound.OriginalAudioTitle,
 			artist:   sound.IgArtist.Username,
 		}, true
 	}
 	return postMusic{}, false
+}
+
+// clipMs is the length of the clip a post plays from startMs: the post's
+// own (overlapMs), else Instagram's default, within the track.
+func clipMs(startMs, overlapMs, trackMs int64) uint32 {
+	if overlapMs > 0 {
+		return clampMs(overlapMs)
+	}
+	return clampMs(min(trackMs-startMs, defaultMusicClipMs))
+}
+
+// musicFor is the music of a fetched post: read off item, else, for a single
+// photo, off the app API's copy of it. The error is a failed app lookup; the
+// post then arrives without music.
+func (m MediaCodec) musicFor(ctx context.Context, mediaID, shortcode string, item *responses.Items) (postMusic, bool, error) {
+	if music, ok := musicOf(item); ok || !isSinglePhoto(item) || m.musicFetcher == nil {
+		return music, ok, nil
+	}
+	response, err := m.musicFetcher.FetchMedia(ctx, mediaID, shortcode)
+	if err != nil {
+		return postMusic{}, false, fmt.Errorf("look up the post's music: %w", err)
+	}
+	if response == nil || len(response.Items) == 0 {
+		return postMusic{}, false, nil
+	}
+	music, ok := musicOf(response.Items[0])
+	return music, ok, nil
 }
 
 // clampMs keeps a millisecond count in a uint32; a negative one is 0.

@@ -46,6 +46,9 @@ type MediaCodec struct {
 	fetcher MediaFetcher
 	// stills, when set, makes a photo post with music a video (plan 089).
 	stills StillVideoMaker
+	// musicFetcher, when set, is asked for a single photo's music, which
+	// fetcher (the web API) leaves out.
+	musicFetcher MediaFetcher
 }
 
 func NewMediaCodec(broker MediaBroker, doer HTTPDoer, fetcher MediaFetcher) MediaCodec {
@@ -56,6 +59,14 @@ func NewMediaCodec(broker MediaBroker, doer HTTPDoer, fetcher MediaFetcher) Medi
 // clip; without it they arrive as the photo, the track named in the text.
 func (m MediaCodec) WithStillVideos(stills StillVideoMaker) MediaCodec {
 	m.stills = stills
+	return m
+}
+
+// WithMusicFetcher reads a shared single photo's music from fetcher (the app
+// API: one more request per such share). Without it a photo's music is read
+// off the web API's item, which names none.
+func (m MediaCodec) WithMusicFetcher(fetcher MediaFetcher) MediaCodec {
+	m.musicFetcher = fetcher
 	return m
 }
 
@@ -98,9 +109,12 @@ type fetchedMedia struct {
 func (m MediaCodec) fetchAll(ctx context.Context, refs []mediaRef) (fetchedMedia, error) {
 	fetched := fetchedMedia{attachments: make([]*wuphfpb.Attachment, 0, len(refs))}
 	for _, ref := range refs {
-		ref, link := m.resolveShare(ctx, ref)
+		ref, link, musicErr := m.resolveShare(ctx, ref)
 		if link != "" {
 			fetched.links = append(fetched.links, link)
+		}
+		if musicErr != nil {
+			fetched.degraded = append(fetched.degraded, musicErr)
 		}
 		attachment, err := m.fetchRef(ctx, ref, &fetched)
 		if err != nil {
@@ -131,28 +145,30 @@ func (m MediaCodec) fetchRef(ctx context.Context, ref mediaRef, fetched *fetched
 }
 
 // resolveShare points a shared post or reel's ref at its full-quality media.
-// It returns the item's link when the share wants one. Quality is
-// best-effort: when the fetch fails the ref keeps its preview.
-func (m MediaCodec) resolveShare(ctx context.Context, ref mediaRef) (mediaRef, string) {
+// It returns the item's link when the share wants one, and why a photo's
+// music could not be looked up. Quality is best-effort: when the fetch fails
+// the ref keeps its preview.
+func (m MediaCodec) resolveShare(ctx context.Context, ref mediaRef) (mediaRef, string, error) {
 	if ref.share == nil || m.fetcher == nil {
-		return ref, ""
+		return ref, "", nil
 	}
 	response, err := m.fetcher.FetchMedia(ctx, ref.share.mediaID, ref.share.shortcode)
 	if err != nil || response == nil || len(response.Items) == 0 || response.Items[0] == nil {
-		return ref, ""
+		return ref, "", nil
 	}
 	item := response.Items[0]
 	if best, kind := bestRendition(item); best != "" {
 		ref.url = best
 		ref.metadata.Kind = kind
 	}
-	if music, ok := musicOf(item); ok {
+	music, hasMusic, musicErr := m.musicFor(ctx, ref.share.mediaID, ref.share.shortcode, item)
+	if hasMusic {
 		ref.music = &music
 	}
 	if !ref.share.wantsLink {
-		return ref, ""
+		return ref, "", musicErr
 	}
-	return ref, permalink(item)
+	return ref, permalink(item), musicErr
 }
 
 // fetch downloads one ref's URL and stores the bytes in the core.

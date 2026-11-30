@@ -114,12 +114,12 @@ func (c Connector) Run(ctx context.Context) error {
 		return err
 	}
 	defer fns.Close()
+	// Forwarded comments name their post, and photo posts their music, only on
+	// the app API, read with the same session.
+	app := NewAppAPI(http.DefaultClient, client.GetCookies)
 	stills := functions.StillVideoMaker{Functions: fns, Media: media, Timeout: stillVideoTimeout}
-	codec := NewMediaCodec(media, http.DefaultClient, client).WithStillVideos(stills)
-	// Forwarded comments name their post only on the app API, read with the
-	// same session.
-	comments := NewAppAPI(http.DefaultClient, client.GetCookies)
-	ig.normalizer = NewNormalizer(inputs, codec, ig.threads, comments, ownUserID, logger)
+	codec := NewMediaCodec(media, http.DefaultClient, client).WithStillVideos(stills).WithMusicFetcher(app)
+	ig.normalizer = NewNormalizer(inputs, codec, ig.threads, app, ownUserID, logger)
 	logger.Info().Msg("Instagram account loaded")
 
 	if c.cfg.Functions != nil {
