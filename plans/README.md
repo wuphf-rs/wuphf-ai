@@ -108,6 +108,7 @@ code).
 | 088 | Chat pickers offer every chat a connector can see (connectors push their chat list; the panel merges it with observed chats), not only chats with messages since start | P1 | M | — | DONE (migration 0026; merged into main 2026-12-01; live test pending the owner; see notes) |
 | 089 | Text spans: WhatsApp mentions link to the person's DM topic (else wa.me) and survive edits; Instagram post links as "Open on Instagram"; Instagram photos with music as one video (`media.still_video@1`) | P2 | M–L | — | DONE (no migration; live test pending the owner; see notes) |
 | 090 | A whole Telegram sticker set to WhatsApp: `/pack` replying to a sticker sends its set as installable packs (60 each), made ready by `media.sticker_pack@1`; both WhatsApp connectors (Go without the thumbnail) | P2 | L | — | DONE (no migration; live test pending the owner; see notes) |
+| 091 | `/resync` in a mirror topic renames it to the title the core stores (even when unchanged); `/resync all` does every topic of the forum, paced one per 3 s | P3 | S–M | — | PLANNED |
 
 Status values: TODO | IN PROGRESS | DONE | BLOCKED (with one-line reason) |
 REJECTED (with one-line rationale).
