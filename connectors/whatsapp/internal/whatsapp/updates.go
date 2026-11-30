@@ -809,6 +809,7 @@ func (n Normalizer) HandlePicture(ctx context.Context, evt *events.Picture) erro
 	if update == nil {
 		return nil
 	}
+	n.titled(ctx, update, evt.JID.ToNonAD())
 	return n.sendChatUpdates(ctx, []*wuphfpb.ChatUpdate{update}, false)
 }
 

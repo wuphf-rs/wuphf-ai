@@ -70,6 +70,10 @@ pub struct ChatProfile {
     /// to none, or none was reported.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub community: Option<ChatCommunity>,
+    /// A person's bio, for a direct chat (plan 092). `Some("")` when known
+    /// to be removed.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub about: Option<String>,
 }
 
 impl ChatProfile {
@@ -88,6 +92,7 @@ impl ChatProfile {
             archived: None,
             posting: None,
             community: None,
+            about: None,
         }
     }
 
@@ -331,6 +336,20 @@ pub struct ChatUpdate {
     /// it belongs to none.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub community: Option<ChatCommunity>,
+    /// A person's bio (plan 092); empty means removed.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub about: Option<String>,
+    /// The person behind this direct chat changed their number (plan 092).
+    /// Never part of a snapshot.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub number_change: Option<NumberChange>,
+}
+
+/// Old and new phone numbers, digits only.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct NumberChange {
+    pub old_number: String,
+    pub new_number: String,
 }
 
 impl ChatUpdate {

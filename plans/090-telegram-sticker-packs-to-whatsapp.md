@@ -25,7 +25,7 @@ has no thumbnail media type).
 |---|---|
 | 1 | **`/pack` as a reply to a sticker** in a chat that mirrors a WhatsApp chat (a forum topic) sends the sticker's whole set there. The `/pack` text is not mirrored as text. |
 | 2 | **Installable packs**, at most 60 stickers each (WhatsApp Web's limit): a 120-sticker set is two packs, "Title (1/2)" and "Title (2/2)". |
-| 3 | **Both WhatsApp connectors.** The Go one sends the pack **without its thumbnail** (the preview in the chat may be blank) until whatsmeow can upload with a given media key; the patch for that is drafted (`plans/090-whatsmeow-upload-media-key.patch`). |
+| 3 | **Both WhatsApp connectors.** The Go one sends the pack **without its thumbnail** (the preview in the chat may be blank) until whatsmeow can upload with a given media key; that patch now lives on the `wuphf-rs/whatsmeow` fork (plan 092), and the Go connector sends the thumbnail. |
 | 4 | **Telegram → WhatsApp only.** A pack shared on WhatsApp arrives as before. |
 
 ## Design

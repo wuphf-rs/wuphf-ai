@@ -17,6 +17,7 @@ mod notes;
 mod notify;
 mod posts;
 mod profile;
+mod profile_updates;
 mod read;
 mod refusal;
 mod reply_reaction;

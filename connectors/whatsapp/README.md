@@ -1,7 +1,12 @@
 # WhatsApp Connector
 
 This adapter uses [`whatsmeow`](https://github.com/tulir/whatsmeow) and the
-shared gRPC contract under `proto/go`.
+shared gRPC contract under `proto/go`. `go.mod` replaces whatsmeow with the
+project's fork, [`wuphf-rs/whatsmeow`](https://github.com/wuphf-rs/whatsmeow)
+(branch `wuphf`, plan 092), which adds what upstream lacks: number-change
+events, empty bio updates as events, and uploads under a given media key
+(sticker pack thumbnails). To move to a newer whatsmeow, rebase that branch
+on upstream, push it, and point the `replace` line at the new commit.
 
 Implemented:
 

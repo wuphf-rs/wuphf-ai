@@ -143,6 +143,26 @@ chat_settings! {
     /// copy in its topic. With read receipts off in WhatsApp, only your
     /// phone sees it read.
     mark_read: Vec<MarkReadTrigger>,
+    /// Where a person's new bio is posted (plan 092): `off`, nowhere;
+    /// `topics` (default), in the chat's existing topic; `mirror`, also in a
+    /// new topic for a chat the routing rules mirror but that has none yet.
+    bio_updates: ProfileUpdates,
+    /// Where a new chat picture is posted, as `bio_updates`.
+    picture_updates: ProfileUpdates,
+}
+
+/// Where a profile change (a bio, a picture) is posted (plan 092).
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "describe", derive(botconf::Describe))]
+#[serde(rename_all = "snake_case")]
+pub enum ProfileUpdates {
+    /// Not posted.
+    Off,
+    /// Posted in the chat's existing mirror topic only.
+    #[default]
+    Topics,
+    /// Also opens a topic for a chat the routing rules mirror.
+    Mirror,
 }
 
 /// What marks a chat read (plan 087 phase 4b).
@@ -526,6 +546,8 @@ mod tests {
                 "show_typing",
                 "active_minutes",
                 "mark_read",
+                "bio_updates",
+                "picture_updates",
             ]
         );
     }

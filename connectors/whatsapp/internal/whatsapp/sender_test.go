@@ -71,6 +71,12 @@ func (s *stubSendClient) Upload(_ context.Context, bytes []byte, media whatsmeow
 	return whatsmeow.UploadResponse{URL: "url", DirectPath: "path", FileLength: uint64(len(bytes))}, nil
 }
 
+func (s *stubSendClient) UploadWithMediaKey(ctx context.Context, bytes []byte, media whatsmeow.MediaType, key []byte) (whatsmeow.UploadResponse, error) {
+	response, err := s.Upload(ctx, bytes, media)
+	response.MediaKey = key
+	return response, err
+}
+
 func (s *stubSendClient) UploadNewsletter(_ context.Context, bytes []byte, media whatsmeow.MediaType) (whatsmeow.UploadResponse, error) {
 	s.uploaded, s.media, s.newsletterUpload = bytes, media, true
 	return whatsmeow.UploadResponse{URL: "url", DirectPath: "path", FileLength: uint64(len(bytes)), Handle: "handle-1"}, nil

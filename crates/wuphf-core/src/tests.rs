@@ -8,7 +8,7 @@ use wuphf_model::{
     ReactorReaction, ReceiptKind, Rule, RuleId, RuleKind, SourceAddress, SpanTarget, StickerPack,
     Target, TextSpan,
 };
-use wuphf_model::{ChatSelector, ChatSettings, ChatSettingsBlock, ChatStatePolicy};
+use wuphf_model::{ChatSelector, ChatSettings, ChatSettingsBlock, ChatStatePolicy, ProfileUpdates};
 use wuphf_storage::{
     ChatProfileStore, InMemoryStorage, MediaStore, MessageStore, ObservationStore, TopologyStore,
 };
@@ -2691,15 +2691,13 @@ fn membership(
 async fn first_seen_values_are_a_silent_baseline() {
     let core = profile_core(false);
     provision_mirror(&core).await;
-    let photo = upload_photo(&core, b"photo-a").await;
-
     let dispatches = update_group(
         &core,
         ChatUpdate {
             description: Some("Weekend plans".into()),
             participant_count: Some(10),
             disappearing: Some(DisappearingTimer::new(604_800)),
-            ..avatar("pic-1", Some(&photo))
+            ..ChatUpdate::new(GROUP)
         },
         false,
     )
@@ -2710,10 +2708,6 @@ async fn first_seen_values_are_a_silent_baseline() {
     assert_eq!(profile.description.as_deref(), Some("Weekend plans"));
     assert_eq!(profile.participant_count, Some(10));
     assert_eq!(profile.disappearing, Some(DisappearingTimer::new(604_800)));
-    let stored = profile.avatar.expect("the avatar is stored");
-    assert_eq!(stored.id, "pic-1");
-    assert_eq!(stored.media_id, Some(photo.media_id));
-    assert!(stored.hash.is_some());
 }
 
 #[tokio::test]
@@ -6222,4 +6216,192 @@ fn a_pack_without_text_falls_back_to_its_title() {
     };
     assert_eq!(message.text.as_deref(), Some("Sticker pack: Cats"));
     assert!(message.attachments.is_empty());
+}
+
+// ---- Plan 092: bios, picture updates and number changes ----
+
+const DM: &str = "555@s.whatsapp.net";
+
+/// WhatsApp DMs `DM` (and the group) mirrored into Telegram topics, with
+/// `[chats]` blocks.
+fn bio_core(blocks: Vec<ChatSettingsBlock>) -> Core<InMemoryStorage> {
+    let mut rule = mirror_rule();
+    if let RuleKind::ManyToOne {
+        source_chats_filter: ChatFilter::Only { chats },
+        ..
+    } = &mut rule.flow
+    {
+        chats.push(ChatAddress::new(DM, None));
+    }
+    let config = RoutingConfig::new(vec![rule], timer_connectors(false))
+        .with_chat_settings(ChatSettingsTable::new(blocks).unwrap());
+    Core::new(Arc::new(InMemoryStorage::default()), Arc::new(config))
+}
+
+fn bio(chat: &str, text: &str) -> ChatUpdate {
+    ChatUpdate {
+        about: Some(text.into()),
+        ..ChatUpdate::new(chat)
+    }
+}
+
+fn whatsapp_updates(settings: ChatSettings) -> Vec<ChatSettingsBlock> {
+    vec![connector_block("wa", WHATSAPP, settings)]
+}
+
+#[tokio::test]
+async fn a_live_photo_or_bio_seen_first_is_a_change() {
+    let core = profile_core(false);
+    provision_mirror(&core).await;
+    let photo = upload_photo(&core, b"photo-a").await;
+
+    let dispatches = update_group(&core, avatar("pic-1", Some(&photo)), false).await;
+    assert_eq!(note_texts(&dispatches), ["🖼️ Photo changed"]);
+    let stored = group_profile(&core)
+        .await
+        .avatar
+        .expect("the avatar is stored");
+    assert_eq!(stored.media_id, Some(photo.media_id));
+
+    let dispatches = update_group(&core, bio(GROUP, "Out hiking"), false).await;
+    assert_eq!(note_texts(&dispatches), ["💬 Bio: Out hiking"]);
+    let dispatches = update_group(&core, bio(GROUP, ""), false).await;
+    assert_eq!(note_texts(&dispatches), ["💬 Bio removed"]);
+}
+
+#[tokio::test]
+async fn a_snapshot_bio_is_a_silent_baseline() {
+    let core = profile_core(false);
+    provision_mirror(&core).await;
+    assert!(update_group(&core, bio(GROUP, "Hi"), true).await.is_empty());
+    assert_eq!(group_profile(&core).await.about.as_deref(), Some("Hi"));
+    assert!(
+        update_group(&core, bio(GROUP, "Hi"), false)
+            .await
+            .is_empty()
+    );
+}
+
+#[tokio::test]
+async fn off_posts_no_bio_but_other_notes_still_go() {
+    let config = RoutingConfig::new(vec![mirror_rule()], timer_connectors(false))
+        .with_chat_settings(
+            ChatSettingsTable::new(whatsapp_updates(ChatSettings {
+                bio_updates: Some(ProfileUpdates::Off),
+                ..ChatSettings::default()
+            }))
+            .unwrap(),
+        );
+    let core = Core::new(Arc::new(InMemoryStorage::default()), Arc::new(config));
+    provision_mirror(&core).await;
+    update_group(
+        &core,
+        ChatUpdate {
+            description: Some("a".into()),
+            ..ChatUpdate::new(GROUP)
+        },
+        false,
+    )
+    .await;
+
+    let dispatches = update_group(
+        &core,
+        ChatUpdate {
+            description: Some("b".into()),
+            ..bio(GROUP, "Hi")
+        },
+        false,
+    )
+    .await;
+    assert_eq!(note_texts(&dispatches), ["📝 Description changed:\nb"]);
+}
+
+#[tokio::test]
+async fn topics_leaves_a_chat_without_a_topic_alone() {
+    let core = bio_core(Vec::new());
+    let dispatches = update_group(&core, bio(DM, "Hi"), false).await;
+    assert!(dispatches.is_empty(), "{dispatches:?}");
+}
+
+#[tokio::test]
+async fn mirror_opens_a_topic_with_the_card_and_the_change() {
+    let core = bio_core(whatsapp_updates(ChatSettings {
+        bio_updates: Some(ProfileUpdates::Mirror),
+        ..ChatSettings::default()
+    }));
+    let update = ChatUpdate {
+        title: Some("[P] Alice".into()),
+        ..bio(DM, "Out hiking")
+    };
+
+    let dispatches = update_group(&core, update, false).await;
+
+    assert_eq!(dispatches.len(), 1, "{dispatches:?}");
+    let card = &dispatches[0];
+    assert_eq!(card.to.create_thread.as_deref(), Some("[P] Alice"));
+    assert_eq!(
+        note_texts(&dispatches),
+        ["ℹ️ [P] Alice\n🔌 whatsapp-main\n💬 Out hiking\n\n💬 Bio: Out hiking"]
+    );
+
+    // The next change waits for the topic rather than opening another.
+    let again = update_group(&core, bio(DM, "Back home"), false).await;
+    assert!(again.is_empty(), "{again:?}");
+
+    // A message meanwhile waits for the topic too, then follows into it.
+    let waiting = core
+        .ingest(event(WHATSAPP, DM, "wa-9", None))
+        .await
+        .unwrap();
+    assert!(waiting.dispatches().is_empty(), "{waiting:?}");
+    let released = core
+        .acknowledge_dispatch(DispatchAck {
+            dispatch_id: card.id,
+            native_id: "tg-card".into(),
+            thread_id: Some("900".into()),
+        })
+        .await
+        .unwrap();
+    let send = released
+        .iter()
+        .find(|dispatch| matches!(dispatch.action, Action::Send { .. }))
+        .expect("the waiting message follows the card");
+    assert_eq!(
+        send.to.address,
+        ChatAddress::new(MIRROR_CHAT, Some("900".into()))
+    );
+    assert!(send.to.create_thread.is_none());
+}
+
+#[tokio::test]
+async fn mirror_opens_nothing_for_a_chat_no_rule_mirrors() {
+    let core = bio_core(whatsapp_updates(ChatSettings {
+        picture_updates: Some(ProfileUpdates::Mirror),
+        bio_updates: Some(ProfileUpdates::Mirror),
+        ..ChatSettings::default()
+    }));
+    let dispatches = update_group(&core, bio("999@s.whatsapp.net", "Hi"), false).await;
+    assert!(dispatches.is_empty(), "{dispatches:?}");
+}
+
+#[tokio::test]
+async fn a_number_change_posts_a_note() {
+    let core = profile_core(false);
+    provision_mirror(&core).await;
+    let dispatches = update_group(
+        &core,
+        ChatUpdate {
+            number_change: Some(wuphf_model::NumberChange {
+                old_number: "15550001".into(),
+                new_number: "15550002".into(),
+            }),
+            ..ChatUpdate::new(GROUP)
+        },
+        false,
+    )
+    .await;
+    assert_eq!(
+        note_texts(&dispatches),
+        ["📱 Changed their number from +15550001 to +15550002"]
+    );
 }

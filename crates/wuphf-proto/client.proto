@@ -74,6 +74,20 @@ message ChatUpdate {
   // The community (a parent chat grouping several, as a WhatsApp community
   // does) this chat belongs to (plan 085). An empty chat_id: none.
   optional ChatCommunity community = 13;
+  // A person's bio (WhatsApp "About"), for a direct chat (plan 092). Empty
+  // means removed; WhatsApp connectors never report an empty one, as
+  // WhatsApp sends those for an About that expired or is hidden.
+  optional string about = 14;
+  // The person behind this direct chat changed their phone number (plan
+  // 092), reported on the chat's new canonical id after the
+  // IdentityMigrated that moves it. Never part of a snapshot.
+  optional NumberChange number_change = 15;
+}
+
+// Old and new phone numbers, digits only (E.164 without the `+`).
+message NumberChange {
+  string old_number = 1;
+  string new_number = 2;
 }
 
 // What an account may do in a chat. The core refuses to send messages (and

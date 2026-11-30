@@ -21,9 +21,10 @@ import (
 // packClient records every send and upload.
 type packClient struct {
 	stubSendClient
-	sends   []*waE2E.Message
-	uploads []whatsmeow.MediaType
-	zips    [][]byte
+	sends         []*waE2E.Message
+	uploads       []whatsmeow.MediaType
+	zips          [][]byte
+	thumbnailKeys []string
 }
 
 func (c *packClient) SendMessage(_ context.Context, _ types.JID, message *waE2E.Message, _ ...whatsmeow.SendRequestExtra) (whatsmeow.SendResponse, error) {
@@ -35,6 +36,12 @@ func (c *packClient) Upload(_ context.Context, data []byte, media whatsmeow.Medi
 	c.uploads = append(c.uploads, media)
 	c.zips = append(c.zips, data)
 	return whatsmeow.UploadResponse{DirectPath: "/pack", MediaKey: []byte("key"), FileLength: uint64(len(data))}, nil
+}
+
+func (c *packClient) UploadWithMediaKey(_ context.Context, data []byte, media whatsmeow.MediaType, key []byte) (whatsmeow.UploadResponse, error) {
+	c.uploads = append(c.uploads, media)
+	c.thumbnailKeys = append(c.thumbnailKeys, string(key))
+	return whatsmeow.UploadResponse{DirectPath: "/thumb", MediaKey: key, FileLength: uint64(len(data))}, nil
 }
 
 // stubPacks makes every sticker a tiny WebP and records each call.
@@ -93,8 +100,16 @@ func TestAStickerPackGoesAsInstallablePacksOfSixty(t *testing.T) {
 	if id != "pack-1" || len(packs.calls) != 2 || len(packs.calls[0]) != 60 || packs.calls[1][0].MediaID != "s60" {
 		t.Fatalf("id %q, calls %d", id, len(packs.calls))
 	}
-	if len(client.sends) != 2 || !slices.Equal(client.uploads, []whatsmeow.MediaType{whatsmeow.MediaStickerPack, whatsmeow.MediaStickerPack}) {
+	wantUploads := []whatsmeow.MediaType{
+		whatsmeow.MediaStickerPack, whatsmeow.MediaStickerPackThumbnail,
+		whatsmeow.MediaStickerPack, whatsmeow.MediaStickerPackThumbnail,
+	}
+	if len(client.sends) != 2 || !slices.Equal(client.uploads, wantUploads) {
 		t.Fatalf("sends %d, uploads %v", len(client.sends), client.uploads)
+	}
+	// Each thumbnail goes up under its zip's key.
+	if !slices.Equal(client.thumbnailKeys, []string{"key", "key"}) {
+		t.Fatalf("thumbnail keys %v", client.thumbnailKeys)
 	}
 	first := client.sends[0].GetStickerPackMessage()
 	if first.GetName() != "Cats (1/2)" || len(first.GetStickers()) != 60 || first.GetPublisher() == "" {
@@ -103,9 +118,8 @@ func TestAStickerPackGoesAsInstallablePacksOfSixty(t *testing.T) {
 	if !slices.Equal(first.GetStickers()[0].GetEmojis(), []string{"😺"}) || first.GetDirectPath() != "/pack" {
 		t.Fatalf("first sticker %v", first.GetStickers()[0])
 	}
-	// No thumbnail: whatsmeow cannot upload one under the pack's key.
-	if first.ThumbnailDirectPath != nil {
-		t.Fatal("the pack names a thumbnail")
+	if first.GetThumbnailDirectPath() != "/thumb" {
+		t.Fatalf("thumbnail %q", first.GetThumbnailDirectPath())
 	}
 	second := client.sends[1].GetStickerPackMessage()
 	if second.GetName() != "Cats (2/2)" || second.GetStickerPackID() == first.GetStickerPackID() {

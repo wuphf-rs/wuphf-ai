@@ -10,13 +10,33 @@ use wuphf_model::{Attachment, ChatProfile, ConnectorId, ParticipantChange, Parti
 pub(crate) struct Note {
     pub text: String,
     pub attachments: Vec<Attachment>,
+    /// The per-chat setting that decides where it goes (plan 092); `None`:
+    /// the chat's existing topics.
+    pub gate: Option<Gate>,
+}
+
+/// A note a `[chats]` setting gates (plan 092).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum Gate {
+    /// `bio_updates`.
+    Bio,
+    /// `picture_updates`.
+    Picture,
 }
 
 impl Note {
-    fn text(text: impl Into<String>) -> Self {
+    pub(crate) fn text(text: impl Into<String>) -> Self {
         Self {
             text: text.into(),
             attachments: Vec::new(),
+            gate: None,
+        }
+    }
+
+    fn gated(self, gate: Gate) -> Self {
+        Self {
+            gate: Some(gate),
+            ..self
         }
     }
 }
@@ -74,6 +94,9 @@ pub(crate) fn info_card(
         {
             lines.push(format!("📝 {description}"));
         }
+        if let Some(about) = profile.about.as_deref().filter(|text| !text.is_empty()) {
+            lines.push(format!("💬 {about}"));
+        }
         if let Some(timer) = profile.disappearing {
             lines.push(timer_line(timer.seconds));
         }
@@ -88,11 +111,12 @@ pub(crate) fn info_card(
     Note {
         text: lines.join("\n"),
         attachments: avatar.into_iter().collect(),
+        gate: None,
     }
 }
 
-/// One note per change, in this order: description, avatar, timer, then each
-/// membership change. A title change is never a note: it renames the thread.
+/// One note per change, in this order: description, bio, avatar, timer,
+/// number, then each membership change. A title change is never a note: it renames the thread.
 /// `avatar` is the new photo to attach to the "Photo changed" note.
 pub(crate) fn change_notes(changes: &ProfileChanges, avatar: Option<Attachment>) -> Vec<Note> {
     let mut notes = Vec::new();
@@ -103,18 +127,35 @@ pub(crate) fn change_notes(changes: &ProfileChanges, avatar: Option<Attachment>)
             format!("📝 Description changed:\n{description}")
         }));
     }
+    if let Some(about) = &changes.about {
+        notes.push(
+            Note::text(if about.is_empty() {
+                "💬 Bio removed".to_owned()
+            } else {
+                format!("💬 Bio: {about}")
+            })
+            .gated(Gate::Bio),
+        );
+    }
     if let Some(changed) = &changes.avatar {
-        notes.push(if changed.id.is_empty() {
+        let note = if changed.id.is_empty() {
             Note::text("🖼️ Photo removed")
         } else {
             Note {
-                text: "🖼️ Photo changed".to_owned(),
                 attachments: avatar.into_iter().collect(),
+                ..Note::text("🖼️ Photo changed")
             }
-        });
+        };
+        notes.push(note.gated(Gate::Picture));
     }
     if let Some(timer) = changes.disappearing {
         notes.push(Note::text(timer_line(timer.seconds)));
+    }
+    if let Some(number) = &changes.number {
+        notes.push(Note::text(format!(
+            "📱 Changed their number from +{} to +{}",
+            number.old_number, number.new_number
+        )));
     }
     notes.extend(
         changes

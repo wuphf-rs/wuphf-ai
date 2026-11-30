@@ -15,9 +15,9 @@ use wuphf_model::{
     ChatPosting, ChatUpdate, Connector, ConnectorCapabilities, ConnectorId, ConnectorInput,
     ConnectorOutput, DeleteMode, DirectoryChatKind, DisappearingTimer, DispatchAck, DispatchFailed,
     EditMode, Event, EventKind, InboundWork, ListedChat, MediaId, MediaKind, MuteState, NewMessage,
-    NoticeKind, ParticipantChange, ParticipantChangeKind, Platform, PresenceHint, ReactionCount,
-    ReactorReaction, ReceiptKind, Rendering, ReplyContext, ReportedAvatar, SourceAddress,
-    SpanTarget, StickerPack, TextSpan,
+    NoticeKind, NumberChange, ParticipantChange, ParticipantChangeKind, Platform, PresenceHint,
+    ReactionCount, ReactorReaction, ReceiptKind, Rendering, ReplyContext, ReportedAvatar,
+    SourceAddress, SpanTarget, StickerPack, TextSpan,
 };
 use wuphf_proto::connector as pb;
 use wuphf_proto::connector::connector_transport_server::ConnectorTransport;
@@ -815,6 +815,11 @@ fn chat_update_from_proto(update: pb::ChatUpdate) -> Result<ChatUpdate, WireErro
             chat_id: community.chat_id,
             title: community.title,
         }),
+        about: update.about,
+        number_change: update.number_change.map(|change| NumberChange {
+            old_number: change.old_number,
+            new_number: change.new_number,
+        }),
     })
 }
 
@@ -1424,6 +1429,11 @@ mod tests {
                     id: "pic-1".into(),
                     media_id: Some(media.to_string()),
                 }),
+                about: Some("Out hiking".into()),
+                number_change: Some(pb::NumberChange {
+                    old_number: "15550001".into(),
+                    new_number: "15550002".into(),
+                }),
                 participant_count: Some(12),
                 participant_changes: vec![
                     pb::ParticipantChange {
@@ -1456,6 +1466,11 @@ mod tests {
                     avatar: Some(ReportedAvatar {
                         id: "pic-1".into(),
                         media_id: Some(media),
+                    }),
+                    about: Some("Out hiking".into()),
+                    number_change: Some(NumberChange {
+                        old_number: "15550001".into(),
+                        new_number: "15550002".into(),
                     }),
                     participant_count: Some(12),
                     participant_changes: vec![

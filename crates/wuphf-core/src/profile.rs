@@ -22,7 +22,7 @@ use std::sync::Arc;
 use wuphf_model::{
     Attachment, ChatAddress, ChatAvatar, ChatListPage, ChatProfile, ChatUpdate, ConnectorId,
     Conversation, ConversationId, DisappearingTimer, Dispatch, EndpointId, ListedChat,
-    ParticipantChange, ParticipantChangeKind, SourceAddress, Target,
+    NumberChange, ParticipantChange, ParticipantChangeKind, SourceAddress, Target,
 };
 use wuphf_storage::{ChatProfileStore, Storage, StorageError, TopologyStore};
 
@@ -57,6 +57,8 @@ pub(crate) struct ProfileChanges {
     pub title: Option<String>,
     pub description: Option<String>,
     pub avatar: Option<ChatAvatar>,
+    pub about: Option<String>,
+    pub number: Option<NumberChange>,
     pub disappearing: Option<DisappearingTimer>,
     pub participants: Vec<ParticipantChange>,
     pub(crate) stored: bool,
@@ -71,10 +73,15 @@ impl ProfileChanges {
 
 /// Apply one report to a profile. `avatar_hash` is the core's SHA-256 of the
 /// reported picture's bytes; a reported picture without one is ignored.
+///
+/// A value seen for the first time is a silent baseline, except a picture or
+/// a bio in a live report (`snapshot` false, plan 092): the platform sends
+/// those only when they changed.
 pub(crate) fn apply(
     profile: &mut ChatProfile,
     update: &ChatUpdate,
     avatar_hash: Option<String>,
+    snapshot: bool,
 ) -> ProfileChanges {
     let mut changes = ProfileChanges::default();
 
@@ -131,7 +138,7 @@ pub(crate) fn apply(
                 Some(stored) => stored.hash.is_some() && stored.hash == next.hash,
             };
             if !same {
-                if profile.avatar.is_some() {
+                if profile.avatar.is_some() || !snapshot {
                     changes.avatar = Some(next.clone());
                 }
                 profile.avatar = Some(next);
@@ -158,6 +165,20 @@ pub(crate) fn apply(
             profile.participant_count = Some(adjusted);
             changes.stored = true;
         }
+    }
+
+    if let Some(about) = &update.about
+        && profile.about.as_ref() != Some(about)
+    {
+        if profile.about.is_some() || !snapshot {
+            changes.about = Some(about.clone());
+        }
+        profile.about = Some(about.clone());
+        changes.stored = true;
+    }
+
+    if !snapshot {
+        changes.number = update.number_change.clone();
     }
 
     // What this account may do there: stored, never a note (plan 083).
@@ -201,6 +222,7 @@ fn fill_unknown(into: &mut ChatProfile, from: ChatProfile) {
     into.participant_count = into.participant_count.or(from.participant_count);
     into.posting = into.posting.take().or(from.posting);
     into.community = into.community.take().or(from.community);
+    into.about = into.about.take().or(from.about);
 }
 
 impl<S> Core<S>
@@ -264,7 +286,7 @@ where
                 .sync_chat_state(routing, connector_id, update, snapshot, &[])
                 .await;
         }
-        let (changes, avatar) = self.merge_report(connector_id, update).await?;
+        let (changes, avatar) = self.merge_report(connector_id, update, snapshot).await?;
         if let Some(posting) = &update.posting {
             self.schedule_summaries(connector_id, &update.chat_id, posting.summaries);
         }
@@ -287,8 +309,15 @@ where
         if !snapshot {
             let notes = change_notes(&changes, avatar);
             dispatches.extend(
-                self.route_notes(routing, &conversations, &notes, posted)
-                    .await?,
+                self.route_profile_notes(
+                    routing,
+                    connector_id,
+                    &update.chat_id,
+                    &conversations,
+                    notes,
+                    posted,
+                )
+                .await?,
             );
         }
         dispatches.extend(
@@ -304,6 +333,7 @@ where
         &self,
         connector_id: &ConnectorId,
         update: &ChatUpdate,
+        snapshot: bool,
     ) -> Result<(ProfileChanges, Option<Attachment>), CoreError> {
         let mut avatar_hash = None;
         let mut attachment = None;
@@ -318,7 +348,7 @@ where
             .chat_profile(connector_id, &update.chat_id)
             .await?
             .unwrap_or_else(|| ChatProfile::new(connector_id.clone(), update.chat_id.clone()));
-        let changes = apply(&mut profile, update, avatar_hash);
+        let changes = apply(&mut profile, update, avatar_hash, snapshot);
         if changes.changed() {
             self.storage.put_chat_profile(&profile).await?;
         }
@@ -370,7 +400,7 @@ where
     /// Route each note to every other endpoint of each conversation and save
     /// the dispatches; returns the ones ready to send. A note already in
     /// `posted` for a conversation is skipped there.
-    async fn route_notes(
+    pub(crate) async fn route_notes(
         &self,
         routing: &Arc<RoutingConfig>,
         conversations: &[(Conversation, EndpointId)],
@@ -417,7 +447,9 @@ where
                 disappearing: Some(timer),
                 ..ChatUpdate::new(chat_id.clone())
             };
-            let (changes, _) = self.merge_report(&source.connector_id, &update).await?;
+            let (changes, _) = self
+                .merge_report(&source.connector_id, &update, false)
+                .await?;
             return Ok(changes);
         }
         if !stamps_timers(routing, &source.connector_id) {

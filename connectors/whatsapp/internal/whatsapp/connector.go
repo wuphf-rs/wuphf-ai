@@ -222,6 +222,10 @@ func (c Connector) runSession(ctx context.Context, deps sessionDeps) error {
 			err = normalizer.HandleHistorySync(ctx, evt)
 		case *events.Picture:
 			err = normalizer.HandlePicture(ctx, evt)
+		case *events.UserAbout:
+			err = normalizer.HandleAbout(ctx, evt)
+		case *events.ContactNumberChanged:
+			err = normalizer.HandleNumberChange(ctx, evt)
 		case *events.Contact:
 			err = normalizer.HandleNameChange(ctx, evt.JID, evt.FromFullSync)
 		case *events.PushName:

@@ -14,10 +14,12 @@ use std::sync::{Arc, Mutex};
 use diesel::QueryResult;
 use diesel::sqlite::SqliteConnection;
 use tokio::sync::mpsc;
-use tracing::warn;
+use tracing::{debug, warn};
 use whatsapp_rust::chrono::{DateTime, Utc};
 use whatsapp_rust::client::Client;
-use whatsapp_rust::types::events::{ContactUpdate, Event, GroupUpdate, PictureUpdate};
+use whatsapp_rust::types::events::{
+    ContactNumberChanged, ContactUpdate, Event, GroupUpdate, PictureUpdate, UserAboutUpdate,
+};
 use whatsapp_rust::wacore::stanza::groups::{GroupNotificationAction, GroupParticipantInfo};
 use whatsapp_rust::waproto::whatsapp as wa;
 use whatsapp_rust::{Jid, Server};
@@ -32,9 +34,9 @@ use crate::disappearing::{
     CHAT_UPDATE_BATCH, chat_update_frames, group_action_update, history_updates,
 };
 use crate::groups::GroupFacts;
-use crate::identity::Identity;
+use crate::identity::{Identity, migration};
 use crate::names::{ChatTitles, Person, dm_title, number_of, tagged};
-use crate::normalize::bare_id;
+use crate::normalize::{bare_id, frame};
 use crate::posting;
 use crate::probe::own_users;
 
@@ -79,6 +81,11 @@ impl ChatEvents {
                 (self.group_update(&client, update).await, false)
             }
             Event::PictureUpdate(update) => (self.picture_update(&client, update).await, false),
+            Event::UserAboutUpdate(update) => (self.about_update(&client, update).await, false),
+            Event::ContactNumberChanged(change) => {
+                self.number_change(&client, change).await;
+                return;
+            }
             Event::ContactUpdate(update) => (
                 self.contact_update(&client, update).await,
                 update.from_full_sync,
@@ -192,8 +199,68 @@ impl ChatEvents {
         vec![pb::ChatUpdate {
             chat_id: bare_id(&jid),
             avatar: Some(avatar),
+            title: self.dm_title(client, &jid).await,
             ..Default::default()
         }]
+    }
+
+    /// A person's new bio (plan 092), with their DM's title for a topic the
+    /// core may open. An empty one is dropped: WhatsApp sends those for an
+    /// About that expired or is hidden from this account.
+    async fn about_update(&self, client: &Client, update: &UserAboutUpdate) -> Vec<pb::ChatUpdate> {
+        let jid = update.jid.to_non_ad();
+        if !matches!(jid.server, Server::Pn | Server::Lid) {
+            return Vec::new();
+        }
+        if update.status.trim().is_empty() {
+            debug!(chat = %jid, "dropping an empty WhatsApp bio update");
+            return Vec::new();
+        }
+        vec![pb::ChatUpdate {
+            chat_id: bare_id(&jid),
+            about: Some(update.status.clone()),
+            title: self.dm_title(client, &jid).await,
+            ..Default::default()
+        }]
+    }
+
+    /// A contact's new number (plan 092): the chat moves to its new
+    /// canonical id (the old number, and an old LID, stay known), then the
+    /// change is reported there with the DM's fresh title.
+    async fn number_change(&self, client: &Client, change: &ContactNumberChanged) {
+        let old_pn = change.old_jid.to_non_ad();
+        let new_pn = change.new_jid.to_non_ad();
+        let canonical = self.identity.canonical(client, &new_pn).await;
+        for migration in number_migrations(&old_pn, &new_pn, change.old_lid.as_ref(), &canonical) {
+            if self
+                .inputs
+                .send(frame(pb::client_frame::Body::IdentityMigrated(migration)))
+                .await
+                .is_err()
+            {
+                warn!("core session input closed; dropping a WhatsApp number change");
+                return;
+            }
+        }
+        let update = pb::ChatUpdate {
+            chat_id: canonical.to_string(),
+            number_change: Some(pb::NumberChange {
+                old_number: old_pn.user.to_string(),
+                new_number: new_pn.user.to_string(),
+            }),
+            title: self.dm_title(client, &new_pn).await,
+            ..Default::default()
+        };
+        self.send(client, vec![update], false).await;
+    }
+
+    /// A person's DM title, `None` for a group or when nothing names them.
+    async fn dm_title(&self, client: &Client, jid: &Jid) -> Option<String> {
+        if !matches!(jid.server, Server::Pn | Server::Lid) {
+            return None;
+        }
+        let person = self.titles.person(client, jid, None).await;
+        dm_title(false, &person.number, &person.names)
     }
 
     /// A contact sync: store the saved names, then retitle the person's DM so
@@ -519,6 +586,27 @@ pub fn forms_of(jid: &Jid, mapping: Option<(&str, &str)>) -> Vec<String> {
     forms
 }
 
+/// The moves a number change makes (plan 092): the old number, the old LID
+/// when the server named one, and the new number, each to the chat's new
+/// canonical id. The core binds every form to the chat's one endpoint, so
+/// the topic stays and the old forms stay recognised.
+fn number_migrations(
+    old_pn: &Jid,
+    new_pn: &Jid,
+    old_lid: Option<&Jid>,
+    canonical: &Jid,
+) -> Vec<pb::IdentityMigrated> {
+    let mut forms = vec![old_pn.clone()];
+    forms.extend(old_lid.map(Jid::to_non_ad));
+    forms.push(new_pn.clone());
+    let mut seen = HashSet::new();
+    forms
+        .into_iter()
+        .filter(|form| form != canonical && seen.insert(form.clone()))
+        .map(|form| migration(&form, canonical))
+        .collect()
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -530,6 +618,43 @@ mod tests {
 
     fn at() -> DateTime<Utc> {
         DateTime::from_timestamp(1_700_000_000, 0).unwrap()
+    }
+
+    fn moves(migrations: Vec<pb::IdentityMigrated>) -> Vec<(String, String)> {
+        migrations
+            .into_iter()
+            .map(|migration| (migration.old_chat_id, migration.new_chat_id))
+            .collect()
+    }
+
+    #[test]
+    fn a_number_change_moves_every_old_form_to_the_new_canonical_id() {
+        let old = jid("15550001@s.whatsapp.net");
+        let new = jid("15550002@s.whatsapp.net");
+        // The LID survives: both numbers point at it.
+        let lid = jid("9001@lid");
+        assert_eq!(
+            moves(number_migrations(&old, &new, Some(&lid), &lid)),
+            [
+                (old.to_string(), lid.to_string()),
+                (new.to_string(), lid.to_string()),
+            ]
+        );
+        // A new LID: the old one moves too.
+        let new_lid = jid("9002@lid");
+        assert_eq!(
+            moves(number_migrations(&old, &new, Some(&lid), &new_lid)),
+            [
+                (old.to_string(), new_lid.to_string()),
+                (lid.to_string(), new_lid.to_string()),
+                (new.to_string(), new_lid.to_string()),
+            ]
+        );
+        // No LID known: the chat moves to the new number.
+        assert_eq!(
+            moves(number_migrations(&old, &new, None, &new)),
+            [(old.to_string(), new.to_string())]
+        );
     }
 
     fn member(id: &str, phone: Option<&str>, label: Option<&str>) -> GroupParticipantInfo {

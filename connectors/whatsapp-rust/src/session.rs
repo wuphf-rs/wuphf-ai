@@ -294,6 +294,8 @@ async fn run_once(shared: &Shared, cancel: &CancellationToken) -> anyhow::Result
                 EventKind::MuteUpdate,
                 EventKind::ArchiveUpdate,
                 EventKind::HistorySync,
+                EventKind::UserAboutUpdate,
+                EventKind::ContactNumberChanged,
             ],
             move |event, client| {
                 let chat_events = chat_events.clone();

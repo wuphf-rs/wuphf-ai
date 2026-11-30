@@ -62,3 +62,5 @@ require (
 	google.golang.org/genproto/googleapis/rpc v0.0.0-20261110000943-09e21b237f2c // indirect
 	google.golang.org/grpc v1.85.0 // indirect
 )
+
+replace go.mau.fi/whatsmeow => github.com/wuphf-rs/whatsmeow v0.0.0-20261130205551-f6f2fa511d8a

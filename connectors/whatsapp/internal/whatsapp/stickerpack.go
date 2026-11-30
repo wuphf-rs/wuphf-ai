@@ -23,10 +23,9 @@ import (
 // A dispatch carrying a whole sticker pack (plan 090) is sent as WhatsApp's
 // installable pack: its stickers, at most functions.MaxPackStickers per pack,
 // made ready by the core's media.sticker_pack provider, zipped and uploaded,
-// then sent as a StickerPackMessage. The pack goes without its thumbnail:
-// whatsmeow uploads every file under a fresh media key, and the message
-// carries one key for the zip and the thumbnail alike
-// (plans/090-whatsmeow-upload-media-key.patch adds the upload it needs).
+// then sent as a StickerPackMessage. Its thumbnail goes up under the zip's
+// media key (UploadWithMediaKey, from the github.com/wuphf-rs/whatsmeow
+// fork, plan 092): the message carries one key for both.
 
 // PackPreparer makes stickers ready for one pack; functions.StickerPackMaker
 // satisfies it.
@@ -88,18 +87,26 @@ func (s Sender) packMessage(ctx context.Context, pack *wuphfpb.StickerPack, part
 	if err != nil {
 		return nil, fmt.Errorf("upload the sticker pack: %w", err)
 	}
+	// The message carries one media key for the zip and its thumbnail.
+	thumbnail, err := s.client.UploadWithMediaKey(ctx, prepared.Thumbnail, whatsmeow.MediaStickerPackThumbnail, upload.MediaKey)
+	if err != nil {
+		return nil, fmt.Errorf("upload the sticker pack thumbnail: %w", err)
+	}
 	return &waE2E.Message{StickerPackMessage: &waE2E.StickerPackMessage{
-		StickerPackID:    proto.String(packID),
-		Name:             proto.String(partTitle(pack.GetTitle(), index, count)),
-		Publisher:        proto.String(s.settings().StickerMetadata().AuthorName),
-		Stickers:         stickers,
-		FileLength:       proto.Uint64(upload.FileLength),
-		FileSHA256:       upload.FileSHA256,
-		FileEncSHA256:    upload.FileEncSHA256,
-		MediaKey:         upload.MediaKey,
-		DirectPath:       proto.String(upload.DirectPath),
-		StickerPackSize:  proto.Uint64(uint64(len(archive))),
-		TrayIconFileName: proto.String(tray),
+		StickerPackID:       proto.String(packID),
+		Name:                proto.String(partTitle(pack.GetTitle(), index, count)),
+		Publisher:           proto.String(s.settings().StickerMetadata().AuthorName),
+		Stickers:            stickers,
+		FileLength:          proto.Uint64(upload.FileLength),
+		FileSHA256:          upload.FileSHA256,
+		FileEncSHA256:       upload.FileEncSHA256,
+		MediaKey:            upload.MediaKey,
+		DirectPath:          proto.String(upload.DirectPath),
+		ThumbnailSHA256:     thumbnail.FileSHA256,
+		ThumbnailEncSHA256:  thumbnail.FileEncSHA256,
+		ThumbnailDirectPath: proto.String(thumbnail.DirectPath),
+		StickerPackSize:     proto.Uint64(uint64(len(archive))),
+		TrayIconFileName:    proto.String(tray),
 	}}, nil
 }
 

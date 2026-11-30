@@ -194,7 +194,7 @@ pub fn migrations_for(
     migrations
 }
 
-fn migration(old: &Jid, new: &Jid) -> pb::IdentityMigrated {
+pub fn migration(old: &Jid, new: &Jid) -> pb::IdentityMigrated {
     pb::IdentityMigrated {
         old_chat_id: old.to_string(),
         new_chat_id: new.to_string(),

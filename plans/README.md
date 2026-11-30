@@ -109,7 +109,7 @@ code).
 | 089 | Text spans: WhatsApp mentions link to the person's DM topic (else wa.me) and survive edits; Instagram post links as "Open on Instagram"; Instagram photos with music as one video (`media.still_video@1`) | P2 | M–L | — | DONE (no migration; live test pending the owner; see notes) |
 | 090 | A whole Telegram sticker set to WhatsApp: `/pack` replying to a sticker sends its set as installable packs (60 each), made ready by `media.sticker_pack@1`; both WhatsApp connectors (Go without the thumbnail) | P2 | L | — | DONE (no migration; live test pending the owner; see notes) |
 | 091 | `/resync` in a mirror topic renames it to the title the core stores (even when unchanged); `/resync all` does every topic of the forum, paced one per 3 s | P3 | S–M | — | PLANNED |
-| 092 | WhatsApp bios and picture updates as notes (per-chat `off`/`topics`/`mirror`, empty bios ignored), number changes moved and noted; Go connector on the `wuphf-rs/whatsmeow` fork | P2 | M–L | — | PLANNED |
+| 092 | WhatsApp bios and picture updates as notes (per-chat `off`/`topics`/`mirror`, empty bios ignored), number changes moved and noted; Go connector on the `wuphf-rs/whatsmeow` fork | P2 | M–L | — | DONE (no migration; live test pending the owner; see notes) |
 
 Status values: TODO | IN PROGRESS | DONE | BLOCKED (with one-line reason) |
 REJECTED (with one-line rationale).
@@ -2447,3 +2447,22 @@ From the 2026-10-22 remote-functions design:
   - Protocol: `StickerPack`, `Attachment.emojis`, `MediaMetadata.emojis`,
     `Capabilities.supports_sticker_packs`; the Rust proto boxes the pack
     fields (frame enum size).
+- **092 (2026-12-01).** WhatsApp bios, picture updates, number changes.
+  - Protocol: `ChatUpdate.about` (14) and `ChatUpdate.number_change` (15,
+    `NumberChange`); the move is the existing `IdentityMigrated`.
+  - Core: `ChatProfile.about` (JSON, no migration); a live bio or picture
+    report is a change even with nothing stored (a snapshot stays a silent
+    baseline). Notes carry a `Gate`; `[chats]` `bio_updates` /
+    `picture_updates` (`off | topics | mirror`, default `topics`) decide
+    where gated ones go (`profile_updates.rs`). `mirror` mints the
+    conversation through the rules when the chat has none, then opens the
+    topic with its info card plus the change (registered as provisioning,
+    so a message meanwhile waits for it; the conversation is marked
+    introduced and takes the title).
+  - Connectors: both drop empty bios; picture and bio reports carry the
+    DM's title. A number change sends migrations old number / old LID /
+    new number → new canonical id, then the note's update on it.
+  - Go: `replace go.mau.fi/whatsmeow => github.com/wuphf-rs/whatsmeow`
+    (branch `wuphf` on 1956f9683795: number changes, empty abouts, and
+    `UploadWithMediaKey` + `MediaStickerPackThumbnail`, so Go packs now get
+    their thumbnail; the 090 patch file is superseded).

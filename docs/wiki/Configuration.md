@@ -185,6 +185,8 @@ stories = false                 # don't mirror her stories
 [chats.whatsapp]
 connector = "whatsapp-main"     # every chat of the connector
 keep_mirror_deletes = true      # deleting a mirror copy keeps the source message
+bio_updates = "mirror"          # off, topics (default) or mirror: see below
+picture_updates = "topics"
 
 [chats.photos]
 chat = "whatsapp-main:120363022222222222@g.us"
@@ -214,6 +216,18 @@ delete_mode = "tombstone"       # revoke or tombstone
   later brings none back. A message is skipped when every part of it is a
   skipped kind (a photo with a caption is a photo). Your own messages are
   never left out by sender, and nothing you write in the mirror is skipped.
+- `bio_updates` and `picture_updates` say where a WhatsApp contact's new
+  bio ("💬 Bio: …") and a chat's new picture ("🖼️ Photo changed", with the
+  photo) are posted: `off`, nowhere; `topics` (the default), in the chat's
+  topic when it has one; `mirror`, also in a new topic for a chat your rules
+  mirror but that has none yet (it opens with the chat's info card and the
+  change). A chat no rule mirrors never gets a topic. With `mirror` on a
+  whole connector, every mirrored contact who changes their bio or photo
+  gets a topic. WhatsApp also sends empty bio updates (an expiring About
+  running out, or a bio hidden from you): they are ignored.
+- A contact's number change is posted in their topic ("📱 Changed their
+  number from +old to +new"); the chat moves to the new number and keeps
+  its topic, and the old number still reaches it.
 - `edits`, `deletes`, `reactions` and `receipts` (the 👍 / 👀 on copies)
   cross as their direction says; a held one is still recorded where it
   happened. A reaction by lone-emoji reply counts as a reaction.

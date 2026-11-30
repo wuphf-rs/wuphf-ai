@@ -372,6 +372,31 @@ where
         self.to_others(conversation, from, action).await
     }
 
+    /// Open the mirror threads `conversation` does not have yet with `action`
+    /// (plan 092: the info card of a chat whose bio or picture changed before
+    /// it had a topic). Every other endpoint is left out.
+    pub async fn route_opening(
+        &self,
+        conversation: &Conversation,
+        title: &str,
+        action: Action,
+    ) -> Result<Vec<Dispatch>, RouterError> {
+        let mut dispatches = Vec::new();
+        for endpoint_id in &conversation.endpoints {
+            let endpoint = self.storage.endpoint(*endpoint_id).await?;
+            if endpoint.thread_id.is_some() || !self.is_mirror(conversation, &endpoint) {
+                continue;
+            }
+            dispatches.push(Dispatch::new(
+                self.resolve_target(&endpoint, conversation, title).await?,
+                conversation.id,
+                action.clone(),
+                None,
+            ));
+        }
+        Ok(dispatches)
+    }
+
     /// Show someone's typing in `from`'s conversation everywhere but `from`
     /// (plan 087 phase 4c), skipping a mirror whose thread does not exist
     /// yet: typing never provisions one.

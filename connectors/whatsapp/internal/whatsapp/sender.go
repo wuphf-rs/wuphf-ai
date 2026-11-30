@@ -22,6 +22,9 @@ import (
 type SendClient interface {
 	SendMessage(context.Context, types.JID, *waE2E.Message, ...whatsmeow.SendRequestExtra) (whatsmeow.SendResponse, error)
 	Upload(context.Context, []byte, whatsmeow.MediaType) (whatsmeow.UploadResponse, error)
+	// UploadWithMediaKey uploads under a given media key (a sticker pack's
+	// thumbnail under its zip's).
+	UploadWithMediaKey(context.Context, []byte, whatsmeow.MediaType, []byte) (whatsmeow.UploadResponse, error)
 	UploadNewsletter(context.Context, []byte, whatsmeow.MediaType) (whatsmeow.UploadResponse, error)
 	BuildEdit(types.JID, types.MessageID, *waE2E.Message) *waE2E.Message
 	BuildRevoke(chat, sender types.JID, id types.MessageID) *waE2E.Message

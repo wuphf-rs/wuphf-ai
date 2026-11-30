@@ -437,6 +437,16 @@ stories = false
 # the mirror; `button`, by the "Mark read" button on the newest copy in its
 # topic. With read receipts off in WhatsApp, only your phone sees it read.
 # mark_read = []
+
+# Where a person's new bio is posted (plan 092): `off`, nowhere; `topics`
+# (default), in the chat's existing topic; `mirror`, also in a new topic for a
+# chat the routing rules mirror but that has none yet.
+# One of: off, topics, mirror.
+# bio_updates = "off"
+
+# Where a new chat picture is posted, as `bio_updates`.
+# One of: off, topics, mirror.
+# picture_updates = "off"
 [chats.family]
 
 # The chat, in any of its address forms: a source chat, its mirror topic (with
@@ -542,6 +552,16 @@ receive_only = true
 # the mirror; `button`, by the "Mark read" button on the newest copy in its
 # topic. With read receipts off in WhatsApp, only your phone sees it read.
 # mark_read = []
+
+# Where a person's new bio is posted (plan 092): `off`, nowhere; `topics`
+# (default), in the chat's existing topic; `mirror`, also in a new topic for a
+# chat the routing rules mirror but that has none yet.
+# One of: off, topics, mirror.
+# bio_updates = "off"
+
+# Where a new chat picture is posted, as `bio_updates`.
+# One of: off, topics, mirror.
+# picture_updates = "off"
 [chats.whatsapp]
 
 # The chat, in any of its address forms: a source chat, its mirror topic (with
@@ -647,6 +667,16 @@ keep_mirror_deletes = true
 # the mirror; `button`, by the "Mark read" button on the newest copy in its
 # topic. With read receipts off in WhatsApp, only your phone sees it read.
 # mark_read = []
+
+# Where a person's new bio is posted (plan 092): `off`, nowhere; `topics`
+# (default), in the chat's existing topic; `mirror`, also in a new topic for a
+# chat the routing rules mirror but that has none yet.
+# One of: off, topics, mirror.
+# bio_updates = "off"
+
+# Where a new chat picture is posted, as `bio_updates`.
+# One of: off, topics, mirror.
+# picture_updates = "off"
 
 # Pin, mute and archive sync between a source chat and its mirror topic
 # (Telegram: a pinned topic, the topic's notifications, a closed topic). Muting

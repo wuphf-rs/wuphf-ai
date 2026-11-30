@@ -51,6 +51,8 @@ what it does when wuphf sends to it.
 | Pin, mute, archive sync | ✓ (mute: user session) | ✓ | ✓ | — |
 | Disappearing timers | — | ✓ | ✓ | — |
 | Chat profiles (title, picture, members) | topic names | ✓ | ✓ | titles |
+| Bios (a contact's About) | — | ✓ | ✓ | — |
+| Number changes (chat moves, note) | — | ✓ | ✓ | — |
 | Link the account from `setup` | ✓ | ✓ (QR or pair code) | ✓ (QR or pair code) | ✓ (cookies) |
 | Settings panel in chat | `/wuphf` | — | — | — |
 
