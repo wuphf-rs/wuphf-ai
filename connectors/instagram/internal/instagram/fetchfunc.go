@@ -101,7 +101,7 @@ func (h fetchMediaHandler) handle(ctx context.Context, call functions.Call) (fun
 		Caption: post.Caption.Text,
 	}
 	// A photo post with music (plan 089): the photo over the clip, as a video.
-	music, hasMusic, err := h.codec.musicFor(ctx, mediaID, shortcode, post)
+	music, hasMusic, err := h.codec.musicFor(ctx, mediaID, post)
 	if err != nil {
 		h.logger.Warn().Err(err).Str("shortcode", shortcode).Msg("Instagram photo fetched without its music")
 	}

@@ -52,7 +52,7 @@ Three things the owner saw on the mirror (2026-11-30):
   and labels it; `musicOf` reads `music_metadata` (licensed track or
   original sound). The web media API sends that object with every field
   null, so for a single photo `MediaCodec.musicFor` asks the app media API
-  (`AppAPI.FetchMedia`, `i.instagram.com/api/v1/media/<id>/info/`, the
+  (`AppAPI.FetchMusic`, `i.instagram.com/api/v1/media/<id>/info/`, the
   session the forwarded-comment lookup uses): one more request per shared
   single photo. `MediaCodec.WithStillVideos` composes through
   `functions.StillVideoMaker`, downloads the MP4 and stores it as the
@@ -86,3 +86,7 @@ Three things the owner saw on the mirror (2026-11-30):
   item names no audio either. The app media API names it in
   `original_sound_info` (`progressive_download_url`, 83 s, no clip window),
   the shape `musicOf` reads, so the connector now asks that API.
+- Its first deploy failed to decode the app response with messagix's web
+  types (the app API's `pk` is a number); `AppAPI.FetchMusic` now decodes
+  its own `appMediaInfo` (music_metadata, video_versions, carousel_media)
+  and tests run through it with the real response's id types.

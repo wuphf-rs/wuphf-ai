@@ -14,7 +14,6 @@ import (
 
 	"go.mau.fi/mautrix-meta/pkg/messagix/cookies"
 	"go.mau.fi/mautrix-meta/pkg/messagix/httpclient"
-	"go.mau.fi/mautrix-meta/pkg/messagix/responses"
 	"go.mau.fi/mautrix-meta/pkg/messagix/useragent"
 )
 
@@ -169,21 +168,39 @@ func (a *AppAPI) threadPage(ctx context.Context, threadLongID, cursor string) (*
 	return &page, nil
 }
 
-// FetchMedia reads a post from the app's media API. Unlike the web one, it
-// carries a photo post's music (plan 089), so MediaCodec asks it for that.
-// It satisfies MediaFetcher; shortcode is unused. mediaID may carry its
-// owner (<media>_<owner>).
-func (a *AppAPI) FetchMedia(ctx context.Context, mediaID, _ string) (*responses.FetchMediaResponse, error) {
+// appMediaInfo is the part of an app media API response the music lookup
+// reads. It is its own type: the app API's items differ in field types from
+// the web API's (pk is a number), so messagix's web types do not decode it.
+type appMediaInfo struct {
+	Items []struct {
+		MusicMetadata json.RawMessage   `json:"music_metadata"`
+		VideoVersions []json.RawMessage `json:"video_versions"`
+		CarouselMedia []json.RawMessage `json:"carousel_media"`
+	} `json:"items"`
+}
+
+// FetchMusic reads a single-photo post's music from the app's media API.
+// Unlike the web one, it names the track (plan 089). mediaID may carry its
+// owner (<media>_<owner>). A post that is not a single photo has none.
+func (a *AppAPI) FetchMusic(ctx context.Context, mediaID string) (postMusic, bool, error) {
 	mediaID, _, _ = strings.Cut(mediaID, "_")
 	if !isNumericID(mediaID) {
-		return nil, fmt.Errorf("media id %q is not numeric", mediaID)
+		return postMusic{}, false, fmt.Errorf("media id %q is not numeric", mediaID)
 	}
 	endpoint := fmt.Sprintf("%s/api/v1/media/%s/info/", a.baseURL, mediaID)
-	var media responses.FetchMediaResponse
+	var media appMediaInfo
 	if err := a.get(ctx, endpoint, "app media", &media); err != nil {
-		return nil, err
+		return postMusic{}, false, err
 	}
-	return &media, nil
+	if len(media.Items) == 0 {
+		return postMusic{}, false, nil
+	}
+	item := media.Items[0]
+	if len(item.VideoVersions) > 0 || len(item.CarouselMedia) > 0 {
+		return postMusic{}, false, nil
+	}
+	music, ok := parseMusic(item.MusicMetadata)
+	return music, ok, nil
 }
 
 // get decodes one app API GET into out; what names it in errors.

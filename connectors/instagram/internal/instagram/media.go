@@ -48,7 +48,7 @@ type MediaCodec struct {
 	stills StillVideoMaker
 	// musicFetcher, when set, is asked for a single photo's music, which
 	// fetcher (the web API) leaves out.
-	musicFetcher MediaFetcher
+	musicFetcher MusicFetcher
 }
 
 func NewMediaCodec(broker MediaBroker, doer HTTPDoer, fetcher MediaFetcher) MediaCodec {
@@ -65,7 +65,7 @@ func (m MediaCodec) WithStillVideos(stills StillVideoMaker) MediaCodec {
 // WithMusicFetcher reads a shared single photo's music from fetcher (the app
 // API: one more request per such share). Without it a photo's music is read
 // off the web API's item, which names none.
-func (m MediaCodec) WithMusicFetcher(fetcher MediaFetcher) MediaCodec {
+func (m MediaCodec) WithMusicFetcher(fetcher MusicFetcher) MediaCodec {
 	m.musicFetcher = fetcher
 	return m
 }
@@ -161,7 +161,7 @@ func (m MediaCodec) resolveShare(ctx context.Context, ref mediaRef) (mediaRef, s
 		ref.url = best
 		ref.metadata.Kind = kind
 	}
-	music, hasMusic, musicErr := m.musicFor(ctx, ref.share.mediaID, ref.share.shortcode, item)
+	music, hasMusic, musicErr := m.musicFor(ctx, ref.share.mediaID, item)
 	if hasMusic {
 		ref.music = &music
 	}

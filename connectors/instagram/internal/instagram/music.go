@@ -68,9 +68,9 @@ func isSinglePhoto(item *responses.Items) bool {
 	return item != nil && len(item.VideoVersions) == 0 && len(item.CarouselMedia) == 0
 }
 
-// musicOf is the music of a single-photo post, as a media API item names it.
-// The web API names none (music_metadata's fields are null); the app API's
-// item does, so MediaCodec.musicFor asks it.
+// musicOf is the music of a single-photo post, as a web media API item names
+// it. The web API names none (music_metadata's fields are null), so
+// MediaCodec.musicFor then asks the app API (MusicFetcher).
 func musicOf(item *responses.Items) (postMusic, bool) {
 	if !isSinglePhoto(item) || item.MusicMetadata == nil {
 		return postMusic{}, false
@@ -79,8 +79,14 @@ func musicOf(item *responses.Items) (postMusic, bool) {
 	if err != nil {
 		return postMusic{}, false
 	}
+	return parseMusic(raw)
+}
+
+// parseMusic reads the clip a post's music_metadata (raw JSON, either API's)
+// names; there is none when it names no downloadable track.
+func parseMusic(raw []byte) (postMusic, bool) {
 	var metadata musicMetadata
-	if err := json.Unmarshal(raw, &metadata); err != nil {
+	if len(raw) == 0 || json.Unmarshal(raw, &metadata) != nil {
 		return postMusic{}, false
 	}
 	if info := metadata.MusicInfo; info != nil && info.MusicAssetInfo.ProgressiveDownloadURL != "" {
@@ -117,19 +123,21 @@ func clipMs(startMs, overlapMs, trackMs int64) uint32 {
 // musicFor is the music of a fetched post: read off item, else, for a single
 // photo, off the app API's copy of it. The error is a failed app lookup; the
 // post then arrives without music.
-func (m MediaCodec) musicFor(ctx context.Context, mediaID, shortcode string, item *responses.Items) (postMusic, bool, error) {
+func (m MediaCodec) musicFor(ctx context.Context, mediaID string, item *responses.Items) (postMusic, bool, error) {
 	if music, ok := musicOf(item); ok || !isSinglePhoto(item) || m.musicFetcher == nil {
 		return music, ok, nil
 	}
-	response, err := m.musicFetcher.FetchMedia(ctx, mediaID, shortcode)
+	music, ok, err := m.musicFetcher.FetchMusic(ctx, mediaID)
 	if err != nil {
 		return postMusic{}, false, fmt.Errorf("look up the post's music: %w", err)
 	}
-	if response == nil || len(response.Items) == 0 {
-		return postMusic{}, false, nil
-	}
-	music, ok := musicOf(response.Items[0])
 	return music, ok, nil
+}
+
+// MusicFetcher looks up a single-photo post's music by media id; *AppAPI
+// satisfies it.
+type MusicFetcher interface {
+	FetchMusic(ctx context.Context, mediaID string) (postMusic, bool, error)
 }
 
 // clampMs keeps a millisecond count in a uint32; a negative one is 0.
