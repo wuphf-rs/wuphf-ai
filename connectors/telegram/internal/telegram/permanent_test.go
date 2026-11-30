@@ -14,6 +14,19 @@ func TestTelegramPermanentClassifiesRPCErrors(t *testing.T) {
 	if !telegramPermanent(&tgerr.Error{Code: 400, Type: "CHANNEL_INVALID"}) {
 		t.Fatal("telegramPermanent() = false for RPC 400, want true")
 	}
+	// The account may not: an edit of another account's message, as the
+	// edit path wraps it, and a chat it cannot write in.
+	authorRequired := fmt.Errorf("edit Telegram message: %w", &tgerr.Error{Code: 403, Type: "MESSAGE_AUTHOR_REQUIRED"})
+	for _, err := range []error{authorRequired, &tgerr.Error{Code: 403, Type: "CHAT_WRITE_FORBIDDEN"}} {
+		if !telegramPermanent(err) {
+			t.Fatalf("telegramPermanent(%v) = false, want true", err)
+		}
+	}
+	for _, err := range []error{&tgerr.Error{Code: 500, Type: "INTERNAL"}, &tgerr.Error{Code: 401, Type: "AUTH_KEY_UNREGISTERED"}} {
+		if telegramPermanent(err) {
+			t.Fatalf("telegramPermanent(%v) = true, want false", err)
+		}
+	}
 	if telegramPermanent(&tgerr.Error{Code: 420, Type: "FLOOD_WAIT"}) {
 		t.Fatal("telegramPermanent() = true for RPC 420 flood wait, want false")
 	}
