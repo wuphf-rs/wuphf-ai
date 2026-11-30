@@ -51,13 +51,17 @@ let
         "threads"
         "topicCreate"
         "disappearingTimers"
+        "stickerPacks"
       ];
     };
     whatsapp-rust = {
       description = "WhatsApp connector (whatsapp-rust)";
       binary = "wuphf-whatsapp-rust";
       platform = "whatsapp";
-      flags = [ "disappearingTimers" ];
+      flags = [
+        "disappearingTimers"
+        "stickerPacks"
+      ];
     };
     instagram = {
       description = "Instagram connector";
@@ -76,10 +80,12 @@ let
     mediaconv = {
       description = "media converter";
       binary = "wuphf-mediaconv";
-      # Stickers between platforms; a photo over music as a video (plan 089).
+      # Stickers between platforms; a photo over music as a video (plan 089);
+      # a whole sticker pack made ready for WhatsApp (plan 090).
       functions = [
         "media.convert"
         "media.still_video"
+        "media.sticker_pack"
       ];
       # It runs ffmpeg and ImageMagick.
       writeExecute = true;
@@ -99,6 +105,10 @@ let
     disappearingTimers = {
       key = "supports_disappearing_timers";
       description = "Stamp chats' disappearing-message timers on what it sends (WhatsApp).";
+    };
+    stickerPacks = {
+      key = "supports_sticker_packs";
+      description = "Send a whole sticker pack as WhatsApp's installable pack (`/pack` on Telegram).";
     };
   };
 
@@ -284,7 +294,7 @@ let
         functions = mkOption {
           type = types.listOf types.str;
           default = kind.functions;
-          defaultText = lib.literalMD "what its kind serves (mediaconv: `media.convert`, `media.still_video`)";
+          defaultText = lib.literalMD "what its kind serves (mediaconv: `media.convert`, `media.still_video`, `media.sticker_pack`)";
           description = "The function names it may register.";
         };
       }

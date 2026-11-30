@@ -26,6 +26,7 @@ pub struct InboundMedia<'a> {
 pub fn inbound_media(base: &wa::Message) -> Option<InboundMedia<'_>> {
     use pb::attachment::Kind;
     let described = |kind: Kind, mime: &Option<String>, length: Option<u64>| pb::MediaMetadata {
+        emojis: Vec::new(),
         kind: kind.into(),
         file_name: None,
         mime_type: present(mime),
@@ -185,6 +186,7 @@ mod tests {
         use pb::attachment::Kind;
         let expected =
             |kind: Kind, mime: &str, file_name: Option<&str>, animated: bool| pb::MediaMetadata {
+                emojis: Vec::new(),
                 kind: kind.into(),
                 file_name: file_name.map(str::to_owned),
                 mime_type: Some(mime.into()),

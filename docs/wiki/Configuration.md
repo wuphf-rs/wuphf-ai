@@ -1,4 +1,4 @@
-# Configuration
+`supports_disappearing_timers` (matching the core); `supports_sticker_packs` (matching the core; needs mediaconv's `media.sticker_pack`); `[sticker_metadata]` (pack name, author, link). |# Configuration
 
 Every part reads one TOML file, and the secrets come from environment
 variables. This page explains how that fits together, then every section of
@@ -124,6 +124,7 @@ token_env = "WUPHF_CONNECTOR_TELEGRAM_MAIN_TOKEN"
 supports_threads = true               # Telegram only: it can post into topics
 supports_topic_create = true          # … and create them
 # supports_disappearing_timers = true # WhatsApp: must match the connector's own setting
+# supports_sticker_packs = true       # WhatsApp: send a Telegram /pack as packs; must match too
 owner_ids = ["704338780"]             # your account on this platform
 ```
 
@@ -280,7 +281,7 @@ delete_mode = "tombstone"       # revoke or tombstone
 [[functions.providers]]
 id = "mediaconv"
 token_env = "WUPHF_PROVIDER_MEDIACONV_TOKEN"
-functions = ["media.convert", "media.still_video"]
+functions = ["media.convert", "media.still_video", "media.sticker_pack"]
 
 [[functions.providers]]           # only for wuphf-misc's Instagram downloader
 id = "instagram-main"
@@ -403,3 +404,10 @@ Everything else (`listen`, `database_url`, the connectors, tokens,
   catch-all.
 - **Two WhatsApp accounts:** two connectors with different ids, tokens and
   session files, and a rule each.
+- **A whole Telegram sticker set to WhatsApp:** in the topic that mirrors the
+  WhatsApp chat, reply `/pack` to any sticker of the set. The chat gets it as
+  installable packs (60 stickers each, "Title (1/2)"…), which the recipient
+  adds with a tap. Needs `supports_sticker_packs` on the WhatsApp connector
+  and in its `[[connectors]]` entry (NixOS: `stickerPacks = true`), and
+  wuphf-mediaconv serving `media.sticker_pack`. A target without packs gets
+  the set's link instead.

@@ -5,7 +5,8 @@ use wuphf_model::{
     Action, Attachment, AttachmentKind, ChatAddress, ChatFilter, ChatRef, ChatUpdate, Connector,
     ConnectorCapabilities, DisappearingTimer, Dispatch, DispatchAck, IgnoreReason, MediaBlob,
     MediaId, MessageAuthor, NewMessage, NoticeKind, OWNER_AUTHOR, OwnerMessage, Platform,
-    ReactorReaction, ReceiptKind, Rule, RuleId, RuleKind, SourceAddress, SpanTarget, TextSpan,
+    ReactorReaction, ReceiptKind, Rule, RuleId, RuleKind, SourceAddress, SpanTarget, StickerPack,
+    Target, TextSpan,
 };
 use wuphf_model::{ChatSelector, ChatSettings, ChatSettingsBlock, ChatStatePolicy};
 use wuphf_storage::{
@@ -27,6 +28,7 @@ fn connectors() -> Vec<Connector> {
             id: ConnectorId(TELEGRAM.into()),
             platform: Platform::Telegram,
             capabilities: ConnectorCapabilities {
+                supports_sticker_packs: false,
                 supports_threads: true,
                 supports_topic_create: true,
                 supports_disappearing_timers: false,
@@ -103,6 +105,7 @@ fn event_in(
             chat_title: Some("Title".into()),
         },
         payload: EventKind::NewMessage(NewMessage {
+            sticker_pack: None,
             spans: Default::default(),
             native_id: native_id.into(),
             author_id: "alice".into(),
@@ -651,6 +654,7 @@ async fn migrated_address_resolves_to_the_same_endpoint() {
 async fn rejects_unknown_or_modified_media_before_claiming_event() {
     let core = core(vec![direct_rule()]);
     let attachment = Attachment {
+        emojis: Vec::new(),
         media_id: MediaId::new(),
         kind: AttachmentKind::Image,
         file_name: Some("photo.jpg".into()),
@@ -1265,6 +1269,7 @@ async fn owner_message_media_ids_carry_the_stored_attachments_to_every_copy() {
         (AttachmentKind::Image, "2.jpg"),
     ] {
         let attachment = Attachment {
+            emojis: Vec::new(),
             media_id: MediaId::new(),
             kind,
             file_name: Some(name.into()),
@@ -1843,6 +1848,7 @@ async fn a_link_notice_shows_its_stored_qr_and_every_round_is_sent() {
     let core = notifying_core();
     let whatsapp = ConnectorId(WHATSAPP.into());
     let qr = Attachment {
+        emojis: Vec::new(),
         media_id: MediaId::new(),
         kind: AttachmentKind::Image,
         file_name: Some("qr.png".into()),
@@ -2637,6 +2643,7 @@ async fn group_profile(core: &Core<InMemoryStorage>) -> wuphf_model::ChatProfile
 /// Upload a picture the way a connector does, returning its attachment.
 async fn upload_photo(core: &Core<InMemoryStorage>, bytes: &[u8]) -> Attachment {
     let attachment = Attachment {
+        emojis: Vec::new(),
         media_id: MediaId::new(),
         kind: AttachmentKind::Image,
         file_name: Some("avatar.jpg".into()),
@@ -6080,4 +6087,139 @@ async fn spans_that_do_not_fit_the_text_are_dropped() {
         panic!("should send");
     };
     assert_eq!(message.spans, vec![mention(4, 4, "2@s.whatsapp.net")]);
+}
+
+// Whole sticker packs (plan 090).
+
+/// The test connectors, with WhatsApp sending sticker packs when `capable`.
+fn pack_core(capable: bool) -> Core<InMemoryStorage> {
+    let mut connectors = connectors();
+    connectors[0].capabilities.supports_sticker_packs = capable;
+    let config = RoutingConfig::new(vec![direct_rule()], connectors);
+    Core::new(Arc::new(InMemoryStorage::default()), Arc::new(config))
+}
+
+fn pack_sticker() -> Attachment {
+    Attachment {
+        media_id: MediaId::new(),
+        kind: AttachmentKind::Sticker,
+        file_name: Some("sticker.tgs".into()),
+        mime_type: Some("application/x-tgsticker".into()),
+        size_bytes: None,
+        animated: true,
+        emojis: vec!["😺".into()],
+    }
+}
+
+/// A whole pack sent in the direct rule's Telegram topic, with `stickers`.
+fn pack_event(native_id: &str, stickers: Vec<Attachment>) -> Event {
+    let mut event = event_in(TELEGRAM, "-100123", Some("12"), native_id, None);
+    let EventKind::NewMessage(message) = &mut event.payload else {
+        unreachable!("event_in makes a new message");
+    };
+    message.text = Some("Sticker pack: Cats\nhttps://t.me/addstickers/cats".into());
+    message.attachments = stickers;
+    message.sticker_pack = Some(Box::new(StickerPack {
+        pack_id: "42".into(),
+        title: "Cats".into(),
+        url: Some("https://t.me/addstickers/cats".into()),
+    }));
+    event
+}
+
+/// The one send a pack from Telegram makes into the WhatsApp chat.
+async fn routed_pack(
+    core: &Core<InMemoryStorage>,
+    stickers: Vec<Attachment>,
+) -> wuphf_model::Message {
+    core.ingest(event(WHATSAPP, "12345@s.whatsapp.net", "wa-1", None))
+        .await
+        .unwrap();
+    for sticker in &stickers {
+        let blob = MediaBlob {
+            attachment: sticker.clone(),
+            bytes: b"sticker".to_vec(),
+        };
+        core.storage.put_media(blob, 1).await.unwrap();
+    }
+    let outcome = core.ingest(pack_event("tg-1", stickers)).await.unwrap();
+    let dispatches = outcome.dispatches();
+    assert_eq!(dispatches.len(), 1, "{outcome:?}");
+    assert_eq!(dispatches[0].to.connector_id, ConnectorId(WHATSAPP.into()));
+    let Action::Send { message, .. } = &dispatches[0].action else {
+        panic!("expected a send, got {:?}", dispatches[0].action);
+    };
+    message.clone()
+}
+
+#[tokio::test]
+async fn a_sticker_pack_goes_whole_to_a_connector_that_sends_packs() {
+    let stickers = vec![pack_sticker(), pack_sticker()];
+    let message = routed_pack(&pack_core(true), stickers.clone()).await;
+    assert_eq!(
+        message
+            .sticker_pack
+            .as_ref()
+            .map(|pack| pack.title.as_str()),
+        Some("Cats")
+    );
+    assert_eq!(message.attachments, stickers);
+    assert_eq!(message.attachments[0].emojis, vec!["😺".to_owned()]);
+}
+
+#[tokio::test]
+async fn a_sticker_pack_goes_as_its_text_to_a_connector_that_cannot_send_packs() {
+    let message = routed_pack(&pack_core(false), vec![pack_sticker(), pack_sticker()]).await;
+    assert_eq!(message.sticker_pack, None);
+    assert!(message.attachments.is_empty(), "{:?}", message.attachments);
+    assert_eq!(
+        message.text.as_deref(),
+        Some("Sticker pack: Cats\nhttps://t.me/addstickers/cats")
+    );
+}
+
+#[tokio::test]
+async fn a_pack_without_stickers_is_a_plain_message() {
+    let message = routed_pack(&pack_core(true), Vec::new()).await;
+    assert_eq!(message.sticker_pack, None);
+}
+
+#[test]
+fn a_pack_without_text_falls_back_to_its_title() {
+    let mut connectors = connectors();
+    connectors[0].capabilities.supports_sticker_packs = false;
+    let routing = RoutingConfig::new(vec![direct_rule()], connectors);
+    let mut message = wuphf_model::Message::from_inbound(
+        match pack_event("tg-1", vec![pack_sticker()]).payload {
+            EventKind::NewMessage(message) => NewMessage {
+                text: None,
+                ..message
+            },
+            _ => unreachable!(),
+        },
+        ConversationId::new(),
+        None,
+    );
+    message.text = None;
+    let dispatch = Dispatch::new(
+        Target {
+            endpoint_id: EndpointId::new(),
+            connector_id: ConnectorId(WHATSAPP.into()),
+            address: ChatAddress::new("12345@s.whatsapp.net", None),
+            create_thread: None,
+        },
+        message.conversation_id,
+        Action::Send {
+            message,
+            reply: None,
+            disappearing: None,
+        },
+        None,
+    );
+    let fitted = crate::sticker_packs::fit_sticker_pack(&routing, dispatch);
+    let Action::Send { message, .. } = fitted.action else {
+        unreachable!("a send stays a send");
+    };
+    assert_eq!(message.text.as_deref(), Some("Sticker pack: Cats"));
+    assert!(message.attachments.is_empty());
 }

@@ -17,6 +17,11 @@ pub struct ConnectorCapabilities {
     /// timer on sends only to connectors that declare it.
     #[serde(default)]
     pub supports_disappearing_timers: bool,
+    /// The connector sends a whole sticker pack as the platform's
+    /// installable pack (plan 090); the core sends packs only to such
+    /// connectors.
+    #[serde(default)]
+    pub supports_sticker_packs: bool,
 }
 
 /// A connector's report that a dispatch can never succeed, so the core should

@@ -70,6 +70,16 @@ pub struct Config {
     #[serde(default)]
     #[botconf(example = true)]
     pub supports_disappearing_timers: bool,
+    /// Send a whole sticker pack (a Telegram `/pack`, plan 090) as
+    /// WhatsApp's installable pack, made ready by the core's
+    /// `media.sticker_pack` provider (wuphf-mediaconv).
+    ///
+    /// Part of the registration, so it must match `supports_sticker_packs` in
+    /// the core's `[[connectors]]` entry for this connector: when only one
+    /// side sets it, the core refuses the connector.
+    #[serde(default)]
+    #[botconf(example = true)]
+    pub supports_sticker_packs: bool,
     /// Which WhatsApp client the session registers as. Both pair as an Android
     /// client, so WhatsApp delivers view-once media, which it withholds from a
     /// web companion; they differ only in the account type they match.

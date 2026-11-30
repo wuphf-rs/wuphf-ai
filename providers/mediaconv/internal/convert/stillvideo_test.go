@@ -4,6 +4,8 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"errors"
+	"slices"
 	"testing"
 
 	"github.com/wuphf-rs/wuphf-ai/connectors/shared/functions"
@@ -42,5 +44,58 @@ func TestStillVideoNeedsTwoMediaIDs(t *testing.T) {
 	t.Parallel()
 	handle := StillVideoFunction(&memoryBroker{stored: map[string][]byte{}}, 1, 0).Handle
 	_, err := handle(context.Background(), functions.Call{MediaIDs: []string{"img"}})
+	requireCode(t, err, wuphfpb.CallErrorCode_CALL_ERROR_CODE_INVALID_ARGUMENT)
+}
+
+func TestAStickerPackKeepsWhatItCanMake(t *testing.T) {
+	t.Parallel()
+	broker := &memoryBroker{stored: map[string][]byte{"a": []byte("tgs"), "b": []byte("broken"), "c": []byte("webp")}}
+	var exts []string
+	handler := stickerPackHandler{
+		media: broker,
+		sticker: func(_ context.Context, src []byte, ext string) ([]byte, bool, error) {
+			exts = append(exts, ext)
+			if string(src) == "broken" {
+				return nil, false, errors.New("cannot decode")
+			}
+			return append([]byte("square-"), src...), ext == ".tgs", nil
+		},
+		cover: func(_ context.Context, sticker []byte) ([]byte, error) {
+			return append([]byte("cover-"), sticker...), nil
+		},
+		thumbnail: func(_ context.Context, sticker []byte) ([]byte, error) { return []byte("jpeg"), nil },
+	}
+	args, _ := json.Marshal(functions.MediaStickerPackArgs{Stickers: []functions.MediaStickerPackSticker{
+		{MimeType: "application/x-tgsticker"}, {MimeType: "video/webm"}, {MimeType: "image/webp"},
+	}})
+	result, err := handler.handle(context.Background(), functions.Call{Args: args, MediaIDs: []string{"a", "b", "c"}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	body := result.Body.(functions.MediaStickerPackResult)
+	if !slices.Equal(body.Kept, []int{0, 2}) || !slices.Equal(body.Animated, []bool{true, false}) {
+		t.Fatalf("kept %v animated %v", body.Kept, body.Animated)
+	}
+	if !slices.Equal(exts, []string{".tgs", ".webm", ".webp"}) {
+		t.Fatalf("decoded as %v", exts)
+	}
+	// The kept stickers, then the cover and the thumbnail of the first.
+	var stored []string
+	for _, id := range result.MediaIDs {
+		stored = append(stored, string(broker.stored[id]))
+	}
+	if !slices.Equal(stored, []string{"square-tgs", "square-webp", "cover-square-tgs", "jpeg"}) {
+		t.Fatalf("stored %q", stored)
+	}
+	if !broker.uploaded[0].GetAnimated() || broker.uploaded[0].GetKind() != wuphfpb.Attachment_KIND_STICKER || broker.uploaded[3].GetMimeType() != "image/jpeg" {
+		t.Fatalf("uploaded as %+v", broker.uploaded)
+	}
+}
+
+func TestAStickerPackNeedsOneEntryPerSticker(t *testing.T) {
+	t.Parallel()
+	handle := StickerPackFunction(&memoryBroker{stored: map[string][]byte{}}, 1, 0).Handle
+	args, _ := json.Marshal(functions.MediaStickerPackArgs{Stickers: []functions.MediaStickerPackSticker{{}}})
+	_, err := handle(context.Background(), functions.Call{Args: args, MediaIDs: []string{"a", "b"}})
 	requireCode(t, err, wuphfpb.CallErrorCode_CALL_ERROR_CODE_INVALID_ARGUMENT)
 }

@@ -48,6 +48,7 @@ fn registrations_with(whatsapp_timers: bool) -> Vec<Connector> {
             id: ConnectorId(TG.into()),
             platform: Platform::Telegram,
             capabilities: ConnectorCapabilities {
+                supports_sticker_packs: false,
                 supports_threads: true,
                 supports_topic_create: true,
                 supports_disappearing_timers: false,
@@ -142,6 +143,7 @@ impl Harness {
 
 fn sdk_client(address: &str) -> Client {
     Client::new(Options {
+        supports_sticker_packs: false,
         core_address: address.to_owned(),
         connector_id: TG.into(),
         platform: pb::Platform::Telegram,
@@ -165,6 +167,7 @@ fn wa_event(native_id: &str, text: &str) -> Event {
             chat_title: None,
         },
         payload: EventKind::NewMessage(NewMessage {
+            sticker_pack: None,
             spans: Default::default(),
             native_id: native_id.into(),
             author_id: "sender".into(),
@@ -350,6 +353,7 @@ async fn inbound_event_frames_are_forwarded_to_the_core() {
     let wa_session = tokio::spawn({
         let cancel = wa_cancel.clone();
         let client = Client::new(Options {
+            supports_sticker_packs: false,
             core_address: harness.address.clone(),
             connector_id: WA.into(),
             platform: pb::Platform::Whatsapp,
@@ -372,6 +376,7 @@ async fn inbound_event_frames_are_forwarded_to_the_core() {
         .send(pb::ClientFrame {
             body: Some(pb::client_frame::Body::MessageCreate(
                 pb::MessageCreateEvent {
+                    sticker_pack: None,
                     spans: Default::default(),
                     chat_id: "wa-chat".into(),
                     thread_id: None,
@@ -431,6 +436,7 @@ async fn the_registration_carries_the_disappearing_capability() {
     let session = tokio::spawn({
         let cancel = cancel.clone();
         let client = Client::new(Options {
+            supports_sticker_packs: false,
             core_address: harness.address.clone(),
             connector_id: WA.into(),
             platform: pb::Platform::Whatsapp,

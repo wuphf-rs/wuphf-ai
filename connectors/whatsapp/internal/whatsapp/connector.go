@@ -41,6 +41,7 @@ type sessionDeps struct {
 	container *sqlstore.Container
 	media     *coreclient.MediaClient
 	converter functions.MediaConverter
+	packs     functions.StickerPackMaker
 	runtime   *settings.Connection[config.Runtime]
 	inputs    chan *wuphfpb.ClientFrame
 	linked    *linkedSender
@@ -113,11 +114,14 @@ func (c Connector) Run(ctx context.Context) error {
 		container: container,
 		media:     media,
 		converter: converter,
-		runtime:   runtime,
-		inputs:    inputs,
-		linked:    &linkedSender{},
-		linking:   newLinking(inputs, media, c.cfg.ResolvedLoginMethod(), c.logger),
-		client:    &linkedClient{},
+		// A whole sticker pack's stickers are made ready by the core's
+		// media.sticker_pack provider (plan 090).
+		packs:   functions.StickerPackMaker{Functions: fns, Media: media, Timeout: stickerPackTimeout},
+		runtime: runtime,
+		inputs:  inputs,
+		linked:  &linkedSender{},
+		linking: newLinking(inputs, media, c.cfg.ResolvedLoginMethod(), c.logger),
+		client:  &linkedClient{},
 	}
 
 	// The core session starts first, so the codes of a pairing reach the owner.
@@ -133,6 +137,7 @@ func (c Connector) Run(ctx context.Context) error {
 			SupportsThreads:            c.cfg.SupportsThreads,
 			SupportsTopicCreate:        c.cfg.SupportsTopicCreate,
 			SupportsDisappearingTimers: c.cfg.SupportsDisappearingTimers,
+			SupportsStickerPacks:       c.cfg.SupportsStickerPacks,
 			Settings:                   runtime.Declaration,
 			// The settings panel's buttons on this connector's section.
 			Commands: newCommands(ctx, deps.client.fetcher, deps.linking, c.logger),
@@ -272,7 +277,7 @@ func (c Connector) runSession(ctx context.Context, deps sessionDeps) error {
 	// Online only around the owner's sends (plan 087 phase 4).
 	window := newActiveWindow(client, c.logger)
 	defer window.stop()
-	sender := NewSender(client, deps.media, deps.converter, addresses, deps.runtime.Live).WithPresence(window).WithUnread(unread).WithTypingWatch(watch)
+	sender := NewSender(client, deps.media, deps.converter, addresses, deps.runtime.Live).WithPresence(window).WithUnread(unread).WithTypingWatch(watch).WithStickerPacks(deps.packs)
 	if c.cfg.SupportsDisappearingTimers {
 		sender = sender.WithTimers(newTimerSource(client, inputs, ctx))
 	}

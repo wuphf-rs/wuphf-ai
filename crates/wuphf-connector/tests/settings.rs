@@ -406,6 +406,7 @@ async fn the_registration_carries_the_declaration() {
     });
     let declaration = wuphf_connector::settings::declare(&base()).unwrap();
     let client = Client::new(Options {
+        supports_sticker_packs: false,
         core_address: address,
         connector_id: CONNECTOR.into(),
         platform: pb::Platform::Whatsapp,

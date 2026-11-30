@@ -98,6 +98,7 @@ impl botconf::Schema for WuphfSchema {
                     .parse::<Platform>()
                     .map_err(|error| error.to_string())?,
                 capabilities: ConnectorCapabilities {
+                    supports_sticker_packs: connector.supports_sticker_packs,
                     supports_threads: connector.supports_threads,
                     supports_topic_create: connector.supports_topic_create,
                     supports_disappearing_timers: connector.supports_disappearing_timers,

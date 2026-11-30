@@ -16,6 +16,7 @@ fn connectors() -> Vec<Connector> {
             id: id(TG),
             platform: Platform::Telegram,
             capabilities: ConnectorCapabilities {
+                supports_sticker_packs: false,
                 supports_threads: true,
                 supports_topic_create: true,
                 supports_disappearing_timers: false,

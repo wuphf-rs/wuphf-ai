@@ -80,6 +80,7 @@ pub struct Configuration {
             "platform": "whatsapp",
             "token_env": "WUPHF_CONNECTOR_WHATSAPP_MAIN_TOKEN",
             "supports_disappearing_timers": true,
+            "supports_sticker_packs": true,
         },
         {
             "id": "instagram-main",
@@ -529,6 +530,12 @@ pub struct ConnectorConfiguration {
     /// the registration, so it must match the connector's own config.
     #[serde(default)]
     pub supports_disappearing_timers: bool,
+    /// The connector sends a whole sticker pack as the platform's installable
+    /// pack (plan 090: WhatsApp); the core sends packs only to such
+    /// connectors and the rest get the pack's link. Part of the registration,
+    /// so it must match the connector's own config.
+    #[serde(default)]
+    pub supports_sticker_packs: bool,
     /// Platform user ids of the owner on this connector, as the connector
     /// reports actors (e.g. "704338780" for a Telegram user). Settings
     /// requests a connector makes on behalf of anyone else are refused.

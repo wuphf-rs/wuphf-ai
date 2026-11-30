@@ -100,9 +100,11 @@ and unsetting it goes back to the file's value. See
 ## Remote functions
 
 Heavy or platform-specific work runs as **functions** served by separate
-**providers**: `media.convert@1` (converting animated stickers) and
-`media.still_video@1` (an Instagram photo post with music as a video), served
+**providers**: `media.convert@1` (converting animated stickers),
+`media.still_video@1` (an Instagram photo post with music as a video) and
+`media.sticker_pack@1` (a whole sticker pack made ready for WhatsApp), served
 by `wuphf-mediaconv`, and `instagram.fetch_media@1` (served by the Instagram
 connector, used by wuphf-misc). Providers connect to the core, which brokers
 the calls. When no provider is running, the caller falls back: a sticker is
-sent static or as a file, a photo with music as the photo.
+sent static or as a file, a photo with music as the photo; a sticker pack is
+not sent (its dispatch fails).

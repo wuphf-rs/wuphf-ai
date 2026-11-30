@@ -205,8 +205,13 @@ type Capabilities struct {
 	// sends, and reports the timers it observes. The core fills
 	// MessageCreateDispatch.disappearing only for connectors that declare it.
 	SupportsDisappearingTimers bool `protobuf:"varint,3,opt,name=supports_disappearing_timers,json=supportsDisappearingTimers,proto3" json:"supports_disappearing_timers,omitempty"`
-	unknownFields              protoimpl.UnknownFields
-	sizeCache                  protoimpl.SizeCache
+	// The connector sends a whole sticker pack as the platform's installable
+	// pack (plan 090). The core sends a pack (MessageCreateDispatch.
+	// sticker_pack, with its stickers) only to connectors that declare it;
+	// others get the message's text alone.
+	SupportsStickerPacks bool `protobuf:"varint,4,opt,name=supports_sticker_packs,json=supportsStickerPacks,proto3" json:"supports_sticker_packs,omitempty"`
+	unknownFields        protoimpl.UnknownFields
+	sizeCache            protoimpl.SizeCache
 }
 
 func (x *Capabilities) Reset() {
@@ -256,6 +261,13 @@ func (x *Capabilities) GetSupportsTopicCreate() bool {
 func (x *Capabilities) GetSupportsDisappearingTimers() bool {
 	if x != nil {
 		return x.SupportsDisappearingTimers
+	}
+	return false
+}
+
+func (x *Capabilities) GetSupportsStickerPacks() bool {
+	if x != nil {
+		return x.SupportsStickerPacks
 	}
 	return false
 }
@@ -603,7 +615,9 @@ type Attachment struct {
 	// render motion natively — e.g. a WhatsApp animated sticker becomes a Telegram
 	// WebM video sticker rather than a still frame — since the mime type alone
 	// cannot distinguish a static from an animated WebP, or a GIF from a video.
-	Animated      bool `protobuf:"varint,6,opt,name=animated,proto3" json:"animated,omitempty"`
+	Animated bool `protobuf:"varint,6,opt,name=animated,proto3" json:"animated,omitempty"`
+	// A sticker's emojis, as its platform names them (plan 090).
+	Emojis        []string `protobuf:"bytes,7,rep,name=emojis,proto3" json:"emojis,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -678,6 +692,13 @@ func (x *Attachment) GetAnimated() bool {
 		return x.Animated
 	}
 	return false
+}
+
+func (x *Attachment) GetEmojis() []string {
+	if x != nil {
+		return x.Emojis
+	}
+	return nil
 }
 
 // A range of a message's text that links somewhere (plan 089). The text is
@@ -911,6 +932,7 @@ type MediaMetadata struct {
 	MimeType      *string                `protobuf:"bytes,3,opt,name=mime_type,json=mimeType,proto3,oneof" json:"mime_type,omitempty"`
 	SizeBytes     *uint64                `protobuf:"varint,4,opt,name=size_bytes,json=sizeBytes,proto3,oneof" json:"size_bytes,omitempty"`
 	Animated      bool                   `protobuf:"varint,5,opt,name=animated,proto3" json:"animated,omitempty"`
+	Emojis        []string               `protobuf:"bytes,6,rep,name=emojis,proto3" json:"emojis,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -980,6 +1002,13 @@ func (x *MediaMetadata) GetAnimated() bool {
 	return false
 }
 
+func (x *MediaMetadata) GetEmojis() []string {
+	if x != nil {
+		return x.Emojis
+	}
+	return nil
+}
+
 // A chat's mute: 0 = not muted, -1 = muted forever, otherwise the end in Unix
 // seconds. A mute whose end has passed is reported as 0.
 type MuteState struct {
@@ -1026,15 +1055,81 @@ func (x *MuteState) GetMutedUntil() int64 {
 	return 0
 }
 
+// A whole sticker pack sent as one message (plan 090). The message's
+// attachments are its stickers, in order.
+type StickerPack struct {
+	state protoimpl.MessageState `protogen:"open.v1"`
+	// The pack's stable id on its source platform (a Telegram set id), so the
+	// same pack sent twice is recognised as the same pack.
+	PackId string `protobuf:"bytes,1,opt,name=pack_id,json=packId,proto3" json:"pack_id,omitempty"`
+	Title  string `protobuf:"bytes,2,opt,name=title,proto3" json:"title,omitempty"`
+	// Where the pack lives on its platform (https://t.me/addstickers/<name>).
+	Url           *string `protobuf:"bytes,3,opt,name=url,proto3,oneof" json:"url,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *StickerPack) Reset() {
+	*x = StickerPack{}
+	mi := &file_common_proto_msgTypes[12]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *StickerPack) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*StickerPack) ProtoMessage() {}
+
+func (x *StickerPack) ProtoReflect() protoreflect.Message {
+	mi := &file_common_proto_msgTypes[12]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use StickerPack.ProtoReflect.Descriptor instead.
+func (*StickerPack) Descriptor() ([]byte, []int) {
+	return file_common_proto_rawDescGZIP(), []int{12}
+}
+
+func (x *StickerPack) GetPackId() string {
+	if x != nil {
+		return x.PackId
+	}
+	return ""
+}
+
+func (x *StickerPack) GetTitle() string {
+	if x != nil {
+		return x.Title
+	}
+	return ""
+}
+
+func (x *StickerPack) GetUrl() string {
+	if x != nil && x.Url != nil {
+		return *x.Url
+	}
+	return ""
+}
+
 var File_common_proto protoreflect.FileDescriptor
 
 const file_common_proto_rawDesc = "" +
 	"\n" +
-	"\fcommon.proto\x12\x12wuphf.connector.v1\"\xaf\x01\n" +
+	"\fcommon.proto\x12\x12wuphf.connector.v1\"\xe5\x01\n" +
 	"\fCapabilities\x12)\n" +
 	"\x10supports_threads\x18\x01 \x01(\bR\x0fsupportsThreads\x122\n" +
 	"\x15supports_topic_create\x18\x02 \x01(\bR\x13supportsTopicCreate\x12@\n" +
-	"\x1csupports_disappearing_timers\x18\x03 \x01(\bR\x1asupportsDisappearingTimers\"u\n" +
+	"\x1csupports_disappearing_timers\x18\x03 \x01(\bR\x1asupportsDisappearingTimers\x124\n" +
+	"\x16supports_sticker_packs\x18\x04 \x01(\bR\x14supportsStickerPacks\"u\n" +
 	"\x11DisappearingTimer\x12\x18\n" +
 	"\aseconds\x18\x01 \x01(\rR\aseconds\x120\n" +
 	"\x11setting_timestamp\x18\x02 \x01(\x03H\x00R\x10settingTimestamp\x88\x01\x01B\x14\n" +
@@ -1062,7 +1157,7 @@ const file_common_proto_rawDesc = "" +
 	"descriptor\x12\x1f\n" +
 	"\vjson_schema\x18\x02 \x01(\tR\n" +
 	"jsonSchema\x12\x1b\n" +
-	"\tbase_json\x18\x03 \x01(\tR\bbaseJson\"\xfe\x02\n" +
+	"\tbase_json\x18\x03 \x01(\tR\bbaseJson\"\x96\x03\n" +
 	"\n" +
 	"Attachment\x12\x19\n" +
 	"\bmedia_id\x18\x01 \x01(\tR\amediaId\x127\n" +
@@ -1071,7 +1166,8 @@ const file_common_proto_rawDesc = "" +
 	"\tmime_type\x18\x04 \x01(\tH\x01R\bmimeType\x88\x01\x01\x12\"\n" +
 	"\n" +
 	"size_bytes\x18\x05 \x01(\x04H\x02R\tsizeBytes\x88\x01\x01\x12\x1a\n" +
-	"\banimated\x18\x06 \x01(\bR\banimated\"m\n" +
+	"\banimated\x18\x06 \x01(\bR\banimated\x12\x16\n" +
+	"\x06emojis\x18\a \x03(\tR\x06emojis\"m\n" +
 	"\x04Kind\x12\x14\n" +
 	"\x10KIND_UNSPECIFIED\x10\x00\x12\x0e\n" +
 	"\n" +
@@ -1104,14 +1200,15 @@ const file_common_proto_rawDesc = "" +
 	"\tthread_id\x18\x03 \x01(\tH\x01R\bthreadId\x88\x01\x01B\b\n" +
 	"\x06_phoneB\f\n" +
 	"\n" +
-	"_thread_id\"\xf7\x01\n" +
+	"_thread_id\"\x8f\x02\n" +
 	"\rMediaMetadata\x127\n" +
 	"\x04kind\x18\x01 \x01(\x0e2#.wuphf.connector.v1.Attachment.KindR\x04kind\x12 \n" +
 	"\tfile_name\x18\x02 \x01(\tH\x00R\bfileName\x88\x01\x01\x12 \n" +
 	"\tmime_type\x18\x03 \x01(\tH\x01R\bmimeType\x88\x01\x01\x12\"\n" +
 	"\n" +
 	"size_bytes\x18\x04 \x01(\x04H\x02R\tsizeBytes\x88\x01\x01\x12\x1a\n" +
-	"\banimated\x18\x05 \x01(\bR\banimatedB\f\n" +
+	"\banimated\x18\x05 \x01(\bR\banimated\x12\x16\n" +
+	"\x06emojis\x18\x06 \x03(\tR\x06emojisB\f\n" +
 	"\n" +
 	"_file_nameB\f\n" +
 	"\n" +
@@ -1119,7 +1216,12 @@ const file_common_proto_rawDesc = "" +
 	"\v_size_bytes\",\n" +
 	"\tMuteState\x12\x1f\n" +
 	"\vmuted_until\x18\x01 \x01(\x03R\n" +
-	"mutedUntil*\xbe\x01\n" +
+	"mutedUntil\"[\n" +
+	"\vStickerPack\x12\x17\n" +
+	"\apack_id\x18\x01 \x01(\tR\x06packId\x12\x14\n" +
+	"\x05title\x18\x02 \x01(\tR\x05title\x12\x15\n" +
+	"\x03url\x18\x03 \x01(\tH\x00R\x03url\x88\x01\x01B\x06\n" +
+	"\x04_url*\xbe\x01\n" +
 	"\bPlatform\x12\x18\n" +
 	"\x14PLATFORM_UNSPECIFIED\x10\x00\x12\x15\n" +
 	"\x11PLATFORM_WHATSAPP\x10\x01\x12\x15\n" +
@@ -1148,7 +1250,7 @@ func file_common_proto_rawDescGZIP() []byte {
 }
 
 var file_common_proto_enumTypes = make([]protoimpl.EnumInfo, 3)
-var file_common_proto_msgTypes = make([]protoimpl.MessageInfo, 12)
+var file_common_proto_msgTypes = make([]protoimpl.MessageInfo, 13)
 var file_common_proto_goTypes = []any{
 	(Platform)(0),                        // 0: wuphf.connector.v1.Platform
 	(ChatActivity)(0),                    // 1: wuphf.connector.v1.ChatActivity
@@ -1165,6 +1267,7 @@ var file_common_proto_goTypes = []any{
 	(*SpanMention)(nil),                  // 12: wuphf.connector.v1.SpanMention
 	(*MediaMetadata)(nil),                // 13: wuphf.connector.v1.MediaMetadata
 	(*MuteState)(nil),                    // 14: wuphf.connector.v1.MuteState
+	(*StickerPack)(nil),                  // 15: wuphf.connector.v1.StickerPack
 }
 var file_common_proto_depIdxs = []int32{
 	0,  // 0: wuphf.connector.v1.Registration.platform:type_name -> wuphf.connector.v1.Platform
@@ -1198,13 +1301,14 @@ func file_common_proto_init() {
 	file_common_proto_msgTypes[8].OneofWrappers = []any{}
 	file_common_proto_msgTypes[9].OneofWrappers = []any{}
 	file_common_proto_msgTypes[10].OneofWrappers = []any{}
+	file_common_proto_msgTypes[12].OneofWrappers = []any{}
 	type x struct{}
 	out := protoimpl.TypeBuilder{
 		File: protoimpl.DescBuilder{
 			GoPackagePath: reflect.TypeOf(x{}).PkgPath(),
 			RawDescriptor: unsafe.Slice(unsafe.StringData(file_common_proto_rawDesc), len(file_common_proto_rawDesc)),
 			NumEnums:      3,
-			NumMessages:   12,
+			NumMessages:   13,
 			NumExtensions: 0,
 			NumServices:   0,
 		},

@@ -81,21 +81,43 @@ func inboundMedia(
 		if !ok {
 			return nil, nil, false
 		}
-		size := uint64(document.Size)
-		metadata := &wuphfpb.MediaMetadata{
-			Kind:      documentKind(document),
-			MimeType:  stringPointer(document.MimeType),
-			SizeBytes: &size,
-			Animated:  documentAnimated(document),
-		}
-		if name := documentFileName(document); name != "" {
-			metadata.FileName = &name
-		}
 		// An empty thumbnail size downloads the full file.
-		return metadata, document.AsInputDocumentFileLocation(""), true
+		return documentMetadata(document), document.AsInputDocumentFileLocation(""), true
 	default:
 		return nil, nil, false
 	}
+}
+
+// documentMetadata describes a document as the core stores it.
+func documentMetadata(document *tg.Document) *wuphfpb.MediaMetadata {
+	size := uint64(document.Size)
+	metadata := &wuphfpb.MediaMetadata{
+		Kind:      documentKind(document),
+		MimeType:  stringPointer(document.MimeType),
+		SizeBytes: &size,
+		Animated:  documentAnimated(document),
+	}
+	if name := documentFileName(document); name != "" {
+		metadata.FileName = &name
+	}
+	return metadata
+}
+
+// Document downloads a document (one sticker of a set, plan 090) into the
+// core, with emojis.
+func (m MediaCodec) Document(ctx context.Context, document *tg.Document, emojis []string) (*wuphfpb.Attachment, error) {
+	bytes, err := m.download(ctx, document.AsInputDocumentFileLocation(""))
+	if err != nil {
+		return nil, fmt.Errorf("download Telegram document: %w", err)
+	}
+	metadata := documentMetadata(document)
+	metadata.Emojis = emojis
+	attachment, err := m.broker.Upload(ctx, metadata, bytes)
+	if err != nil {
+		return nil, fmt.Errorf("store Telegram document in core: %w", err)
+	}
+	attachment.Emojis = emojis
+	return attachment, nil
 }
 
 func largestPhotoSize(sizes []tg.PhotoSizeClass) string {

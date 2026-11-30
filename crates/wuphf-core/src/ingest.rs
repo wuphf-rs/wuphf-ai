@@ -329,6 +329,8 @@ where
         let mut blocked = 0;
         let mut screened = Vec::with_capacity(dispatches.len());
         for dispatch in dispatches {
+            // A pack goes only to connectors that send packs (plan 090).
+            let dispatch = crate::sticker_packs::fit_sticker_pack(routing, dispatch);
             match self.screen(routing, dispatch, &mut policies).await? {
                 Screened::Pass(dispatch) => screened.push(dispatch),
                 Screened::Refused(note) => screened.extend(note),

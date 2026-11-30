@@ -66,19 +66,34 @@ func kindOf(msg *tg.Message) copyKind {
 
 // fetchCopy reads one of this chat's messages back.
 func (s Sender) fetchCopy(ctx context.Context, peer tg.InputPeerClass, id int) (*tg.Message, error) {
+	msg, err := fetchMessage(ctx, s.api, peer, id)
+	if err != nil {
+		return nil, fmt.Errorf("read the Telegram copy back: %w", err)
+	}
+	return msg, nil
+}
+
+// messageReader reads messages by id; *tg.Client satisfies it.
+type messageReader interface {
+	ChannelsGetMessages(ctx context.Context, request *tg.ChannelsGetMessagesRequest) (tg.MessagesMessagesClass, error)
+	MessagesGetMessages(ctx context.Context, id []tg.InputMessageClass) (tg.MessagesMessagesClass, error)
+}
+
+// fetchMessage reads message id of the chat peer names.
+func fetchMessage(ctx context.Context, api messageReader, peer tg.InputPeerClass, id int) (*tg.Message, error) {
 	ids := []tg.InputMessageClass{&tg.InputMessageID{ID: id}}
 	var result tg.MessagesMessagesClass
 	var err error
 	if channel, ok := peer.(*tg.InputPeerChannel); ok {
-		result, err = s.api.ChannelsGetMessages(ctx, &tg.ChannelsGetMessagesRequest{
+		result, err = api.ChannelsGetMessages(ctx, &tg.ChannelsGetMessagesRequest{
 			Channel: &tg.InputChannel{ChannelID: channel.ChannelID, AccessHash: channel.AccessHash},
 			ID:      ids,
 		})
 	} else {
-		result, err = s.api.MessagesGetMessages(ctx, ids)
+		result, err = api.MessagesGetMessages(ctx, ids)
 	}
 	if err != nil {
-		return nil, fmt.Errorf("read the Telegram copy back: %w", err)
+		return nil, err
 	}
 	modified, ok := result.AsModified()
 	if !ok {
@@ -89,7 +104,7 @@ func (s Sender) fetchCopy(ctx context.Context, peer tg.InputPeerClass, id int) (
 			return msg, nil
 		}
 	}
-	return nil, errors.New("the Telegram copy is gone")
+	return nil, errors.New("the message is gone")
 }
 
 // editInPlace revises copy id with the dispatch's text the way its rendering

@@ -65,6 +65,9 @@ type Sender struct {
 	// unread is what MarkChatRead receipts (plan 087 phase 4b); the normalizer
 	// fills it. Nil marks nothing.
 	unread *unreadLog
+	// packs makes a whole sticker pack's stickers ready (plan 090); nil
+	// refuses packs.
+	packs PackPreparer
 }
 
 func NewSender(client SendClient, media MediaBroker, converter StickerConverter, addressing Addressing, runtime *settings.Live[config.Runtime]) Sender {
@@ -161,6 +164,10 @@ func (s Sender) SendMessage(ctx context.Context, dispatch *wuphfpb.MessageCreate
 	// Every part of a content send carries the chat's timer, so it disappears
 	// like the rest of the chat instead of showing "will not disappear".
 	timer := s.disappearing(ctx, dispatch, chat)
+	if dispatch.GetStickerPack() != nil {
+		id, err := s.sendStickerPack(ctx, chat, dispatch, timer)
+		return id, "", err
+	}
 	if len(dispatch.Attachments) > 1 {
 		id, err := s.sendAttachments(ctx, chat, dispatch, contextInfo, timer)
 		return id, "", err

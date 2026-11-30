@@ -34,6 +34,7 @@ mod resync;
 mod sender;
 mod session;
 mod setup;
+mod sticker_pack;
 mod stickermeta;
 mod supervise;
 #[cfg(test)]
@@ -69,6 +70,9 @@ use crate::wa_client::LiveClient;
 /// Buffers normalized inbound events ahead of the core session so a core
 /// reconnect applies backpressure instead of losing messages.
 const EVENT_CAPACITY: usize = 64;
+/// Bounds making one sticker pack ready (plan 090), waiting for a provider
+/// included: 60 animated stickers take minutes to encode.
+const STICKER_PACK_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(300);
 
 #[derive(Parser)]
 #[command(
@@ -158,6 +162,14 @@ async fn main() -> anyhow::Result<()> {
         &config.connector_id,
     )
     .context("prepare the core functions client")?;
+    // A whole sticker pack's stickers are made ready by the core's
+    // media.sticker_pack provider (plan 090): a pack of 60 animated stickers
+    // takes minutes.
+    let packs = wuphf_connector::StickerPackMaker {
+        functions: functions.clone(),
+        media: media.clone(),
+        timeout: Arc::new(|| STICKER_PACK_TIMEOUT),
+    };
     let converter = wuphf_connector::MediaConverter {
         functions,
         media: media.clone(),
@@ -193,6 +205,7 @@ async fn main() -> anyhow::Result<()> {
         supports_threads: false,
         supports_topic_create: false,
         supports_disappearing_timers: config.supports_disappearing_timers,
+        supports_sticker_packs: config.supports_sticker_packs,
         token: core_token,
         is_permanent: None,
         settings: Some(settings.declaration.clone()),
@@ -282,6 +295,7 @@ async fn main() -> anyhow::Result<()> {
         )
         .with_window(window)
         .with_unread(Arc::clone(&unread))
+        .with_sticker_packs(Arc::new(packs))
         .with_typing_watch(Arc::clone(&typing)),
         inputs_rx,
         cancel.clone(),

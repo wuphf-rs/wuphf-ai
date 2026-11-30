@@ -50,6 +50,10 @@ pub struct Options {
     /// it sends and reports the timers it observes. Part of the registration,
     /// so it must match the connector's entry in the core config.
     pub supports_disappearing_timers: bool,
+    /// Whether the connector sends a whole sticker pack as WhatsApp's
+    /// installable pack (plan 090); the core sends packs only to such
+    /// connectors.
+    pub supports_sticker_packs: bool,
     /// The connector's core token, sent as `authorization: Bearer <token>` on
     /// the session.
     pub token: String,
@@ -165,6 +169,7 @@ impl Client {
                     connector_id: self.opts.connector_id.clone(),
                     platform: self.opts.platform.into(),
                     capabilities: Some(pb::Capabilities {
+                        supports_sticker_packs: self.opts.supports_sticker_packs,
                         supports_threads: self.opts.supports_threads,
                         supports_topic_create: self.opts.supports_topic_create,
                         supports_disappearing_timers: self.opts.supports_disappearing_timers,

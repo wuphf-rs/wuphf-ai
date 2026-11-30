@@ -311,6 +311,7 @@ where
             return Ok(PostOutcome::Refused("Unknown topic.".to_owned()));
         };
         let message = Message {
+            sticker_pack: None,
             id: MessageId::new(),
             conversation_id,
             author_id: wuphf_model::OWNER_AUTHOR.to_owned(),

@@ -107,6 +107,7 @@ code).
 | 087 | Per-chat settings in one `[chats.<name>]` block (chat / community / connector), rendering hints (media as files), event options (skip kinds, senders, follow-up toggles), typing before a send, mark read, their typing in the topic | P1 | XL | 088 | DONE (migration 0027; merged into main 2026-12-01; live test pending the owner; see notes) |
 | 088 | Chat pickers offer every chat a connector can see (connectors push their chat list; the panel merges it with observed chats), not only chats with messages since start | P1 | M | — | DONE (migration 0026; merged into main 2026-12-01; live test pending the owner; see notes) |
 | 089 | Text spans: WhatsApp mentions link to the person's DM topic (else wa.me) and survive edits; Instagram post links as "Open on Instagram"; Instagram photos with music as one video (`media.still_video@1`) | P2 | M–L | — | DONE (no migration; live test pending the owner; see notes) |
+| 090 | A whole Telegram sticker set to WhatsApp: `/pack` replying to a sticker sends its set as installable packs (60 each), made ready by `media.sticker_pack@1`; both WhatsApp connectors (Go without the thumbnail) | P2 | L | — | DONE (no migration; live test pending the owner; see notes) |
 
 Status values: TODO | IN PROGRESS | DONE | BLOCKED (with one-line reason) |
 REJECTED (with one-line rationale).
@@ -2421,3 +2422,26 @@ From the 2026-10-22 remote-functions design:
   `chat-state-override-aliases` merged after 089. One wire clash fixed:
   `MessageEditDispatch` had `rendering = 8` (087) and `spans = 8` (089);
   `spans` moved to 9 (neither was pushed). Every Go `vendorHash` moved.
+- **090 (2026-12-01).** Telegram sticker sets to WhatsApp as installable
+  packs, as planned. No migration: the pack rides in the stored JSON. Live
+  test pending the owner.
+  - Capability: `supports_sticker_packs` on both sides (NixOS `stickerPacks`,
+    off by default; the core refuses a registration that differs from its
+    `[[connectors]]` entry, so the connector and core configs move together).
+    The core strips the pack (and its stickers) for any other target, which
+    gets the text: "Sticker pack: Title" and the t.me/addstickers link.
+  - Telegram: `/pack` (exact) replying to a sticker; the replied message is
+    read back (`fetchMessage`, shared with the long-edit path), the set read
+    with `messages.getStickerSet`, every sticker stored with the set's emojis
+    (else its alt). Custom-emoji sets and non-stickers are dropped with a log
+    line; the command is never mirrored.
+  - mediaconv: `media.sticker_pack@1` (512x512 padded WebP, 100/500 KB caps,
+    VP9 alpha decoded with libvpx, cover and thumbnail via ImageMagick).
+  - WhatsApp: chunks of 60, pack id a name-based UUID shared by both
+    connectors, title "(i/n)" when split, publisher = `[sticker_metadata]`
+    author, timer stamped. whatsapp-rust uploads the thumbnail under the
+    zip's key; the Go connector cannot (whatsmeow), so it sends none:
+    `plans/090-whatsmeow-upload-media-key.patch` adds the upload upstream.
+  - Protocol: `StickerPack`, `Attachment.emojis`, `MediaMetadata.emojis`,
+    `Capabilities.supports_sticker_packs`; the Rust proto boxes the pack
+    fields (frame enum size).

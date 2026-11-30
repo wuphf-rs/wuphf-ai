@@ -73,6 +73,11 @@ message MessageCreateDispatch {
   // that mirrors the mentioned person's chat in this target chat, when one
   // does. (16 and 17 are plan 087's.)
   repeated TextSpan spans = 18;
+  // A whole sticker pack (plan 090), sent only to connectors that declare
+  // supports_sticker_packs: the attachments are its stickers, in order. Send
+  // it as the platform's pack (in parts when it holds more than one pack
+  // may); the text is not sent with it.
+  optional StickerPack sticker_pack = 19;
 }
 
 // How a dispatch is rendered, over the connector's own `[rendering]` defaults

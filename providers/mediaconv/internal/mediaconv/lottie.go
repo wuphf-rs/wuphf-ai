@@ -20,6 +20,12 @@ const whatsAppStickerMaxBytes = 1 << 20 // 1 MiB
 //
 // The renderer links C/C++ (cgo), which is confined to this provider.
 func TGSToAnimatedWebP(tgs []byte) ([]byte, error) {
+	return tgsToAnimatedWebP(tgs, whatsAppStickerMaxBytes)
+}
+
+// tgsToAnimatedWebP rasterizes a Lottie sticker into an animated WebP under
+// maxBytes.
+func tgsToAnimatedWebP(tgs []byte, maxBytes int) ([]byte, error) {
 	opt := libtgsconverter.NewConverterOptions()
 	opt.SetExtension("webp")
 
@@ -35,7 +41,7 @@ func TGSToAnimatedWebP(tgs []byte) ([]byte, error) {
 		if err != nil {
 			return nil, fmt.Errorf("rasterize Lottie sticker: %w", err)
 		}
-		if len(webp) > 0 && len(webp) < whatsAppStickerMaxBytes {
+		if len(webp) > 0 && len(webp) < maxBytes {
 			return webp, nil
 		}
 		if quality <= 2 || fps <= 5 {

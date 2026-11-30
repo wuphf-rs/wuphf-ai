@@ -32,6 +32,7 @@ use crate::rendering;
 // keeps it receive-only, and this is the backstop if it ever does not.
 use crate::active_window::ActiveWindow;
 use crate::posting::is_status_broadcast;
+use crate::sticker_pack::{self, PackPreparer};
 use crate::stickermeta::apply_sticker_metadata;
 use crate::typing_watch::TypingWatch;
 use crate::unread::UnreadLog;
@@ -103,6 +104,9 @@ pub struct WhatsAppSender<C = LiveClient, M = MediaClient, S = MediaConverter> {
     /// The incoming messages not marked read yet (plan 087 phase 4b), filled
     /// by the normalizer; `None` marks nothing.
     unread: Option<Arc<UnreadLog>>,
+    /// Makes a sticker pack's stickers ready (plan 090); `None` refuses
+    /// packs.
+    packs: Option<Arc<dyn PackPreparer>>,
 }
 
 impl<C: WaClient, M: CoreMedia, S: StickerConverter> WhatsAppSender<C, M, S> {
@@ -126,12 +130,19 @@ impl<C: WaClient, M: CoreMedia, S: StickerConverter> WhatsAppSender<C, M, S> {
             window: None,
             unread: None,
             typing: None,
+            packs: None,
         }
     }
 
     /// The sender with the log of incoming messages it marks read.
     pub fn with_unread(mut self, unread: Arc<UnreadLog>) -> Self {
         self.unread = Some(unread);
+        self
+    }
+
+    /// The sender sending whole sticker packs, made ready by `packs`.
+    pub fn with_sticker_packs(mut self, packs: Arc<dyn PackPreparer>) -> Self {
+        self.packs = Some(packs);
         self
     }
 
@@ -456,6 +467,54 @@ impl<C: WaClient, M: CoreMedia, S: StickerConverter> WhatsAppSender<C, M, S> {
         }
         Ok(first.unwrap_or_default())
     }
+
+    /// A whole sticker pack (plan 090) as WhatsApp's installable packs, one
+    /// per [`sticker_pack::parts`]; the first one's id is the copy. A pack
+    /// that cannot be made ready (no provider) is refused at once: it would
+    /// fail the same way on every redelivery. A failure after a part was sent
+    /// is permanent, like an album's.
+    async fn send_sticker_pack(
+        &self,
+        chat: Jid,
+        dispatch: &pb::MessageCreateDispatch,
+        pack: &pb::StickerPack,
+        timer: Option<&pb::DisappearingTimer>,
+        runtime: &Runtime,
+    ) -> Result<String, Failure> {
+        let Some(preparer) = &self.packs else {
+            return Err(Failure::permanent("this connector sends no sticker packs"));
+        };
+        let publisher = runtime.sticker_metadata().author_name;
+        let parts = sticker_pack::parts(&dispatch.attachments);
+        let mut first = None;
+        for (index, part) in parts.iter().enumerate() {
+            let sent = async {
+                let prepared = preparer
+                    .prepare(&sticker_pack::pack_stickers(part))
+                    .await
+                    .map_err(|error| {
+                        Failure::permanent(format!("make the sticker pack ready: {error:#}"))
+                    })?;
+                let pack_id = sticker_pack::part_pack_id(&pack.pack_id, index, parts.len());
+                let zip = sticker_pack::pack_zip(&pack_id, &prepared, part).map_err(|error| {
+                    Failure::permanent(format!("zip the sticker pack: {error:#}"))
+                })?;
+                let uploads = self
+                    .client
+                    .upload_sticker_pack(zip.zip_bytes.clone(), prepared.thumbnail)
+                    .await?;
+                let name = sticker_pack::part_title(&pack.title, index, parts.len());
+                let mut message =
+                    sticker_pack::pack_message(&zip, uploads, pack_id, name, publisher.clone())
+                        .map_err(|error| Failure::permanent(format!("{error:#}")))?;
+                sticker_pack::stamp_pack(&mut message, timer);
+                self.client.send(chat.clone(), message).await
+            };
+            let id = sent.await.map_err(|error| group_failure(error, index))?;
+            first.get_or_insert(id);
+        }
+        Ok(first.unwrap_or_default())
+    }
 }
 
 /// A failure that leaves a multi-attachment message partly sent is permanent,
@@ -531,7 +590,10 @@ impl<C: WaClient, M: CoreMedia, S: StickerConverter> Sender for WhatsAppSender<C
             }
             None => dispatch.disappearing,
         };
-        let message_id = if dispatch.attachments.len() > 1 {
+        let message_id = if let Some(pack) = &dispatch.sticker_pack {
+            self.send_sticker_pack(chat, &dispatch, pack, timer.as_ref(), &runtime)
+                .await?
+        } else if dispatch.attachments.len() > 1 {
             self.send_attachments(chat, &dispatch, context, timer.as_ref(), &runtime)
                 .await?
         } else {
@@ -670,7 +732,9 @@ mod tests {
     use std::sync::Mutex;
 
     use tokio::sync::mpsc;
+    use whatsapp_rust::wacore::sticker_pack::MediaUploadInfo;
     use whatsapp_rust::waproto::buffa::MessageField;
+    use wuphf_connector::{PackSticker, PreparedPack, PreparedSticker};
 
     use super::*;
     use crate::addressing::Account;
@@ -694,6 +758,8 @@ mod tests {
         account: FakeAccount,
         sends: Mutex<Vec<(Jid, wa::Message)>>,
         uploads: Mutex<Vec<(Vec<u8>, OutboundMedia)>>,
+        /// Sticker packs uploaded: the zip and the thumbnail.
+        pack_uploads: Mutex<Vec<(Vec<u8>, Vec<u8>)>>,
         edits: Mutex<Vec<(Jid, String, wa::Message)>>,
         revokes: Mutex<Vec<(Jid, String)>>,
         reactions: Mutex<Vec<(Jid, wa::MessageKey, String)>>,
@@ -730,6 +796,22 @@ mod tests {
         async fn react(&self, to: Jid, key: wa::MessageKey, emoji: String) -> Result<(), Failure> {
             self.reactions.lock().unwrap().push((to, key, emoji));
             Ok(())
+        }
+
+        async fn upload_sticker_pack(
+            &self,
+            zip: Vec<u8>,
+            thumbnail: Vec<u8>,
+        ) -> Result<(MediaUploadInfo, MediaUploadInfo), Failure> {
+            let info = |path: &str, length: usize| {
+                MediaUploadInfo::new(path.into(), [7; 32], [1; 32], [2; 32], length as u64, 1)
+            };
+            let uploads = (
+                info("/pack", zip.len()),
+                info("/thumbnail", thumbnail.len()),
+            );
+            self.pack_uploads.lock().unwrap().push((zip, thumbnail));
+            Ok(uploads)
         }
 
         /// A message whose body matches the request's kind and carries its
@@ -1987,5 +2069,121 @@ mod tests {
         assert_eq!(quote.remote_jid.as_deref(), Some(STATUS));
         assert_eq!(quote.stanza_id.as_deref(), Some("story-1"));
         assert_eq!(quote.participant.as_deref(), Some(POSTER));
+    }
+
+    // Whole sticker packs (plan 090).
+
+    /// The media.sticker_pack provider: makes every sticker a tiny WebP and
+    /// records each call's stickers.
+    #[derive(Default)]
+    struct FakePacks {
+        calls: Mutex<Vec<Vec<PackSticker>>>,
+        fail: bool,
+    }
+
+    impl PackPreparer for FakePacks {
+        fn prepare<'a>(&'a self, stickers: &'a [PackSticker]) -> sticker_pack::PackFuture<'a> {
+            Box::pin(async move {
+                self.calls.lock().unwrap().push(stickers.to_vec());
+                if self.fail {
+                    anyhow::bail!("no provider serves media.sticker_pack");
+                }
+                Ok(PreparedPack {
+                    stickers: (0..stickers.len())
+                        .map(|index| PreparedSticker {
+                            index,
+                            webp: format!("RIFF....WEBPVP8 {index}").into_bytes(),
+                            animated: false,
+                        })
+                        .collect(),
+                    cover: b"cover".to_vec(),
+                    thumbnail: b"jpeg".to_vec(),
+                })
+            })
+        }
+    }
+
+    fn pack_dispatch(stickers: usize) -> pb::MessageCreateDispatch {
+        pb::MessageCreateDispatch {
+            target_chat_id: DM.into(),
+            text: Some("Sticker pack: Cats".into()),
+            attachments: (0..stickers)
+                .map(|index| pb::Attachment {
+                    media_id: format!("s{index}"),
+                    kind: pb::attachment::Kind::Sticker.into(),
+                    mime_type: Some("application/x-tgsticker".into()),
+                    emojis: vec!["😺".into()],
+                    ..Default::default()
+                })
+                .collect(),
+            sticker_pack: Some(Box::new(pb::StickerPack {
+                pack_id: "42".into(),
+                title: "Cats".into(),
+                url: Some("https://t.me/addstickers/cats".into()),
+            })),
+            ..Default::default()
+        }
+    }
+
+    fn pack_sender(packs: Arc<FakePacks>) -> TestSender {
+        sender(fake(), media(&[])).with_sticker_packs(packs)
+    }
+
+    #[tokio::test]
+    async fn a_sticker_pack_goes_as_installable_packs_of_sixty() {
+        let packs = Arc::new(FakePacks::default());
+        let sender = pack_sender(Arc::clone(&packs));
+        let delivery = sender.send_message(pack_dispatch(61)).await.unwrap();
+
+        let calls = packs.calls.lock().unwrap();
+        let sizes: Vec<usize> = calls.iter().map(Vec::len).collect();
+        assert_eq!(sizes, vec![60, 1]);
+        assert_eq!(calls[0][0].mime_type, "application/x-tgsticker");
+        assert_eq!(calls[1][0].media_id, "s60");
+
+        let sends = sender.client.sends.lock().unwrap();
+        assert_eq!(sends.len(), 2);
+        let first = sends[0].1.sticker_pack_message.as_option().unwrap();
+        assert_eq!(first.name.as_deref(), Some("Cats (1/2)"));
+        assert_eq!(first.stickers.len(), 60);
+        assert_eq!(first.stickers[0].emojis, vec!["😺".to_owned()]);
+        assert_eq!(first.direct_path.as_deref(), Some("/pack"));
+        assert_eq!(first.thumbnail_direct_path.as_deref(), Some("/thumbnail"));
+        let second = sends[1].1.sticker_pack_message.as_option().unwrap();
+        assert_eq!(second.name.as_deref(), Some("Cats (2/2)"));
+        assert_ne!(first.sticker_pack_id, second.sticker_pack_id);
+        // The pack is the message: no text goes with it, and the first
+        // pack's id is the copy.
+        assert!(
+            sends
+                .iter()
+                .all(|(_, message)| message.conversation.is_none())
+        );
+        assert_eq!(delivery.message_id, "wa-1");
+        // Each part's zip and its thumbnail went up together.
+        let uploads = sender.client.pack_uploads.lock().unwrap();
+        assert_eq!(uploads.len(), 2);
+        assert!(uploads[0].0.starts_with(b"PK"));
+        assert_eq!(uploads[0].1, b"jpeg");
+    }
+
+    #[tokio::test]
+    async fn a_pack_that_cannot_be_made_ready_is_refused_at_once() {
+        let failing = Arc::new(FakePacks {
+            fail: true,
+            ..FakePacks::default()
+        });
+        let error = pack_sender(failing)
+            .send_message(pack_dispatch(3))
+            .await
+            .unwrap_err();
+        assert!(matches!(error, Failure::Permanent(_)), "{error:?}");
+
+        // A sender without the provider refuses packs too.
+        let error = sender(fake(), media(&[]))
+            .send_message(pack_dispatch(3))
+            .await
+            .unwrap_err();
+        assert!(matches!(error, Failure::Permanent(_)), "{error:?}");
     }
 }

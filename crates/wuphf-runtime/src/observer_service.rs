@@ -320,6 +320,7 @@ mod tests {
                 chat_title: Some("Chat".into()),
             },
             payload: EventKind::NewMessage(NewMessage {
+                sticker_pack: None,
                 spans: Default::default(),
                 native_id: id.into(),
                 author_id: "peer".into(),

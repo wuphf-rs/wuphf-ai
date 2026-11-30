@@ -107,7 +107,9 @@ func (c Connector) Run(ctx context.Context) error {
 	// Owners can also open the panel by messaging the helper bot privately.
 	chats := NewHelperChats(c.cfg.Panel.CommandName(), c.logger)
 	reactions := NewReactions(peers, c.logger)
-	dispatcher := NewNormalizer(peers, inputs, codec).WithPanel(panel).WithReactions(reactions).Dispatcher()
+	// `/pack` replies send a sticker's whole set (plan 090).
+	packs := NewStickerPacks(peers, codec, c.logger)
+	dispatcher := NewNormalizer(peers, inputs, codec).WithPanel(panel).WithReactions(reactions).WithStickerPacks(packs).Dispatcher()
 	// Presses of the settings panel's buttons (bot sessions). A bot also labels
 	// stickers with an inline button (see sendSticker); pressing it does
 	// nothing, but an unanswered press leaves the client spinning, so it is
@@ -130,6 +132,7 @@ func (c Connector) Run(ctx context.Context) error {
 		UpdateHandler:  dispatcher,
 	})
 	reactions.SetAPI(client.API())
+	packs.SetAPI(client.API())
 	// A user session with a panel bot token shows the settings panel through
 	// a helper bot (runHelper), a second client in this process; either
 	// session ending ends the connector, so reconnecting stays in one place.

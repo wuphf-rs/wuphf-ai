@@ -50,7 +50,7 @@ pub struct FunctionsConfig {
         botconf(example = [{
             "id": "mediaconv",
             "token_env": "WUPHF_PROVIDER_MEDIACONV_TOKEN",
-            "functions": ["media.convert", "media.still_video"],
+            "functions": ["media.convert", "media.still_video", "media.sticker_pack"],
         }])
     )]
     pub providers: Vec<ProviderConfig>,

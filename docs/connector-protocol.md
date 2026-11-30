@@ -342,6 +342,30 @@ edit.
   Telegram links a mention to that topic, else to `wa.me/<phone>`, and shows
   one with neither as plain text that Telegram does not read as a username.
 
+## Sticker packs
+
+A message can be a whole sticker pack (plan 090): `MessageCreateEvent.
+sticker_pack` / `MessageCreateDispatch.sticker_pack` (`StickerPack { pack_id,
+title, url? }`) mark it, its attachments are the pack's stickers in order
+(each with its `emojis`), and its text is what a target that cannot send packs
+shows (Telegram's: "Sticker pack: Title" and the pack's link). A connector
+that sends packs declares `Capabilities.supports_sticker_packs`, which must
+match its `[[connectors]]` entry like the other capabilities. The core sends
+the pack and its stickers only to such connectors; any other gets the text
+alone, so no target receives the stickers one by one.
+
+Telegram reports one when the owner replies `/pack` to a sticker: the
+sticker's whole set (`messages.getStickerSet`) with each sticker's emojis.
+Both WhatsApp connectors send it as installable packs of at most 60 stickers,
+made ready by `media.sticker_pack@1` (see the mediaconv README): a store-only
+zip of the WebP stickers and the cover, uploaded as `sticker-pack`, then a
+`StickerPackMessage`. whatsapp-rust also uploads the JPEG thumbnail under the
+zip's media key; the Go connector cannot yet (whatsmeow uploads every file
+under a fresh key), so its packs go without one. A pack's id is a UUID derived
+from the source pack id and the part, the same on both connectors. Like an
+album, the first pack's id is the copy and a failure after it was sent is
+permanent; a pack that cannot be made ready is refused at once.
+
 ## Media
 
 Attachments carry an internal `media_id` plus type, filename, MIME type, and

@@ -23,6 +23,7 @@ mod reply_reaction;
 mod resolve;
 mod router;
 mod send;
+mod sticker_packs;
 mod stories;
 mod summaries;
 mod typing;

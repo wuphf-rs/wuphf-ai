@@ -22,6 +22,11 @@ message Capabilities {
   // sends, and reports the timers it observes. The core fills
   // MessageCreateDispatch.disappearing only for connectors that declare it.
   bool supports_disappearing_timers = 3;
+  // The connector sends a whole sticker pack as the platform's installable
+  // pack (plan 090). The core sends a pack (MessageCreateDispatch.
+  // sticker_pack, with its stickers) only to connectors that declare it;
+  // others get the message's text alone.
+  bool supports_sticker_packs = 4;
 }
 
 // A chat's disappearing-messages timer, a platform-neutral chat property.
@@ -99,6 +104,8 @@ message Attachment {
   // WebM video sticker rather than a still frame — since the mime type alone
   // cannot distinguish a static from an animated WebP, or a GIF from a video.
   bool animated = 6;
+  // A sticker's emojis, as its platform names them (plan 090).
+  repeated string emojis = 7;
 }
 
 // A range of a message's text that links somewhere (plan 089). The text is
@@ -141,6 +148,7 @@ message MediaMetadata {
   optional string mime_type = 3;
   optional uint64 size_bytes = 4;
   bool animated = 5;
+  repeated string emojis = 6;
 }
 
 // A chat's mute: 0 = not muted, -1 = muted forever, otherwise the end in Unix
@@ -156,4 +164,15 @@ enum ChatActivity {
   CHAT_ACTIVITY_TYPING = 1;
   CHAT_ACTIVITY_RECORDING = 2;
   CHAT_ACTIVITY_STOPPED = 3;
+}
+
+// A whole sticker pack sent as one message (plan 090). The message's
+// attachments are its stickers, in order.
+message StickerPack {
+  // The pack's stable id on its source platform (a Telegram set id), so the
+  // same pack sent twice is recognised as the same pack.
+  string pack_id = 1;
+  string title = 2;
+  // Where the pack lives on its platform (https://t.me/addstickers/<name>).
+  optional string url = 3;
 }

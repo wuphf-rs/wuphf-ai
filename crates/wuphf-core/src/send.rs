@@ -64,6 +64,7 @@ where
         let attachments = self.stored_attachments(&outbound.media_ids).await?;
 
         let message = Message {
+            sticker_pack: None,
             id: MessageId::new(),
             conversation_id,
             author_id: OWNER_AUTHOR.to_owned(),

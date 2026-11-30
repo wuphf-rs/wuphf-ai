@@ -88,8 +88,9 @@ units:
   - the core's `[[connectors]]` entry;
   - the connector's `connector_id` (its id), `core_address` and
     `core_token_env`;
-  - the flags both sides must agree on: `threads`, `topicCreate` and
-    `disappearingTimers`, each accepted only by the kinds that have it.
+  - the flags both sides must agree on: `threads`, `topicCreate`,
+    `disappearingTimers` and `stickerPacks`, each accepted only by the kinds
+    that have it.
 
   `settings` holds the rest of its config file
   (`connectors/<kind>/config.example.toml`). `coreSettings` adds keys to its

@@ -19,6 +19,7 @@ pub mod probe;
 mod sender;
 pub mod session_lock;
 pub mod settings;
+pub mod sticker_pack;
 
 pub use chat_list::ChatLister;
 pub use client::{Client, Options, PermanentFailureClassifier, SessionError};
@@ -31,3 +32,7 @@ pub use media::{MediaClient, MediaConnectError};
 pub use notice::{notice, notice_with_media, send_notice};
 pub use probe::Prober;
 pub use sender::{Delivery, Failure, Sender};
+pub use sticker_pack::{
+    MAX_PACK_STICKERS, MEDIA_STICKER_PACK, MEDIA_STICKER_PACK_MAJOR, PackSticker, PreparedPack,
+    PreparedSticker, StickerPackMaker,
+};

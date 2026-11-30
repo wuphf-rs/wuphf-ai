@@ -5,6 +5,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -22,7 +23,11 @@ type memoryBroker struct {
 
 func (m *memoryBroker) Upload(_ context.Context, metadata *wuphfpb.MediaMetadata, data []byte) (*wuphfpb.Attachment, error) {
 	m.uploaded = append(m.uploaded, metadata)
+	// Each upload gets its own id; the first keeps the plain one.
 	id := "converted"
+	if len(m.uploaded) > 1 {
+		id = fmt.Sprintf("converted-%d", len(m.uploaded))
+	}
 	m.stored[id] = data
 	return &wuphfpb.Attachment{MediaId: id}, nil
 }

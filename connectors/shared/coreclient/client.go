@@ -68,6 +68,10 @@ type Options struct {
 	// observes. Part of the registration, so it must match the connector's
 	// entry in the core config.
 	SupportsDisappearingTimers bool
+	// SupportsStickerPacks declares that the connector sends a whole sticker
+	// pack as the platform's installable pack (plan 090). Part of the
+	// registration, so it must match the connector's entry in the core config.
+	SupportsStickerPacks bool
 	// Token is the connector's core token, presented on the session as
 	// `authorization: Bearer <token>`.
 	Token string
@@ -301,6 +305,7 @@ func (c Client) runSession(
 				SupportsThreads:            c.opts.SupportsThreads,
 				SupportsTopicCreate:        c.opts.SupportsTopicCreate,
 				SupportsDisappearingTimers: c.opts.SupportsDisappearingTimers,
+				SupportsStickerPacks:       c.opts.SupportsStickerPacks,
 			},
 			Settings: c.opts.Settings,
 			Commands: declarations(c.opts.Commands),

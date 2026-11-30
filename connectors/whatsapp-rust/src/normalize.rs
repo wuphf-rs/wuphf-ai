@@ -539,6 +539,7 @@ fn normalize(
     }
     Some(frame(pb::client_frame::Body::MessageCreate(
         pb::MessageCreateEvent {
+            sticker_pack: None,
             chat_id: chat,
             thread_id: None,
             // The core names a freshly provisioned mirror thread from the chat

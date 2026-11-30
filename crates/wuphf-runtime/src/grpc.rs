@@ -17,7 +17,7 @@ use wuphf_model::{
     EditMode, Event, EventKind, InboundWork, ListedChat, MediaId, MediaKind, MuteState, NewMessage,
     NoticeKind, ParticipantChange, ParticipantChangeKind, Platform, PresenceHint, ReactionCount,
     ReactorReaction, ReceiptKind, Rendering, ReplyContext, ReportedAvatar, SourceAddress,
-    SpanTarget, TextSpan,
+    SpanTarget, StickerPack, TextSpan,
 };
 use wuphf_proto::connector as pb;
 use wuphf_proto::connector::connector_transport_server::ConnectorTransport;
@@ -231,6 +231,7 @@ fn registration_from_proto(registration: pb::Registration) -> Result<Connector, 
             .capabilities
             .map(|capabilities| ConnectorCapabilities {
                 supports_threads: capabilities.supports_threads,
+                supports_sticker_packs: capabilities.supports_sticker_packs,
                 supports_topic_create: capabilities.supports_topic_create,
                 supports_disappearing_timers: capabilities.supports_disappearing_timers,
             })
@@ -269,6 +270,9 @@ fn input_from_proto(
                 disappearing: event.disappearing.map(timer_from_proto),
                 author_account: event.sender_account,
                 reply_to_chat_id: event.reply_to_chat_id.filter(|chat| !chat.is_empty()),
+                sticker_pack: event
+                    .sticker_pack
+                    .map(|pack| sticker_pack_from_proto(*pack)),
             }),
         })),
         Some(pb::client_frame::Body::MessageEdit(event)) => Ok(ConnectorInput::event(Event {
@@ -538,6 +542,9 @@ fn output_to_proto(output: ConnectorOutput) -> pb::ServerFrame {
                         .as_ref()
                         .map(|context| context.native_id.clone());
                     pb::server_frame::Body::MessageCreate(Box::new(pb::MessageCreateDispatch {
+                        sticker_pack: message
+                            .sticker_pack
+                            .map(|pack| sticker_pack_to_proto(*pack)),
                         dispatch_id,
                         target_chat_id: target.address.chat_id,
                         target_thread_id: target.address.thread_id,
@@ -571,6 +578,9 @@ fn output_to_proto(output: ConnectorOutput) -> pb::ServerFrame {
                 // (a story keeps its own 24 hours).
                 Action::Post { message } => {
                     pb::server_frame::Body::MessageCreate(Box::new(pb::MessageCreateDispatch {
+                        sticker_pack: message
+                            .sticker_pack
+                            .map(|pack| sticker_pack_to_proto(*pack)),
                         dispatch_id,
                         target_chat_id: target.address.chat_id,
                         target_thread_id: target.address.thread_id,
@@ -606,6 +616,7 @@ fn output_to_proto(output: ConnectorOutput) -> pb::ServerFrame {
                 Action::Note { text, attachments } => {
                     let container = target.address.chat_id.clone();
                     pb::server_frame::Body::MessageCreate(Box::new(pb::MessageCreateDispatch {
+                        sticker_pack: None,
                         dispatch_id,
                         target_chat_id: target.address.chat_id,
                         target_thread_id: target.address.thread_id,
@@ -907,6 +918,23 @@ fn timer_to_proto(timer: DisappearingTimer) -> pb::DisappearingTimer {
 /// A connector's links and mentions (plan 089). A span with no target is
 /// dropped: it says nothing a target could show. The core checks the rest
 /// against the text (`sound_spans`).
+/// A sticker pack as the wire carries it (plan 090).
+fn sticker_pack_from_proto(pack: pb::StickerPack) -> Box<StickerPack> {
+    Box::new(StickerPack {
+        pack_id: pack.pack_id,
+        title: pack.title,
+        url: pack.url.filter(|url| !url.is_empty()),
+    })
+}
+
+fn sticker_pack_to_proto(pack: StickerPack) -> Box<pb::StickerPack> {
+    Box::new(pb::StickerPack {
+        pack_id: pack.pack_id,
+        title: pack.title,
+        url: pack.url,
+    })
+}
+
 fn spans_from_proto(spans: Vec<pb::TextSpan>) -> Vec<TextSpan> {
     spans
         .into_iter()
@@ -976,6 +1004,7 @@ fn attachment_from_proto(attachment: pb::Attachment) -> Result<Attachment, WireE
         mime_type: attachment.mime_type,
         size_bytes: attachment.size_bytes,
         animated: attachment.animated,
+        emojis: attachment.emojis,
     })
 }
 
@@ -988,6 +1017,7 @@ pub(crate) fn attachment_to_proto(attachment: Attachment) -> pb::Attachment {
         AttachmentKind::Sticker => pb::attachment::Kind::Sticker,
     };
     pb::Attachment {
+        emojis: attachment.emojis,
         media_id: attachment.media_id.to_string(),
         kind: kind.into(),
         file_name: attachment.file_name,
@@ -1137,6 +1167,7 @@ mod tests {
     #[test]
     fn a_thread_to_create_is_provisioned_inside_the_target_chat() {
         let message = Message {
+            sticker_pack: None,
             spans: Default::default(),
             id: MessageId::new(),
             conversation_id: ConversationId::new(),
@@ -1257,6 +1288,7 @@ mod tests {
 
     fn send_with(disappearing: Option<DisappearingTimer>) -> pb::MessageCreateDispatch {
         let message = Message {
+            sticker_pack: None,
             spans: Default::default(),
             id: MessageId::new(),
             conversation_id: ConversationId::new(),
@@ -1489,6 +1521,7 @@ mod tests {
     #[test]
     fn a_note_is_a_plain_unlabelled_create() {
         let photo = Attachment {
+            emojis: Vec::new(),
             media_id: MediaId::new(),
             kind: AttachmentKind::Image,
             file_name: Some("avatar.jpg".into()),
@@ -1659,6 +1692,7 @@ mod tests {
     #[test]
     fn a_create_event_carries_its_timer() {
         let frame = pb::client_frame::Body::MessageCreate(pb::MessageCreateEvent {
+            sticker_pack: None,
             spans: Default::default(),
             chat_id: "1@s.whatsapp.net".into(),
             thread_id: None,
@@ -1779,6 +1813,7 @@ mod tests {
             connector_id: "whatsapp".into(),
             platform: pb::Platform::Whatsapp.into(),
             capabilities: Some(pb::Capabilities {
+                supports_sticker_packs: false,
                 supports_threads: false,
                 supports_topic_create: false,
                 supports_disappearing_timers: true,
@@ -1789,5 +1824,50 @@ mod tests {
         })
         .unwrap();
         assert!(connector.capabilities.supports_disappearing_timers);
+    }
+
+    #[test]
+    fn a_sticker_pack_crosses_the_wire() {
+        let pack = sticker_pack_from_proto(pb::StickerPack {
+            pack_id: "42".into(),
+            title: "Cats".into(),
+            url: Some(String::new()),
+        });
+        assert_eq!(pack.url, None, "an empty link is no link");
+        let wire = sticker_pack_to_proto(StickerPack {
+            url: Some("https://t.me/addstickers/cats".into()),
+            ..*pack
+        });
+        assert_eq!(wire.pack_id, "42");
+        assert_eq!(wire.url.as_deref(), Some("https://t.me/addstickers/cats"));
+
+        // A sticker keeps its emojis both ways.
+        let media_id = MediaId::new();
+        let attachment = attachment_from_proto(pb::Attachment {
+            media_id: media_id.to_string(),
+            kind: pb::attachment::Kind::Sticker.into(),
+            file_name: None,
+            mime_type: Some("image/webp".into()),
+            size_bytes: None,
+            animated: false,
+            emojis: vec!["😺".into(), "🐱".into()],
+        })
+        .unwrap();
+        assert_eq!(attachment.emojis, vec!["😺".to_owned(), "🐱".to_owned()]);
+        assert_eq!(attachment_to_proto(attachment).emojis.len(), 2);
+
+        let connector = registration_from_proto(pb::Registration {
+            connector_id: "whatsapp".into(),
+            platform: pb::Platform::Whatsapp.into(),
+            capabilities: Some(pb::Capabilities {
+                supports_sticker_packs: true,
+                ..Default::default()
+            }),
+            settings: None,
+            commands: Vec::new(),
+            tools: Vec::new(),
+        })
+        .unwrap();
+        assert!(connector.capabilities.supports_sticker_packs);
     }
 }

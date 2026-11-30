@@ -98,6 +98,13 @@ token_env = "WUPHF_CONNECTOR_WHATSAPP_MAIN_TOKEN"
 # Default: false.
 supports_disappearing_timers = true
 
+# The connector sends a whole sticker pack as the platform's installable pack
+# (plan 090: WhatsApp); the core sends packs only to such connectors and the
+# rest get the pack's link. Part of the registration, so it must match the
+# connector's own config.
+# Default: false.
+supports_sticker_packs = true
+
 # Platform user ids of the owner on this connector, as the connector reports
 # actors (e.g. "704338780" for a Telegram user). Settings requests a connector
 # makes on behalf of anyone else are refused. File-only: never a runtime
@@ -136,6 +143,13 @@ token_env = "WUPHF_CONNECTOR_INSTAGRAM_MAIN_TOKEN"
 # Default: false.
 # supports_disappearing_timers = false
 
+# The connector sends a whole sticker pack as the platform's installable pack
+# (plan 090: WhatsApp); the core sends packs only to such connectors and the
+# rest get the pack's link. Part of the registration, so it must match the
+# connector's own config.
+# Default: false.
+# supports_sticker_packs = false
+
 # Platform user ids of the owner on this connector, as the connector reports
 # actors (e.g. "704338780" for a Telegram user). Settings requests a connector
 # makes on behalf of anyone else are refused. File-only: never a runtime
@@ -173,6 +187,13 @@ supports_topic_create = true
 # registration, so it must match the connector's own config.
 # Default: false.
 # supports_disappearing_timers = false
+
+# The connector sends a whole sticker pack as the platform's installable pack
+# (plan 090: WhatsApp); the core sends packs only to such connectors and the
+# rest get the pack's link. Part of the registration, so it must match the
+# connector's own config.
+# Default: false.
+# supports_sticker_packs = false
 
 # Platform user ids of the owner on this connector, as the connector reports
 # actors (e.g. "704338780" for a Telegram user). Settings requests a connector
@@ -731,7 +752,7 @@ token_env = "WUPHF_PROVIDER_MEDIACONV_TOKEN"
 
 # Names this provider may register: exact names, `prefix.*`, or `*`.
 # Required.
-functions = ["media.convert", "media.still_video"]
+functions = ["media.convert", "media.still_video", "media.sticker_pack"]
 
 # Limits for one function name (every major), replacing the global ones:
 # `[functions.overrides."media.convert"]`.

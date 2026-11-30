@@ -93,6 +93,7 @@ async fn sqlite_persists_media_blobs() {
 /// assert it survives a reopen.
 async fn persists_media_blobs<S: Storage>(storage: S) -> Attachment {
     let attachment = Attachment {
+        emojis: Vec::new(),
         media_id: MediaId::new(),
         kind: AttachmentKind::Image,
         file_name: Some("photo.jpg".into()),
@@ -147,6 +148,7 @@ async fn prunes_only_expired_unreferenced_media<S: Storage>(storage: S) {
     }
     storage
         .put_message(Message {
+            sticker_pack: None,
             spans: Default::default(),
             id: MessageId::new(),
             conversation_id: ConversationId::new(),
@@ -534,6 +536,7 @@ fn conversation(endpoints: Vec<EndpointId>) -> Conversation {
 
 fn attachment() -> Attachment {
     Attachment {
+        emojis: Vec::new(),
         media_id: MediaId::new(),
         kind: AttachmentKind::File,
         file_name: Some("file.bin".into()),
@@ -555,6 +558,7 @@ fn endpoint(endpoint_id: EndpointId) -> Endpoint {
 
 fn message(message_id: MessageId) -> Message {
     Message {
+        sticker_pack: None,
         spans: Default::default(),
         id: message_id,
         conversation_id: ConversationId::new(),

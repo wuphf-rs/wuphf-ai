@@ -22,6 +22,9 @@ type Normalizer struct {
 	taken *takenMessages
 	// reactions, when set, reports other accounts' reactions (plan 080).
 	reactions *Reactions
+	// packs, when set, turns `/pack` replies into whole sticker packs (plan
+	// 090).
+	packs *StickerPacks
 }
 
 // PanelRouter takes the messages that drive the settings panel: the panel
@@ -42,6 +45,13 @@ func NewNormalizer(
 // WithReactions returns the normalizer reporting reactions through reactions.
 func (n Normalizer) WithReactions(reactions *Reactions) Normalizer {
 	n.reactions = reactions
+	return n
+}
+
+// WithStickerPacks returns the normalizer sending a sticker's whole set on
+// `/pack`.
+func (n Normalizer) WithStickerPacks(packs *StickerPacks) Normalizer {
+	n.packs = packs
 	return n
 }
 
@@ -216,6 +226,9 @@ func (n Normalizer) normalize(
 	if message.Out {
 		return nil, false, nil
 	}
+	if n.packs != nil && isPackCommand(message) {
+		return n.normalizePack(ctx, entities, message)
+	}
 	var attachments []*wuphfpb.Attachment
 	if media, hasMedia := message.GetMedia(); hasMedia {
 		var supported bool
@@ -232,11 +245,46 @@ func (n Normalizer) normalize(
 		return nil, false, nil
 	}
 
+	event := newEvent(entities, message)
+	event.Attachments = attachments
+	if text := message.Message; text != "" {
+		event.Text = &text
+	}
+	if replyID, ok := replyMessageID(message); ok {
+		reply := strconv.Itoa(replyID)
+		event.ReplyToPlatformMessageId = &reply
+		event.ReplyToChatId = replyChatID(message)
+	}
+	return event, true, nil
+}
+
+// normalizePack reports a `/pack` reply as the whole set of the sticker it
+// replies to (plan 090): one message whose attachments are the set's
+// stickers. A `/pack` that cannot be served is dropped, never mirrored.
+func (n Normalizer) normalizePack(ctx context.Context, entities tg.Entities, message *tg.Message) (*wuphfpb.MessageCreateEvent, bool, error) {
+	pack, stickers, text, err := n.packs.pack(ctx, message)
+	if err != nil {
+		if ctx.Err() != nil {
+			return nil, false, ctx.Err()
+		}
+		n.packs.logger.Warn().Err(err).Str("chat", formatPeer(message.PeerID)).Int("message", message.ID).Msg("sticker pack not sent")
+		return nil, false, nil
+	}
+	event := newEvent(entities, message)
+	event.Attachments = stickers
+	event.StickerPack = pack
+	event.Text = &text
+	n.packs.logger.Info().Str("pack", pack.GetTitle()).Int("stickers", len(stickers)).Msg("sending a sticker pack")
+	return event, true, nil
+}
+
+// newEvent is a new message's event without its content: where it was sent
+// and by whom.
+func newEvent(entities tg.Entities, message *tg.Message) *wuphfpb.MessageCreateEvent {
 	event := &wuphfpb.MessageCreateEvent{
 		ChatId:            formatPeer(message.PeerID),
 		PlatformMessageId: strconv.Itoa(message.ID),
 		Sender:            senderID(message),
-		Attachments:       attachments,
 		TimestampMs:       int64(message.Date) * 1000,
 	}
 	if title := chatTitle(entities, message.PeerID); title != "" {
@@ -257,15 +305,7 @@ func (n Normalizer) normalize(
 		thread := strconv.Itoa(topicID)
 		event.ThreadId = &thread
 	}
-	if text := message.Message; text != "" {
-		event.Text = &text
-	}
-	if replyID, ok := replyMessageID(message); ok {
-		reply := strconv.Itoa(replyID)
-		event.ReplyToPlatformMessageId = &reply
-		event.ReplyToChatId = replyChatID(message)
-	}
-	return event, true, nil
+	return event
 }
 
 func senderID(message *tg.Message) string {

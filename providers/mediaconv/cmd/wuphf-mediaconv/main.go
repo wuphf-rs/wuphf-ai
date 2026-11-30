@@ -9,6 +9,7 @@ import (
 	"fmt"
 	"os"
 	"os/signal"
+	"time"
 
 	"github.com/propheci/botconf/go/tui"
 	"github.com/wuphf-rs/wuphf-ai/connectors/shared/coreclient"
@@ -62,7 +63,7 @@ func main() {
 
 	ctx, cancel := signal.NotifyContext(context.Background(), os.Interrupt)
 	defer cancel()
-	logger.Info().Str("core", cfg.CoreAddress).Str("provider", cfg.ProviderID).Msg("serving media.convert@1 and media.still_video@1")
+	logger.Info().Str("core", cfg.CoreAddress).Str("provider", cfg.ProviderID).Msg("serving media.convert@1, media.still_video@1 and media.sticker_pack@1")
 	err = functions.Serve(ctx, functions.ProviderOptions{
 		Address:    cfg.CoreAddress,
 		ProviderID: cfg.ProviderID,
@@ -70,6 +71,7 @@ func main() {
 		Functions: []functions.Function{
 			convert.Function(media, cfg.Concurrency(), cfg.DefaultDeadline()),
 			convert.StillVideoFunction(media, cfg.Concurrency(), cfg.DefaultDeadline()),
+			convert.StickerPackFunction(media, cfg.Concurrency(), stickerPackDeadline),
 		},
 		ReconnectDelay: cfg.ReconnectDelay(),
 	}, logger)
@@ -77,6 +79,10 @@ func main() {
 		exit(err)
 	}
 }
+
+// stickerPackDeadline bounds a media.sticker_pack call that names no deadline:
+// a pack of 60 animated stickers takes minutes to encode.
+const stickerPackDeadline = 5 * time.Minute
 
 func exit(err error) {
 	fmt.Fprintf(os.Stderr, "wuphf-mediaconv: %v\n", err)

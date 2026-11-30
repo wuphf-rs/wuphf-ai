@@ -125,6 +125,8 @@ func withDisappearing(message *waE2E.Message, timer *wuphfpb.DisappearingTimer) 
 		slot = &message.AudioMessage.ContextInfo
 	case message.StickerMessage != nil:
 		slot = &message.StickerMessage.ContextInfo
+	case message.StickerPackMessage != nil:
+		slot = &message.StickerPackMessage.ContextInfo
 	default:
 		return message
 	}

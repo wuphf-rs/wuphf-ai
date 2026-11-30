@@ -39,6 +39,10 @@ message MessageCreateEvent {
   optional string reply_to_chat_id = 14;
   // Links and mentions in `text` (plan 089).
   repeated TextSpan spans = 15;
+  // The message is a whole sticker pack (plan 090): its attachments are the
+  // pack's stickers, in order, and its text says what a target that cannot
+  // send packs shows instead.
+  optional StickerPack sticker_pack = 16;
 }
 
 // One chat's properties as the platform reported them. An absent field was not

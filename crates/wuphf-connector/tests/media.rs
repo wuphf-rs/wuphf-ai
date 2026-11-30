@@ -35,6 +35,7 @@ async fn serve(storage: Arc<InMemoryStorage>) -> (String, tokio::task::JoinHandl
 
 fn photo(size: usize) -> pb::MediaMetadata {
     pb::MediaMetadata {
+        emojis: Vec::new(),
         kind: pb::attachment::Kind::Image.into(),
         file_name: Some("avatar.jpg".into()),
         mime_type: Some("image/jpeg".into()),

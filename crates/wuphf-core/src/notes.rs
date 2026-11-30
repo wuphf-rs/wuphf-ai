@@ -177,6 +177,7 @@ mod tests {
 
     fn photo() -> Attachment {
         Attachment {
+            emojis: Vec::new(),
             media_id: MediaId::new(),
             kind: AttachmentKind::Image,
             file_name: Some("avatar.jpg".into()),

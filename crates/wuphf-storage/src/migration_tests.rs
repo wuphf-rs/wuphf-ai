@@ -807,6 +807,7 @@ fn conversation_id() -> ConversationId {
 
 fn attachment() -> Attachment {
     Attachment {
+        emojis: Vec::new(),
         media_id: MediaId(Uuid::from_u128(4)),
         kind: AttachmentKind::Image,
         file_name: Some("photo.jpg".into()),
@@ -818,6 +819,7 @@ fn attachment() -> Attachment {
 
 fn sample_message() -> Message {
     Message {
+        sticker_pack: None,
         spans: Default::default(),
         id: message_id(),
         conversation_id: conversation_id(),

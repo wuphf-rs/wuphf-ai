@@ -56,6 +56,8 @@ pub enum FunctionError {
     },
     #[error("{function} returned {count} media ids, want 1")]
     MediaCount { function: String, count: usize },
+    #[error("{function} returned a result that does not fit its call: {detail}")]
+    BadResult { function: String, detail: String },
     #[error("download converted media: {0}")]
     Download(SessionError),
     #[error("{function} timed out after {after:?}")]

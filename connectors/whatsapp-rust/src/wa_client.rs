@@ -18,6 +18,7 @@ use whatsapp_rust::media::{
 };
 use whatsapp_rust::send::RevokeType;
 use whatsapp_rust::types::message::AddressingMode;
+use whatsapp_rust::wacore::sticker_pack::MediaUploadInfo;
 use whatsapp_rust::waproto::whatsapp as wa;
 use whatsapp_rust::{AppStateError, Jid, SendError, UploadOptions};
 use wuphf_connector::Failure;
@@ -106,6 +107,14 @@ pub trait WaClient: Account + LidStore + Send + Sync + 'static {
         bytes: Vec<u8>,
         media: OutboundMedia,
     ) -> impl Future<Output = Result<wa::Message, Failure>> + Send;
+
+    /// Upload a sticker pack's zip, then its thumbnail under the zip's media
+    /// key (plan 090): the pack message carries one key for both.
+    fn upload_sticker_pack(
+        &self,
+        zip: Vec<u8>,
+        thumbnail: Vec<u8>,
+    ) -> impl Future<Output = Result<(MediaUploadInfo, MediaUploadInfo), Failure>> + Send;
 
     /// Bring `chat` to one chat action's state.
     fn chat_action(
@@ -219,6 +228,29 @@ impl WaClient for LiveClient {
                 sticker_message(UploadedMedia::from(&upload), options)
             }
         })
+    }
+
+    async fn upload_sticker_pack(
+        &self,
+        zip: Vec<u8>,
+        thumbnail: Vec<u8>,
+    ) -> Result<(MediaUploadInfo, MediaUploadInfo), Failure> {
+        let client = self.linked.get()?;
+        let zip = client
+            .upload(zip, MediaType::StickerPack, UploadOptions::new())
+            .await
+            .map_err(|error| Failure::Transient(error.context("upload the sticker pack")))?;
+        let thumbnail = client
+            .upload(
+                thumbnail,
+                MediaType::StickerPackThumbnail,
+                UploadOptions::new().with_media_key(zip.media_key),
+            )
+            .await
+            .map_err(|error| {
+                Failure::Transient(error.context("upload the sticker pack's thumbnail"))
+            })?;
+        Ok((zip.into(), thumbnail.into()))
     }
 
     async fn mark_read(

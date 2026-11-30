@@ -42,6 +42,7 @@ fn rules() -> Vec<Rule> {
 
 fn telegram_capabilities() -> ConnectorCapabilities {
     ConnectorCapabilities {
+        supports_sticker_packs: false,
         supports_threads: true,
         supports_topic_create: true,
         supports_disappearing_timers: false,
@@ -545,6 +546,7 @@ async fn media_transport_stores_downloadable_bytes_prunes_orphans_and_enforces_l
         .upload_media(tokio_stream::iter(vec![
             pb::UploadMediaFrame {
                 body: Some(pb::upload_media_frame::Body::Metadata(pb::MediaMetadata {
+                    emojis: Vec::new(),
                     kind: pb::attachment::Kind::Image.into(),
                     file_name: Some("photo.jpg".into()),
                     mime_type: Some("image/jpeg".into()),
@@ -580,6 +582,7 @@ async fn media_transport_stores_downloadable_bytes_prunes_orphans_and_enforces_l
         .upload_media(tokio_stream::iter(vec![
             pb::UploadMediaFrame {
                 body: Some(pb::upload_media_frame::Body::Metadata(pb::MediaMetadata {
+                    emojis: Vec::new(),
                     kind: pb::attachment::Kind::File.into(),
                     file_name: None,
                     mime_type: None,
@@ -605,6 +608,7 @@ async fn media_transport_stores_downloadable_bytes_prunes_orphans_and_enforces_l
         .upload_media(tokio_stream::iter(vec![
             pb::UploadMediaFrame {
                 body: Some(pb::upload_media_frame::Body::Metadata(pb::MediaMetadata {
+                    emojis: Vec::new(),
                     kind: pb::attachment::Kind::File.into(),
                     file_name: None,
                     mime_type: None,
@@ -646,6 +650,7 @@ async fn grpc_transport_delivers_dispatch_to_registered_connector() {
             TG,
             pb::Platform::Telegram,
             Some(pb::Capabilities {
+                supports_sticker_packs: false,
                 supports_threads: true,
                 supports_topic_create: true,
                 supports_disappearing_timers: false,
@@ -675,6 +680,7 @@ async fn grpc_transport_delivers_dispatch_to_registered_connector() {
         .send(pb::ClientFrame {
             body: Some(pb::client_frame::Body::MessageCreate(
                 pb::MessageCreateEvent {
+                    sticker_pack: None,
                     spans: Default::default(),
                     chat_id: "wa-chat".into(),
                     thread_id: None,
@@ -764,6 +770,7 @@ fn source_event(
             chat_title: None,
         },
         payload: EventKind::NewMessage(NewMessage {
+            sticker_pack: None,
             spans: Default::default(),
             native_id: native_id.into(),
             author_id: "sender".into(),
@@ -939,6 +946,7 @@ async fn observer_service_sends_media_ids_and_tags_the_client() {
     });
 
     let attachment = Attachment {
+        emojis: Vec::new(),
         media_id: MediaId::new(),
         kind: AttachmentKind::Video,
         file_name: None,
@@ -1013,6 +1021,7 @@ async fn observer_service_sends_media_ids_and_tags_the_client() {
                     chat_title: None,
                 },
                 payload: EventKind::NewMessage(NewMessage {
+                    sticker_pack: None,
                     spans: Default::default(),
                     native_id: "wa-reel".into(),
                     author_id: "me".into(),
@@ -1303,6 +1312,7 @@ async fn open_telegram_session(
             TG,
             pb::Platform::Telegram,
             Some(pb::Capabilities {
+                supports_sticker_packs: false,
                 supports_threads: true,
                 supports_topic_create: true,
                 supports_disappearing_timers: false,
@@ -1438,6 +1448,7 @@ fn upload_frames() -> Vec<pb::UploadMediaFrame> {
     vec![
         pb::UploadMediaFrame {
             body: Some(pb::upload_media_frame::Body::Metadata(pb::MediaMetadata {
+                emojis: Vec::new(),
                 kind: pb::attachment::Kind::File.into(),
                 file_name: None,
                 mime_type: None,
@@ -1540,6 +1551,7 @@ async fn a_reported_timer_reaches_the_whatsapp_send_over_grpc() {
             WA,
             pb::Platform::Whatsapp,
             Some(pb::Capabilities {
+                supports_sticker_packs: false,
                 supports_threads: false,
                 supports_topic_create: false,
                 supports_disappearing_timers: true,
@@ -1560,6 +1572,7 @@ async fn a_reported_timer_reaches_the_whatsapp_send_over_grpc() {
             TG,
             pb::Platform::Telegram,
             Some(pb::Capabilities {
+                supports_sticker_packs: false,
                 supports_threads: true,
                 supports_topic_create: true,
                 supports_disappearing_timers: false,
@@ -1610,6 +1623,7 @@ async fn a_reported_timer_reaches_the_whatsapp_send_over_grpc() {
         .send(pb::ClientFrame {
             body: Some(pb::client_frame::Body::MessageCreate(
                 pb::MessageCreateEvent {
+                    sticker_pack: None,
                     spans: Default::default(),
                     chat_id: "tg-chat".into(),
                     thread_id: Some("topic".into()),

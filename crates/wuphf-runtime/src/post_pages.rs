@@ -367,6 +367,7 @@ mod tests {
                 id: ConnectorId(TG.into()),
                 platform: Platform::Telegram,
                 capabilities: ConnectorCapabilities {
+                    supports_sticker_packs: false,
                     supports_threads: true,
                     supports_topic_create: true,
                     supports_disappearing_timers: false,
@@ -389,6 +390,7 @@ mod tests {
                 chat_title: Some("Status".into()),
             },
             payload: EventKind::NewMessage(NewMessage {
+                sticker_pack: None,
                 spans: Default::default(),
                 native_id: id.into(),
                 author_id: "someone".into(),

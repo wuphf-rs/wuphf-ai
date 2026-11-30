@@ -91,6 +91,7 @@ where
             .await
             .map_err(|error| Status::internal(error.to_string()))?;
         let attachment = Attachment {
+            emojis: metadata.emojis,
             media_id: MediaId::new(),
             kind: attachment_kind(metadata.kind)
                 .map_err(|error| Status::invalid_argument(error.to_string()))?,

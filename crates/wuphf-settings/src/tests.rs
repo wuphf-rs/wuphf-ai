@@ -90,6 +90,26 @@ fn the_disappearing_capability_reaches_the_registration() {
     });
 }
 
+/// `supports_sticker_packs` reaches the connector's registered capabilities
+/// (plan 090), and defaults to off.
+#[test]
+fn the_sticker_pack_capability_reaches_the_registration() {
+    Jail::expect_with(|_| {
+        let store = store(every_token_set(), Path::new(EXAMPLE)).unwrap();
+        let routing = Arc::clone(&store.current().derived.routing);
+        let capable = |id: &str| {
+            routing
+                .connector(&ConnectorId(id.into()))
+                .expect("the example configures the connector")
+                .capabilities
+                .supports_sticker_packs
+        };
+        assert!(capable("whatsapp-main"));
+        assert!(!capable("telegram-main"));
+        Ok(())
+    });
+}
+
 fn chat(chat_id: &str, thread_id: Option<&str>) -> ChatAddress {
     ChatAddress::new(chat_id, thread_id.map(Into::into))
 }

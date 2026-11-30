@@ -75,6 +75,7 @@ pub fn removed() -> pb::ChatAvatar {
 /// WhatsApp serves chat pictures as JPEG.
 fn avatar_metadata(size: usize) -> pb::MediaMetadata {
     pb::MediaMetadata {
+        emojis: Vec::new(),
         kind: pb::attachment::Kind::Image.into(),
         file_name: Some("avatar.jpg".into()),
         mime_type: Some("image/jpeg".into()),

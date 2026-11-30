@@ -1,9 +1,10 @@
 # mediaconv provider
 
 `wuphf-mediaconv` converts animated stickers between the formats chat platforms
-use, and makes a video of a photo over an audio clip (an Instagram photo post
-with music, plan 089). It is a remote-function provider: it dials the core,
-registers `media.convert@1` and `media.still_video@1`, and serves the
+use, makes a video of a photo over an audio clip (an Instagram photo post
+with music, plan 089), and makes a whole sticker pack ready for WhatsApp (plan
+090). It is a remote-function provider: it dials the core, registers
+`media.convert@1`, `media.still_video@1` and `media.sticker_pack@1`, and serves the
 conversions connectors ask the core for. Connectors carry no conversion code or
 tools of their own.
 
@@ -52,6 +53,26 @@ Schemas are in `internal/convert/stillvideo.go`. The Instagram connector calls
 it for a photo post with music; when it fails, the photo arrives alone and the
 text names the track.
 
+## The `media.sticker_pack@1` contract
+
+The call carries a pack's stickers as its media ids, in order (1 to 60, one
+WhatsApp pack), and one args entry per sticker naming what it is:
+
+```json
+{"stickers": [{"mime_type": "application/x-tgsticker"}, {"mime_type": "video/webm"}, {"mime_type": "image/webp"}]}
+```
+
+Each sticker becomes a 512x512 WebP centred on a transparent square: a Lottie
+(`.tgs`) is rasterized, a WebM video sticker transcoded (keeping its alpha), an
+image squared; quality, then frame rate, step down until a static sticker fits
+in 100 KB and an animated one in 500 KB. A sticker that cannot be made is left
+out. The result's media ids are the kept stickers, in order, then the pack's
+cover (a 96x96 WebP) and its thumbnail (a 252x252 JPEG on white), both from the
+first kept sticker; its body names the kept stickers and whether each plays:
+`{"kept": [0, 2], "animated": [true, false]}`. The JSON Schemas are in
+`internal/convert/stickerpack.go`. Both WhatsApp connectors call it to send a
+Telegram `/pack` as installable packs.
+
 ## Requirements
 
 - At run time: `ffmpeg` (with libx264, as nixpkgs builds it) and ImageMagick
@@ -68,7 +89,7 @@ Both sides must agree. In the core configuration:
 [[functions.providers]]
 id = "mediaconv"
 token_env = "WUPHF_PROVIDER_MEDIACONV_TOKEN"
-functions = ["media.convert", "media.still_video"]
+functions = ["media.convert", "media.still_video", "media.sticker_pack"]
 ```
 
 Then copy `config.example.toml`: its `provider_id` must match the core's `id`

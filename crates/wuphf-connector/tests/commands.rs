@@ -138,6 +138,7 @@ async fn session(
         }
     });
     let client = Client::new(Options {
+        supports_sticker_packs: false,
         core_address: address,
         connector_id: "whatsapp-rust".into(),
         platform: pb::Platform::Whatsapp,

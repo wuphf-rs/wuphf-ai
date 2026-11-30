@@ -30,6 +30,22 @@ pub struct Attachment {
     /// from a normal video.
     #[serde(default)]
     pub animated: bool,
+    /// A sticker's emojis, as its platform names them (plan 090).
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub emojis: Vec<String>,
+}
+
+/// A whole sticker pack sent as one message (plan 090): the message's
+/// attachments are its stickers, in order, and its text is what a target that
+/// cannot send packs shows instead.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct StickerPack {
+    /// The pack's stable id on its source platform.
+    pub pack_id: String,
+    pub title: String,
+    /// Where the pack lives on its platform.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub url: Option<String>,
 }
 
 /// An [`Attachment`] together with its raw bytes, as moved through the media
@@ -129,6 +145,9 @@ pub struct Message {
     pub spans: Vec<TextSpan>,
     pub attachments: Vec<Attachment>,
     pub reply_to: Option<MessageId>,
+    /// Set when the message is a whole sticker pack (plan 090).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub sticker_pack: Option<Box<StickerPack>>,
     pub timestamp_ms: i64,
     /// Set once the source revoked the message. Retained (not removed) so its
     /// native ids still resolve, letting a re-reported delete be recognized as
@@ -155,6 +174,10 @@ impl Message {
             author_name: inbound.author_name,
             spans: sound_spans(inbound.text.as_deref(), inbound.spans),
             text: inbound.text,
+            // A pack without stickers is no pack.
+            sticker_pack: inbound
+                .sticker_pack
+                .filter(|_| !inbound.attachments.is_empty()),
             attachments: inbound.attachments,
             reply_to,
             timestamp_ms: inbound.timestamp_ms,
@@ -302,6 +325,9 @@ pub struct NewMessage {
     pub spans: Vec<TextSpan>,
     pub attachments: Vec<Attachment>,
     pub reply_to_native_id: Option<String>,
+    /// Set when the message is a whole sticker pack (plan 090).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub sticker_pack: Option<Box<StickerPack>>,
     pub timestamp_ms: i64,
     /// The chat's disappearing-messages timer as this message carried it, when
     /// it carried one. `None` never turns a known timer off.

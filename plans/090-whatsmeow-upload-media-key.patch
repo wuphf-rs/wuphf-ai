@@ -1,0 +1,60 @@
+whatsmeow: upload a file under a given media key, and the sticker pack thumbnail type (plan 090).
+
+A StickerPackMessage carries one media key for the pack's zip and its JPEG
+thumbnail, so the thumbnail must be uploaded with the key the zip's upload
+returned. Upload always picks a fresh key, and the thumbnail's upload type
+(/mms/thumbnail-sticker-pack) is missing. Against go.mau.fi/whatsmeow main
+(f669d7f55764, 2026-11-30); builds and vets. Apply in a whatsmeow checkout
+with `patch -p1 < plans/090-whatsmeow-upload-media-key.patch`.
+
+--- a/download.go
++++ b/download.go
+@@ -47,8 +47,9 @@
+ 	MediaHistory  MediaType = "WhatsApp History Keys"
+ 	MediaAppState MediaType = "WhatsApp App State Keys"
+ 
+-	MediaStickerPack   MediaType = "WhatsApp Sticker Pack Keys"
+-	MediaLinkThumbnail MediaType = "WhatsApp Link Thumbnail Keys"
++	MediaStickerPack          MediaType = "WhatsApp Sticker Pack Keys"
++	MediaStickerPackThumbnail MediaType = "WhatsApp Sticker Pack Thumbnail Keys"
++	MediaLinkThumbnail        MediaType = "WhatsApp Link Thumbnail Keys"
+ )
+ 
+ // DownloadableMessage represents a protobuf message that contains attachment info.
+@@ -117,8 +118,9 @@
+ 	MediaHistory:  "md-msg-hist",
+ 	MediaAppState: "md-app-state",
+ 
+-	MediaStickerPack:   "sticker-pack",
+-	MediaLinkThumbnail: "thumbnail-link",
++	MediaStickerPack:          "sticker-pack",
++	MediaStickerPackThumbnail: "thumbnail-sticker-pack",
++	MediaLinkThumbnail:        "thumbnail-link",
+ }
+ 
+ // DownloadAny loops through the downloadable parts of the given message and downloads the first non-nil item.
+--- a/upload.go
++++ b/upload.go
+@@ -71,8 +71,21 @@
+ //
+ // The same applies to the other message types like DocumentMessage, just replace the struct type and Message field name.
+ func (cli *Client) Upload(ctx context.Context, plaintext []byte, appInfo MediaType) (resp UploadResponse, err error) {
++	return cli.UploadWithMediaKey(ctx, plaintext, appInfo, random.Bytes(32))
++}
++
++// UploadWithMediaKey is [Upload] with a given 32-byte media key instead of a fresh one.
++//
++// A sticker pack message carries one media key for two files, the pack's zip (MediaStickerPack)
++// and its JPEG thumbnail (MediaStickerPackThumbnail), so the thumbnail is uploaded with the key
++// the zip's upload returned.
++func (cli *Client) UploadWithMediaKey(ctx context.Context, plaintext []byte, appInfo MediaType, mediaKey []byte) (resp UploadResponse, err error) {
++	if len(mediaKey) != 32 {
++		err = fmt.Errorf("media key must be 32 bytes, got %d", len(mediaKey))
++		return
++	}
+ 	resp.FileLength = uint64(len(plaintext))
+-	resp.MediaKey = random.Bytes(32)
++	resp.MediaKey = mediaKey
+ 
+ 	plaintextSHA256 := sha256.Sum256(plaintext)
+ 	resp.FileSHA256 = plaintextSHA256[:]

@@ -424,6 +424,7 @@ mod tests {
     #[test]
     fn a_message_is_its_attachments_kinds_or_text() {
         let attachment = |kind, animated| Attachment {
+            emojis: Vec::new(),
             media_id: crate::MediaId::new(),
             kind,
             file_name: None,

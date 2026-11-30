@@ -171,6 +171,7 @@ impl Linking {
     async fn upload_qr(&self, code: &str) -> anyhow::Result<String> {
         let png = qr_png(code)?;
         let metadata = pb::MediaMetadata {
+            emojis: Vec::new(),
             kind: pb::attachment::Kind::Image.into(),
             file_name: Some("whatsapp-link.png".into()),
             mime_type: Some("image/png".into()),
