@@ -239,6 +239,10 @@ pub struct DispatchAck {
     /// a new thread, so the core can stamp the thread onto the mirror endpoint.
     #[serde(default)]
     pub thread_id: Option<String>,
+    /// The dispatch changed nothing at the target: it already was so (plan
+    /// 091: a rename to the topic's current title).
+    #[serde(default)]
+    pub unchanged: bool,
 }
 
 /// The core's verdict on one ingested connector event.

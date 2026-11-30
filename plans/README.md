@@ -2482,3 +2482,16 @@ From the 2026-10-22 remote-functions design:
     aborted by `wuphf-server` next to the story and reaction tasks.
   - Telegram: `RetitleThread` treats `TOPIC_NOT_MODIFIED` as done
     (`alreadyDone`, shared with chat state).
+  - Follow-up (2026-12-01, after the owner's first try): the command's
+    delete carries `Rendering { delete_mode: Revoke }` (a Telegram
+    `delete_mode = "tombstone"` had answered it with a "deleted" notice).
+    A `/resync` answers in its topic when it changes nothing: "No name
+    known for this chat yet…" at once, and "✅ Already named …" when
+    Telegram reports the rename unchanged — `Acknowledgement.unchanged`
+    (Go: a sender returns `coreclient.ErrUnchanged`, acknowledged, never
+    retried; Telegram on `TOPIC_NOT_MODIFIED`), matched against the
+    `/resync` renames the core waits on. Renames that change the name stay
+    silent (Telegram shows them). Both WhatsApp connectors now put each
+    channel's `[C]` name in the connect snapshot: a channel's rename sends no
+    event, so its topic was renamed only by a post's title, and `/resync`
+    had no newer name to apply.

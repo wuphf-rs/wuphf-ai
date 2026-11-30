@@ -398,6 +398,7 @@ impl Client {
                 let acknowledgement = pb::ClientFrame {
                     body: Some(pb::client_frame::Body::Acknowledgement(
                         pb::Acknowledgement {
+                            unchanged: false,
                             dispatch_id: dispatch_id.to_owned(),
                             platform_message_id: message_id.clone(),
                             thread_id,

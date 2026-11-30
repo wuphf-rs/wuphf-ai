@@ -174,6 +174,7 @@ async fn mirror_dispatch_requests_thread_provisioning_then_persists_mapping() {
     assert_eq!(title, "Title");
 
     core.acknowledge_dispatch(DispatchAck {
+        unchanged: false,
         dispatch_id: dispatch.id,
         native_id: "tg-1".into(),
         thread_id: Some("777".into()),
@@ -217,6 +218,7 @@ async fn source_rename_retitles_the_provisioned_mirror_thread() {
         .await
         .unwrap();
     core.acknowledge_dispatch(DispatchAck {
+        unchanged: false,
         dispatch_id: first.dispatches()[0].id,
         native_id: "tg-1".into(),
         thread_id: Some("777".into()),
@@ -263,6 +265,7 @@ async fn first_title_retitles_a_thread_provisioned_without_one() {
     untitled.source.chat_title = None;
     let first = core.ingest(untitled).await.unwrap();
     core.acknowledge_dispatch(DispatchAck {
+        unchanged: false,
         dispatch_id: first.dispatches()[0].id,
         native_id: "tg-1".into(),
         thread_id: Some("777".into()),
@@ -315,6 +318,7 @@ async fn concurrent_messages_provision_one_thread_and_replay_the_rest() {
     // known thread, without a second provision request.
     let replayed = core
         .acknowledge_dispatch(DispatchAck {
+            unchanged: false,
             dispatch_id: dispatches[0].id,
             native_id: "tg-1".into(),
             thread_id: Some("777".into()),
@@ -372,6 +376,7 @@ async fn restart_replays_stash_when_provisioning_settled_while_down() {
     // the stash persisted and the pending set was rebuilt.
     let replayed = core
         .acknowledge_dispatch(DispatchAck {
+            unchanged: false,
             dispatch_id: provisioning_id,
             native_id: "tg-1".into(),
             thread_id: Some("777".into()),
@@ -614,6 +619,7 @@ async fn migrated_address_resolves_to_the_same_endpoint() {
     // Establish the mirror thread so later messages reuse it instead of
     // being held for provisioning.
     core.acknowledge_dispatch(DispatchAck {
+        unchanged: false,
         dispatch_id: dispatches[0].id,
         native_id: "tg-1".into(),
         thread_id: Some("777".into()),
@@ -799,6 +805,7 @@ async fn edit_before_delivery_blocks_then_releases_with_native_id() {
 
     let released = core
         .acknowledge_dispatch(DispatchAck {
+            unchanged: false,
             dispatch_id: create_dispatch.id,
             native_id: "tg-1".into(),
             thread_id: None,
@@ -932,6 +939,7 @@ async fn reaction_before_delivery_blocks_then_releases_with_native_id() {
 
     let released = core
         .acknowledge_dispatch(DispatchAck {
+            unchanged: false,
             dispatch_id: create_dispatch.id,
             native_id: "tg-1".into(),
             thread_id: None,
@@ -964,6 +972,7 @@ async fn acknowledging_a_mirror_create_emits_a_delivery_ack_to_the_origin() {
     };
     let released = core
         .acknowledge_dispatch(DispatchAck {
+            unchanged: false,
             dispatch_id: dispatches[0].id,
             native_id: "tg-1".into(),
             thread_id: None,
@@ -1205,6 +1214,7 @@ async fn owner_message_echo_is_suppressed_after_acknowledgement() {
         .unwrap();
     assert!(outcome.mirrored.is_empty());
     core.acknowledge_dispatch(DispatchAck {
+        unchanged: false,
         dispatch_id: outcome.direct.id,
         native_id: "wa-raw-1".into(),
         thread_id: None,
@@ -1246,6 +1256,7 @@ async fn owner_message_to_a_routed_chat_fans_out_to_the_other_side() {
 
     // The echo stays suppressed on the routed path too.
     core.acknowledge_dispatch(DispatchAck {
+        unchanged: false,
         dispatch_id: outcome.direct.id,
         native_id: "wa-raw-2".into(),
         thread_id: None,
@@ -1556,6 +1567,7 @@ async fn a_form_learned_after_the_chat_is_routed_joins_the_same_conversation() {
         .await
         .unwrap();
     core.acknowledge_dispatch(DispatchAck {
+        unchanged: false,
         dispatch_id: first.dispatches()[0].id,
         native_id: "tg-1".into(),
         thread_id: Some("777".into()),
@@ -1699,6 +1711,7 @@ async fn a_quote_of_a_received_copy_is_not_attributed_to_the_bridge() {
         .await
         .unwrap();
     core.acknowledge_dispatch(DispatchAck {
+        unchanged: false,
         dispatch_id: inbound.dispatches()[0].id,
         native_id: "tg-1".into(),
         thread_id: None,
@@ -1742,6 +1755,7 @@ async fn a_quote_of_a_bridge_sent_copy_is_attributed_to_the_bridge() {
         .await
         .unwrap();
     core.acknowledge_dispatch(DispatchAck {
+        unchanged: false,
         dispatch_id: inbound.dispatches()[0].id,
         native_id: "wa-1".into(),
         thread_id: None,
@@ -2138,6 +2152,7 @@ async fn each_operation_reads_routing_once() {
     // Acknowledging the provisioning dispatch replays the (empty) stash.
     let before = reads.load(Ordering::SeqCst);
     core.acknowledge_dispatch(DispatchAck {
+        unchanged: false,
         dispatch_id: routed.dispatches()[0].id,
         native_id: "tg-1".into(),
         thread_id: Some("777".into()),
@@ -2591,6 +2606,7 @@ async fn provision_mirror(core: &Core<InMemoryStorage>) -> EndpointId {
     assert!(matches!(card.action, Action::Note { .. }));
     let released = core
         .acknowledge_dispatch(DispatchAck {
+            unchanged: false,
             dispatch_id: card.id,
             native_id: "tg-card".into(),
             thread_id: Some("777".into()),
@@ -2603,6 +2619,7 @@ async fn provision_mirror(core: &Core<InMemoryStorage>) -> EndpointId {
         .expect("the stashed message follows the card")
         .clone();
     core.acknowledge_dispatch(DispatchAck {
+        unchanged: false,
         dispatch_id: message.id,
         native_id: "tg-1".into(),
         thread_id: None,
@@ -2975,6 +2992,7 @@ async fn a_new_mirror_topic_starts_with_an_info_card() {
 
     let released = core
         .acknowledge_dispatch(DispatchAck {
+            unchanged: false,
             dispatch_id: card.id,
             native_id: "tg-card".into(),
             thread_id: Some("777".into()),
@@ -3011,6 +3029,7 @@ async fn one_card_per_conversation() {
     assert!(matches!(message.action, Action::Send { .. }));
     assert!(message.to.create_thread.is_some());
     core.acknowledge_dispatch(DispatchAck {
+        unchanged: false,
         dispatch_id: message.id,
         native_id: "tg-1".into(),
         thread_id: Some("777".into()),
@@ -3050,6 +3069,7 @@ async fn a_note_records_no_copy() {
 
     let released = core
         .acknowledge_dispatch(DispatchAck {
+            unchanged: false,
             dispatch_id: note.id,
             native_id: "tg-note".into(),
             thread_id: None,
@@ -3208,6 +3228,7 @@ async fn provision_group(
         .clone();
     let released = core
         .acknowledge_dispatch(DispatchAck {
+            unchanged: false,
             dispatch_id: card.id,
             native_id: format!("{group}-card"),
             thread_id: Some(thread.into()),
@@ -3220,6 +3241,7 @@ async fn provision_group(
         .unwrap()
         .clone();
     core.acknowledge_dispatch(DispatchAck {
+        unchanged: false,
         dispatch_id: message.id,
         native_id: format!("{group}-tg-1"),
         thread_id: None,
@@ -4084,6 +4106,7 @@ async fn a_paused_target_holds_the_thread_creation_and_stashes_the_rest() {
     );
     let replayed = core
         .acknowledge_dispatch(DispatchAck {
+            unchanged: false,
             dispatch_id: card.id,
             native_id: "tg-card".into(),
             thread_id: Some("777".into()),
@@ -4154,6 +4177,7 @@ async fn a_back_pause_holds_replies_but_not_the_mirror() {
             .unwrap(),
     );
     core.acknowledge_dispatch(DispatchAck {
+        unchanged: false,
         dispatch_id: dispatches[0].id,
         native_id: "tg-card".into(),
         thread_id: Some("777".into()),
@@ -4392,6 +4416,7 @@ async fn a_blocked_owner_reaction_gets_its_author_on_release() {
 
     let released = core
         .acknowledge_dispatch(DispatchAck {
+            unchanged: false,
             dispatch_id: create.id,
             native_id: "wa-5".into(),
             thread_id: None,
@@ -4606,6 +4631,7 @@ async fn an_acknowledged_reply_reaction_marks_the_reply_delivered() {
 
     let follow_ups = core
         .acknowledge_dispatch(DispatchAck {
+            unchanged: false,
             dispatch_id: reaction,
             native_id: "wa-1".into(),
             thread_id: None,
@@ -4727,6 +4753,7 @@ async fn provisioned_mirror(config: RoutingConfig) -> Core<InMemoryStorage> {
             .unwrap(),
     );
     core.acknowledge_dispatch(DispatchAck {
+        unchanged: false,
         dispatch_id: dispatches[0].id,
         native_id: "tg-card".into(),
         thread_id: Some("777".into()),
@@ -4795,6 +4822,7 @@ async fn a_message_into_a_receive_only_chat_is_refused_with_a_note() {
     // The refusal records no copy: nothing reached WhatsApp.
     let refusal = &dispatches[0];
     core.acknowledge_dispatch(DispatchAck {
+        unchanged: false,
         dispatch_id: refusal.id,
         native_id: "tg-9".into(),
         thread_id: None,
@@ -4900,6 +4928,7 @@ async fn mirror_delete(keep: bool) -> Vec<Dispatch> {
             .unwrap(),
     );
     core.acknowledge_dispatch(DispatchAck {
+        unchanged: false,
         dispatch_id: dispatches[0].id,
         native_id: "wa-9".into(),
         thread_id: None,
@@ -4983,6 +5012,7 @@ async fn mirror_into_topic(
     let (dispatches, _) = routed(core.ingest(event).await.unwrap());
     let replayed = core
         .acknowledge_dispatch(DispatchAck {
+            unchanged: false,
             dispatch_id: dispatches[0].id,
             native_id: format!("card-{thread}"),
             thread_id: Some(thread.into()),
@@ -4994,6 +5024,7 @@ async fn mirror_into_topic(
         .find(|dispatch| matches!(dispatch.action, Action::Send { .. }))
         .expect("the message replays once the topic exists");
     core.acknowledge_dispatch(DispatchAck {
+        unchanged: false,
         dispatch_id: send.id,
         native_id: tg_native.into(),
         thread_id: None,
@@ -5227,6 +5258,7 @@ async fn status_replying_to_a_message_opens_its_preview_then_posts_it() {
     // Its acknowledgement marks the owner's message delivered (👍).
     let after = core
         .acknowledge_dispatch(DispatchAck {
+            unchanged: false,
             dispatch_id: posted[0].id,
             native_id: "wa-posted".into(),
             thread_id: None,
@@ -5511,6 +5543,7 @@ async fn post_then_edit(core: &Core<InMemoryStorage>, thread: &str) -> Vec<Dispa
     assert_eq!(posted.len(), 1, "{posted:#?}");
     assert!(matches!(posted[0].action, Action::Post { .. }));
     core.acknowledge_dispatch(DispatchAck {
+        unchanged: false,
         dispatch_id: posted[0].id,
         native_id: "wa-posted".into(),
         thread_id: None,
@@ -6008,6 +6041,7 @@ async fn provision_topic(core: &Core<InMemoryStorage>, chat: &str, thread: &str)
         .await
         .unwrap();
     core.acknowledge_dispatch(DispatchAck {
+        unchanged: false,
         dispatch_id: first.dispatches()[0].id,
         native_id: format!("tg-card-{chat}"),
         thread_id: Some(thread.into()),
@@ -6356,6 +6390,7 @@ async fn mirror_opens_a_topic_with_the_card_and_the_change() {
     assert!(waiting.dispatches().is_empty(), "{waiting:?}");
     let released = core
         .acknowledge_dispatch(DispatchAck {
+            unchanged: false,
             dispatch_id: card.id,
             native_id: "tg-card".into(),
             thread_id: Some("900".into()),
@@ -6428,6 +6463,7 @@ async fn resync_core() -> Core<InMemoryStorage> {
             .dispatches()[0]
             .clone();
         core.acknowledge_dispatch(DispatchAck {
+            unchanged: false,
             dispatch_id: card.id,
             native_id: format!("tg-card-{thread}"),
             thread_id: Some(thread.into()),
@@ -6515,4 +6551,65 @@ async fn resync_all_queues_every_topic_of_the_forum_once() {
     threads.sort();
     assert_eq!(threads, [Some("777".to_owned()), Some("778".to_owned())]);
     assert_eq!(core.queued_resyncs(), 0);
+}
+
+#[tokio::test]
+async fn resync_says_so_when_the_topic_already_had_its_name() {
+    let core = resync_core().await;
+    for (unchanged, want) in [
+        (true, vec!["✅ Already named Title".to_owned()]),
+        (false, vec![]),
+    ] {
+        let native = format!("tg-cmd-{unchanged}");
+        let dispatches = owner_in_topic(&core, "777", &native, "/resync", None).await;
+        let rename = dispatches
+            .iter()
+            .find(|dispatch| matches!(dispatch.action, Action::RenameThread { .. }))
+            .unwrap();
+        let answer = core
+            .acknowledge_dispatch(DispatchAck {
+                dispatch_id: rename.id,
+                native_id: "777".into(),
+                thread_id: None,
+                unchanged,
+            })
+            .await
+            .unwrap();
+        assert_eq!(note_texts(&answer), want, "unchanged = {unchanged}");
+        if let Some(note) = answer.first() {
+            assert_eq!(note.to.address.thread_id.as_deref(), Some("777"));
+        }
+    }
+}
+
+#[tokio::test]
+async fn resync_says_so_when_no_name_is_known() {
+    let mut rule = mirror_rule();
+    if let RuleKind::ManyToOne {
+        source_chats_filter: ChatFilter::Only { chats },
+        ..
+    } = &mut rule.flow
+    {
+        chats.push(ChatAddress::new(DM, None));
+    }
+    let core = core_with_owner(vec![rule]);
+    let mut untitled = event(WHATSAPP, DM, "wa-1", None);
+    untitled.source.chat_title = None;
+    let card = core.ingest(untitled).await.unwrap().dispatches()[0].clone();
+    core.acknowledge_dispatch(DispatchAck {
+        dispatch_id: card.id,
+        native_id: "tg-card".into(),
+        thread_id: Some("778".into()),
+        unchanged: false,
+    })
+    .await
+    .unwrap();
+
+    let dispatches = owner_in_topic(&core, "778", "tg-cmd", "/resync", None).await;
+    assert!(renames(&dispatches).is_empty(), "{dispatches:?}");
+    assert_eq!(
+        note_texts(&dispatches),
+        ["No name known for this chat yet: it gets one with its next message."]
+    );
+    assert_eq!(deletes(&dispatches), ["tg-cmd"]);
 }

@@ -9,10 +9,11 @@ use std::collections::HashMap;
 use tracing::warn;
 use whatsapp_rust::client::Client;
 use whatsapp_rust::wacore::stanza::groups::GroupNotificationAction;
-use whatsapp_rust::{GroupMetadata, Jid, NewsletterRole, Server};
+use whatsapp_rust::{GroupMetadata, Jid, NewsletterMetadata, NewsletterRole, Server};
 use wuphf_proto::connector as pb;
 
 use crate::community;
+use crate::names::tagged;
 use crate::normalize::bare_id;
 use crate::probe::{membership, own_users};
 
@@ -124,14 +125,22 @@ pub(crate) async fn snapshot(client: &Client) -> Vec<pb::ChatUpdate> {
         Err(error) => warn!(%error, "could not list WhatsApp groups for their posting rights"),
     }
     match client.newsletter().list_subscribed().await {
-        Ok(channels) => updates.extend(channels.into_iter().map(|channel| pb::ChatUpdate {
-            chat_id: bare_id(&channel.jid),
-            posting: Some(newsletter_posting(channel.role.as_ref())),
-            ..Default::default()
-        })),
+        Ok(channels) => updates.extend(channels.iter().map(channel_update)),
         Err(error) => warn!(%error, "could not list WhatsApp channels for their posting rights"),
     }
     updates
+}
+
+/// A followed channel as the connect snapshot reports it: what this account
+/// may do there and its name. A channel's rename sends no event, so the name
+/// riding here is what renames a renamed channel's topic, on each connect.
+fn channel_update(channel: &NewsletterMetadata) -> pb::ChatUpdate {
+    pb::ChatUpdate {
+        chat_id: bare_id(&channel.jid),
+        title: tagged("C", &channel.name),
+        posting: Some(newsletter_posting(channel.role.as_ref())),
+        ..Default::default()
+    }
 }
 
 /// Each group's subject by its id, for naming the community of its groups.
@@ -161,7 +170,34 @@ pub(crate) async fn group(client: &Client, group: &Jid) -> Option<pb::ChatUpdate
 #[cfg(test)]
 mod tests {
     use super::*;
-    use whatsapp_rust::{GroupParticipant, ParticipantType};
+    use whatsapp_rust::{
+        GroupParticipant, NewsletterState, NewsletterVerification, ParticipantType,
+    };
+
+    fn channel(name: &str) -> NewsletterMetadata {
+        NewsletterMetadata {
+            jid: "3@newsletter".parse().unwrap(),
+            name: name.into(),
+            description: None,
+            subscriber_count: 0,
+            verification: NewsletterVerification::Unverified,
+            state: NewsletterState::Active,
+            picture_url: None,
+            preview_url: None,
+            invite_code: None,
+            role: Some(NewsletterRole::Subscriber),
+            creation_time: None,
+        }
+    }
+
+    #[test]
+    fn the_snapshot_names_each_channel() {
+        let update = channel_update(&channel("Tech News"));
+        assert_eq!(update.chat_id, "3@newsletter");
+        assert_eq!(update.title.as_deref(), Some("[C] Tech News"));
+        assert!(update.posting.is_some());
+        assert_eq!(channel_update(&channel("  ")).title, None);
+    }
 
     fn metadata(announce: bool, me_admin: Option<bool>) -> GroupMetadata {
         let mut metadata = GroupMetadata {

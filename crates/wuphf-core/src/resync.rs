@@ -6,10 +6,13 @@
 //! renames never queue ahead of its messages at once. The command is never
 //! routed and is deleted where it was typed.
 
-use std::collections::{HashSet, VecDeque};
+use std::collections::{HashMap, HashSet, VecDeque};
 use std::sync::Arc;
 
-use wuphf_model::{Action, Conversation, Dispatch, Endpoint, EndpointId, IngestOutcome, Message};
+use wuphf_model::{
+    Action, Conversation, DeleteMode, Dispatch, DispatchId, Endpoint, EndpointId, IngestOutcome,
+    Message, Rendering,
+};
 use wuphf_storage::Storage;
 
 use crate::commands::owner_command;
@@ -41,12 +44,36 @@ pub(crate) fn resync_command(text: &str) -> Option<Resync> {
     })
 }
 
-/// The topics waiting for a `/resync all` rename, each once. In memory: a
-/// restart forgets them, and the owner sends the command again.
+/// The topics waiting for a `/resync all` rename, each once, and the renames
+/// a `/resync` sent that answer in their topic when they change nothing. In
+/// memory: a restart forgets them, and the owner sends the command again.
 #[derive(Default)]
 pub(crate) struct ResyncQueue {
     order: VecDeque<EndpointId>,
     queued: HashSet<EndpointId>,
+    /// A `/resync`'s rename, by dispatch, with the title it set.
+    awaiting: HashMap<DispatchId, String>,
+}
+
+/// The reply in a topic whose conversation has no name yet.
+const NO_NAME: &str = "No name known for this chat yet: it gets one with its next message.";
+
+/// The reply in a topic that already had its name.
+fn already_named(title: &str) -> String {
+    format!("✅ Already named {title}")
+}
+
+/// A note in `endpoint`'s topic.
+fn reply(conversation: &Conversation, endpoint: &Endpoint, text: String) -> Dispatch {
+    Dispatch::new(
+        target_of(endpoint),
+        conversation.id,
+        Action::Note {
+            text,
+            attachments: Vec::new(),
+        },
+        None,
+    )
 }
 
 impl ResyncQueue {
@@ -81,6 +108,31 @@ fn rename(conversation: &Conversation, endpoint: &Endpoint) -> Option<Dispatch> 
         },
         None,
     ))
+}
+
+/// The delete of a command where it was typed. Always a revoke: a topic whose
+/// `delete_mode` is `tombstone` would otherwise answer the command with a
+/// "message deleted" notice and leave it there.
+fn command_delete(
+    origin: &Endpoint,
+    conversation: &Conversation,
+    command: &Message,
+    native_id: &str,
+) -> Dispatch {
+    let mut delete = Dispatch::new(
+        target_of(origin),
+        conversation.id,
+        Action::Delete {
+            message_id: command.id,
+            native_id: native_id.to_owned(),
+        },
+        None,
+    );
+    delete.rendering = Some(Rendering {
+        delete_mode: Some(DeleteMode::Revoke),
+        ..Rendering::default()
+    });
+    delete
 }
 
 impl<S> Core<S>
@@ -125,17 +177,26 @@ where
         {
             return Ok(None);
         }
-        let mut dispatches = vec![Dispatch::new(
-            target_of(&origin),
-            conversation.id,
-            Action::Delete {
-                message_id: command_message.id,
-                native_id: native_id.to_owned(),
-            },
-            None,
+        let mut dispatches = vec![command_delete(
+            &origin,
+            &conversation,
+            command_message,
+            native_id,
         )];
         match command {
-            Resync::Topic => dispatches.extend(rename(&conversation, &origin)),
+            Resync::Topic => match rename(&conversation, &origin) {
+                Some(rename) => {
+                    if let Action::RenameThread { title } = &rename.action {
+                        self.resyncs
+                            .lock()
+                            .unwrap()
+                            .awaiting
+                            .insert(rename.id, title.clone());
+                    }
+                    dispatches.push(rename);
+                }
+                None => dispatches.push(reply(&conversation, &origin, NO_NAME.to_owned())),
+            },
             Resync::Forum => {
                 let topics = self
                     .storage
@@ -153,6 +214,35 @@ where
             dispatches,
             blocked,
         }))
+    }
+
+    /// A just-acknowledged `dispatch`'s answer in its topic: "Already named
+    /// …" when it was a `/resync`'s rename that changed nothing. A rename that
+    /// did change the name gets none: Telegram shows the rename itself.
+    pub(crate) async fn resync_settled(
+        &self,
+        routing: &Arc<RoutingConfig>,
+        dispatch: &Dispatch,
+        unchanged: bool,
+    ) -> Result<Option<Dispatch>, CoreError> {
+        let Some(title) = self.resyncs.lock().unwrap().awaiting.remove(&dispatch.id) else {
+            return Ok(None);
+        };
+        if !unchanged {
+            return Ok(None);
+        }
+        let Some(conversation) = self.storage.conversation(dispatch.conversation_id).await? else {
+            return Ok(None);
+        };
+        let endpoint = self.storage.endpoint(dispatch.to.endpoint_id).await?;
+        let note = reply(&conversation, &endpoint, already_named(&title));
+        let (pending, _) = self.save_dispatches(routing, vec![note]).await?;
+        Ok(pending.into_iter().next())
+    }
+
+    /// Stop waiting on a `/resync`'s rename that failed.
+    pub(crate) fn forget_resync(&self, dispatch_id: DispatchId) {
+        self.resyncs.lock().unwrap().awaiting.remove(&dispatch_id);
     }
 
     /// The next queued `/resync all` rename, saved and ready to send, or

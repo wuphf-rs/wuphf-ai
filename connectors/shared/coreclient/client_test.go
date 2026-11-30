@@ -193,3 +193,18 @@ func TestRetryDelayWaitsAsLongAsThePlatformAsks(t *testing.T) {
 		t.Errorf("no hook: retryDelay = %v, want %v", got, sendRetryDelay)
 	}
 }
+
+// Plan 091: a send that changed nothing (ErrUnchanged) succeeded: it is not
+// retried, and the result rides along.
+func TestSendWithRetryPassesAnUnchangedSendOnAtOnce(t *testing.T) {
+	t.Parallel()
+	calls := 0
+	op := func(context.Context) (string, string, error) {
+		calls++
+		return "777", "", ErrUnchanged
+	}
+	id, _, err := Client{logger: zerolog.Nop()}.sendWithRetry(context.Background(), "d1", op)
+	if !errors.Is(err, ErrUnchanged) || id != "777" || calls != 1 {
+		t.Fatalf("id %q, err %v, calls %d; want 777, unchanged, 1 call", id, err, calls)
+	}
+}

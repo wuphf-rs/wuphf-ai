@@ -331,12 +331,17 @@ func (s Sender) RetitleThread(ctx context.Context, dispatch *wuphfpb.MessageReti
 		TopicID: topicID,
 	}
 	request.SetTitle(dispatch.Title)
-	// A topic that already has the title (a /resync of a topic that was
-	// right, plan 091) is renamed already.
-	if _, err := s.api.MessagesEditForumTopic(ctx, request); alreadyDone(err) != nil {
+	_, err = s.api.MessagesEditForumTopic(ctx, request)
+	switch {
+	case err == nil:
+		return dispatch.TargetThreadId, nil
+	case alreadyDone(err) == nil:
+		// The topic already has the title (a /resync of a topic that was
+		// right, plan 091): done, and the core says so in the topic.
+		return dispatch.TargetThreadId, coreclient.ErrUnchanged
+	default:
 		return "", fmt.Errorf("edit Telegram forum topic: %w", err)
 	}
-	return dispatch.TargetThreadId, nil
 }
 
 // labelCallbackData marks the inline button that carries a sticker's sender

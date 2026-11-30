@@ -41,11 +41,15 @@ where
         {
             self.persist_provisioned_thread(dispatch, thread_id).await?;
         }
+        let unchanged = acknowledgement.unchanged;
         let mut dispatches = self
             .storage
             .acknowledge_dispatch(acknowledgement.dispatch_id, acknowledgement.native_id)
             .await?;
         if let Some(dispatch) = dispatch {
+            if let Some(note) = self.resync_settled(&routing, &dispatch, unchanged).await? {
+                dispatches.push(note);
+            }
             if let Some(ack) = self.delivery_ack_for(&dispatch).await? {
                 dispatches.push(ack);
             }
@@ -342,6 +346,7 @@ where
         let routing = self.routing.routing();
         let dispatch = self.storage.dispatch(dispatch_id).await?;
         self.storage.fail_dispatch(dispatch_id, reason).await?;
+        self.forget_resync(dispatch_id);
         // An owner's reaction that never landed is not shown there, so the
         // reaction stored as the bridge's at the target goes too: otherwise
         // the same reaction from the phone would later read as its echo.

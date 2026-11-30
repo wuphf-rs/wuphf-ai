@@ -2,11 +2,13 @@ package telegramconnector
 
 import (
 	"context"
+	"errors"
 	"testing"
 
 	"github.com/gotd/td/bin"
 	"github.com/gotd/td/tg"
 	"github.com/gotd/td/tgerr"
+	"github.com/wuphf-rs/wuphf-ai/connectors/shared/coreclient"
 	wuphfpb "github.com/wuphf-rs/wuphf-ai/proto/go/connector/v1"
 )
 
@@ -24,13 +26,13 @@ func retitle(err error) (string, error) {
 	})
 }
 
-// Plan 091: a /resync of a topic that already has its title is done, not a
-// failure.
-func TestARetitleToTheSameTitleSucceeds(t *testing.T) {
+// Plan 091: a /resync of a topic that already has its title is done, and
+// says it changed nothing.
+func TestARetitleToTheSameTitleIsUnchanged(t *testing.T) {
 	t.Parallel()
 	thread, err := retitle(tgerr.New(400, "TOPIC_NOT_MODIFIED"))
-	if err != nil || thread != "777" {
-		t.Fatalf("RetitleThread() = %q, %v; want the thread, no error", thread, err)
+	if !errors.Is(err, coreclient.ErrUnchanged) || thread != "777" {
+		t.Fatalf("RetitleThread() = %q, %v; want the thread, unchanged", thread, err)
 	}
 }
 

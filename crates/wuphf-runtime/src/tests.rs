@@ -203,6 +203,7 @@ async fn acknowledgement_releases_reply_with_target_native_parent_id() {
     channels
         .acknowledgements
         .send(DispatchAck {
+            unchanged: false,
             dispatch_id: parent_dispatch.id,
             native_id: "tg-parent".into(),
             thread_id: None,
@@ -324,6 +325,7 @@ async fn only_the_assigned_session_may_fail_a_dispatch() {
     telegram
         .input
         .send(ConnectorInput::Acknowledgement(DispatchAck {
+            unchanged: false,
             dispatch_id: wuphf_model::DispatchId::new(),
             native_id: "ghost".into(),
             thread_id: None,
@@ -463,6 +465,7 @@ async fn connector_sessions_route_dispatches_and_authorize_inputs() {
     telegram
         .input
         .send(ConnectorInput::Acknowledgement(DispatchAck {
+            unchanged: false,
             dispatch_id: wuphf_model::DispatchId::new(),
             native_id: "ghost".into(),
             thread_id: None,
@@ -501,6 +504,7 @@ async fn connector_sessions_route_dispatches_and_authorize_inputs() {
     telegram
         .input
         .send(ConnectorInput::Acknowledgement(DispatchAck {
+            unchanged: false,
             dispatch_id: parent_dispatch.id,
             native_id: "tg-parent".into(),
             thread_id: None,
@@ -829,6 +833,7 @@ async fn owner_message_travels_the_dispatch_loop_and_settles_an_outgoing_observa
     channels
         .acknowledgements
         .send(DispatchAck {
+            unchanged: false,
             dispatch_id: direct.id,
             native_id: "wa-raw-1".into(),
             thread_id: None,
@@ -877,6 +882,7 @@ async fn observer_service_send_message_returns_the_acknowledged_native_id() {
             if dispatch.to.connector_id == ConnectorId(WA.into()) {
                 acknowledgements
                     .send(DispatchAck {
+                        unchanged: false,
                         dispatch_id: dispatch.id,
                         native_id: "wa-raw-9".into(),
                         thread_id: None,
@@ -935,6 +941,7 @@ async fn observer_service_sends_media_ids_and_tags_the_client() {
                 sent_tx.send(dispatch.clone()).await.unwrap();
                 acknowledgements
                     .send(DispatchAck {
+                        unchanged: false,
                         dispatch_id: dispatch.id,
                         native_id: "wa-reel".into(),
                         thread_id: None,

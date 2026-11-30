@@ -145,3 +145,27 @@ func TestStatusAudience(t *testing.T) {
 		}
 	}
 }
+
+// A channel's rename sends no event, so the connect snapshot carries each
+// channel's name (plan 091): a renamed channel's topic follows on connect.
+func TestTheSnapshotNamesEachChannel(t *testing.T) {
+	named := &types.NewsletterMetadata{
+		ID:         types.NewJID("3", types.NewsletterServer),
+		ThreadMeta: types.NewsletterThreadMetadata{Name: types.NewsletterText{Text: "Tech News"}},
+	}
+	unnamed := &types.NewsletterMetadata{ID: types.NewJID("4", types.NewsletterServer)}
+	r, inputs := reporter(fakePostingDirectory{channels: []*types.NewsletterMetadata{named, unnamed}})
+	if err := r.Snapshot(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	titles := map[string]*string{}
+	for _, update := range (<-inputs).GetChatUpdate().GetUpdates() {
+		titles[update.GetChatId()] = update.Title
+	}
+	if title := titles["3@newsletter"]; title == nil || *title != "[C] Tech News" {
+		t.Errorf("named channel title = %v, want [C] Tech News", title)
+	}
+	if title, ok := titles["4@newsletter"]; !ok || title != nil {
+		t.Errorf("unnamed channel title = %v (reported %v), want reported without a title", title, ok)
+	}
+}

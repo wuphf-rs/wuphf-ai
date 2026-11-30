@@ -314,6 +314,7 @@ fn input_from_proto(
                     "platform_message_id",
                 )?,
                 thread_id: acknowledgement.thread_id,
+                unchanged: acknowledgement.unchanged,
             }))
         }
         Some(pb::client_frame::Body::IdentityMigrated(migration)) => {

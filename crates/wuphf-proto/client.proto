@@ -203,6 +203,9 @@ message Acknowledgement {
   // The thread/topic the message landed in. Set when the dispatch provisioned a
   // new thread, so the core can persist the conversation thread mapping.
   optional string thread_id = 3;
+  // The dispatch changed nothing: the target already was so (plan 091: a
+  // rename to the topic's current title). Still a success.
+  bool unchanged = 4;
 }
 
 // A dispatch that can never succeed (e.g. an invalid target peer). The

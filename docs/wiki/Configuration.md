@@ -427,7 +427,10 @@ Everything else (`listen`, `database_url`, the connectors, tokens,
   the set's link instead.
 - **A topic's name is wrong** (a rename failed, or someone renamed it by
   hand): type `/resync` in it. It goes back to the name wuphf has for the
-  chat, and the command is deleted. `/resync all` in any topic does every
+  chat, and the command is deleted; when the name was already right it
+  answers "✅ Already named …", and when wuphf has no name for the chat yet
+  it says so. WhatsApp channel names are refreshed each time a WhatsApp
+  connector connects (a channel rename sends no event). `/resync all` in any topic does every
   topic of that forum, one every 3 seconds so your messages are not held up
   (300 topics take 15 minutes; a restart drops the rest, send it again). It
   uses the name wuphf already has: a name only the WhatsApp connector has

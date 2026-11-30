@@ -1313,7 +1313,10 @@ type Acknowledgement struct {
 	PlatformMessageId string                 `protobuf:"bytes,2,opt,name=platform_message_id,json=platformMessageId,proto3" json:"platform_message_id,omitempty"`
 	// The thread/topic the message landed in. Set when the dispatch provisioned a
 	// new thread, so the core can persist the conversation thread mapping.
-	ThreadId      *string `protobuf:"bytes,3,opt,name=thread_id,json=threadId,proto3,oneof" json:"thread_id,omitempty"`
+	ThreadId *string `protobuf:"bytes,3,opt,name=thread_id,json=threadId,proto3,oneof" json:"thread_id,omitempty"`
+	// The dispatch changed nothing: the target already was so (plan 091: a
+	// rename to the topic's current title). Still a success.
+	Unchanged     bool `protobuf:"varint,4,opt,name=unchanged,proto3" json:"unchanged,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -1367,6 +1370,13 @@ func (x *Acknowledgement) GetThreadId() string {
 		return *x.ThreadId
 	}
 	return ""
+}
+
+func (x *Acknowledgement) GetUnchanged() bool {
+	if x != nil {
+		return x.Unchanged
+	}
+	return false
 }
 
 // A dispatch that can never succeed (e.g. an invalid target peer). The
@@ -2940,12 +2950,13 @@ const file_client_proto_rawDesc = "" +
 	"\vnew_chat_id\x18\x03 \x01(\tR\tnewChatId\x12'\n" +
 	"\rnew_thread_id\x18\x04 \x01(\tH\x01R\vnewThreadId\x88\x01\x01B\x10\n" +
 	"\x0e_old_thread_idB\x10\n" +
-	"\x0e_new_thread_id\"\x92\x01\n" +
+	"\x0e_new_thread_id\"\xb0\x01\n" +
 	"\x0fAcknowledgement\x12\x1f\n" +
 	"\vdispatch_id\x18\x01 \x01(\tR\n" +
 	"dispatchId\x12.\n" +
 	"\x13platform_message_id\x18\x02 \x01(\tR\x11platformMessageId\x12 \n" +
-	"\tthread_id\x18\x03 \x01(\tH\x00R\bthreadId\x88\x01\x01B\f\n" +
+	"\tthread_id\x18\x03 \x01(\tH\x00R\bthreadId\x88\x01\x01\x12\x1c\n" +
+	"\tunchanged\x18\x04 \x01(\bR\tunchangedB\f\n" +
 	"\n" +
 	"_thread_id\"I\n" +
 	"\x0eDispatchFailed\x12\x1f\n" +

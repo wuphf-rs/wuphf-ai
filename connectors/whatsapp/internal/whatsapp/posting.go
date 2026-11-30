@@ -96,7 +96,13 @@ func (r postingReporter) Snapshot(ctx context.Context) error {
 		r.logger.Warn().Err(err).Msg("could not list WhatsApp channels for their posting rights")
 	} else {
 		for _, channel := range channels {
-			updates = append(updates, &wuphfpb.ChatUpdate{ChatId: channel.ID.String(), Posting: newsletterPosting(channel)})
+			update := &wuphfpb.ChatUpdate{ChatId: channel.ID.String(), Posting: newsletterPosting(channel)}
+			// A channel's rename sends no event: its name rides here, so each
+			// connect renames the topic of a renamed channel.
+			if title := tagged("C", channel.ThreadMeta.Name.Text); title != "" {
+				update.Title = &title
+			}
+			updates = append(updates, update)
 		}
 	}
 	return r.normalizer.sendChatUpdates(ctx, updates, true)

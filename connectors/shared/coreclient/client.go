@@ -47,6 +47,12 @@ func Permanent(err error) error {
 	return PermanentError{Err: err}
 }
 
+// ErrUnchanged is what a sender returns, with its usual result, when the
+// dispatch changed nothing because the target already was so (a rename to
+// the topic's current title, plan 091). The dispatch succeeded: it is
+// acknowledged with Acknowledgement.unchanged set, never retried.
+var ErrUnchanged = errors.New("the target already was so")
+
 // isPermanent reports whether err was explicitly marked Permanent. Callers that
 // also honor a connector's platform-specific classifier use Client.isPermanent.
 func isPermanent(err error) bool {
@@ -537,6 +543,10 @@ func (c Client) runSession(
 // the core can redeliver the still-unacknowledged dispatch.
 func (c Client) deliver(ctx context.Context, stream wuphfpb.ConnectorTransport_OpenSessionClient, dispatchID string, op sendOp) error {
 	messageID, threadID, err := c.sendWithRetry(ctx, dispatchID, op)
+	unchanged := errors.Is(err, ErrUnchanged)
+	if unchanged {
+		err = nil
+	}
 	if err != nil {
 		if !c.isPermanent(err) {
 			return fmt.Errorf("send dispatch %s: %w", dispatchID, err)
@@ -557,6 +567,7 @@ func (c Client) deliver(ctx context.Context, stream wuphfpb.ConnectorTransport_O
 	acknowledgement := &wuphfpb.Acknowledgement{
 		DispatchId:        dispatchID,
 		PlatformMessageId: messageID,
+		Unchanged:         unchanged,
 	}
 	if threadID != "" {
 		acknowledgement.ThreadId = &threadID
@@ -584,8 +595,8 @@ func (c Client) sendWithRetry(ctx context.Context, dispatchID string, op sendOp)
 			}
 		}
 		messageID, threadID, err := op(ctx)
-		if err == nil {
-			return messageID, threadID, nil
+		if err == nil || errors.Is(err, ErrUnchanged) {
+			return messageID, threadID, err
 		}
 		lastErr = err
 		c.logger.Warn().Err(err).Str("dispatch_id", dispatchID).Int("attempt", attempt+1).Msg("dispatch send attempt failed")
