@@ -37,6 +37,8 @@ message MessageCreateEvent {
   // quote of another thread of the same chat names no chat: the core looks
   // for it on every thread of this chat.
   optional string reply_to_chat_id = 14;
+  // Links and mentions in `text` (plan 089).
+  repeated TextSpan spans = 15;
 }
 
 // One chat's properties as the platform reported them. An absent field was not
@@ -155,6 +157,8 @@ message MessageEditEvent {
   optional string thread_id = 2;
   string platform_message_id = 3;
   optional string text = 4;
+  // Links and mentions in the new `text` (plan 089).
+  repeated TextSpan spans = 5;
 }
 
 // The platform reported that an existing message was deleted/revoked. The

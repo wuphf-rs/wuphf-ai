@@ -3,12 +3,14 @@ package whatsappconnector
 import (
 	"context"
 	"errors"
+	"slices"
 	"testing"
 	"time"
 
 	"github.com/rs/zerolog"
 	wuphfpb "github.com/wuphf-rs/wuphf-ai/proto/go/connector/v1"
 	"go.mau.fi/whatsmeow"
+	waCommon "go.mau.fi/whatsmeow/proto/waCommon"
 	waE2E "go.mau.fi/whatsmeow/proto/waE2E"
 	waHistorySync "go.mau.fi/whatsmeow/proto/waHistorySync"
 	"go.mau.fi/whatsmeow/types"
@@ -317,22 +319,71 @@ func TestFirstSightingSendsOneSnapshotBeforeTheMessage(t *testing.T) {
 	}
 }
 
+// testMention is a person known by their phone JID; name "" leaves them unnamed.
+func testMention(user, name string) mention {
+	return mention{user: user, name: name, chatID: user + "@s.whatsapp.net", phone: user}
+}
+
+// spanTexts cuts each span's text out of text, with the chat it links to.
+func spanTexts(text string, spans []*wuphfpb.TextSpan) []string {
+	var cut []string
+	for _, span := range spans {
+		cut = append(cut, text[span.GetStart():span.GetStart()+span.GetLength()]+" → "+span.GetMention().GetUserChatId()+" "+span.GetMention().GetPhone())
+	}
+	return cut
+}
+
 func TestRenderMentions(t *testing.T) {
 	t.Parallel()
+	bob, alice := testMention("1", "Bob"), testMention("2", "Ålice")
 	for _, c := range []struct {
-		text  string
-		names map[string]string
-		want  string
+		text     string
+		mentions []mention
+		want     string
+		spans    []string
 	}{
-		{"hi @15550001111!", map[string]string{"15550001111": "Bob"}, "hi @Bob!"},
-		{"@1 and @2", map[string]string{"1": "Bob", "2": "Alice"}, "@Bob and @Alice"},
-		{"hi @15550001111", map[string]string{"15550001111": "15550001111"}, "hi @15550001111"},
-		{"hi @15550001111", map[string]string{}, "hi @15550001111"},
-		{"no mention", map[string]string{"1": "Bob"}, "no mention"},
+		{"hi @1!", []mention{bob}, "hi @Bob!", []string{"@Bob → 1@s.whatsapp.net 1"}},
+		{"é @1 and @2", []mention{bob, alice}, "é @Bob and @Ålice", []string{"@Bob → 1@s.whatsapp.net 1", "@Ålice → 2@s.whatsapp.net 2"}},
+		// An unnamed mention keeps its number but still links.
+		{"hi @3", []mention{testMention("3", "")}, "hi @3", []string{"@3 → 3@s.whatsapp.net 3"}},
+		// Only a whole user part matches.
+		{"@10 @1", []mention{bob}, "@10 @Bob", []string{"@Bob → 1@s.whatsapp.net 1"}},
+		{"mail me@ x @", []mention{bob}, "mail me@ x @", nil},
+		{"hi @1", nil, "hi @1", nil},
 	} {
-		if got := renderMentions(c.text, c.names); got != c.want {
+		got, spans := renderMentions(c.text, c.mentions)
+		if got != c.want {
 			t.Errorf("renderMentions(%q) = %q, want %q", c.text, got, c.want)
 		}
+		if cut := spanTexts(got, spans); !slices.Equal(cut, c.spans) {
+			t.Errorf("renderMentions(%q) spans = %q, want %q", c.text, cut, c.spans)
+		}
+	}
+}
+
+func TestAnEditNamesAndLinksItsMentions(t *testing.T) {
+	t.Parallel()
+	namer := &recordingNamer{people: map[string]string{"15550001111": "Bob"}}
+	normalizer := NewNormalizer(make(chan *wuphfpb.ClientFrame), MediaCodec{}, namer, nil, nil, nil)
+	event, ok := normalizer.normalizeEdit(context.Background(), &events.Message{
+		Info: types.MessageInfo{MessageSource: types.MessageSource{Chat: types.NewJID("123", types.GroupServer)}},
+		Message: &waE2E.Message{ProtocolMessage: &waE2E.ProtocolMessage{
+			Type: waE2E.ProtocolMessage_MESSAGE_EDIT.Enum(),
+			Key:  &waCommon.MessageKey{ID: proto.String("wa-1")},
+			EditedMessage: &waE2E.Message{ExtendedTextMessage: &waE2E.ExtendedTextMessage{
+				Text:        proto.String("now @15550001111"),
+				ContextInfo: &waE2E.ContextInfo{MentionedJID: []string{"15550001111@s.whatsapp.net"}},
+			}},
+		}},
+	})
+	if !ok {
+		t.Fatal("the edit is not reported")
+	}
+	if event.GetText() != "now @Bob" {
+		t.Fatalf("text = %q, want the mention named", event.GetText())
+	}
+	if cut := spanTexts(event.GetText(), event.GetSpans()); !slices.Equal(cut, []string{"@Bob → 15550001111@s.whatsapp.net 15550001111"}) {
+		t.Fatalf("spans = %q", cut)
 	}
 }
 

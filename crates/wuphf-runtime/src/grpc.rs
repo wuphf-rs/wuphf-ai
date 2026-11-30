@@ -17,6 +17,7 @@ use wuphf_model::{
     EditMode, Event, EventKind, InboundWork, ListedChat, MediaId, MediaKind, MuteState, NewMessage,
     NoticeKind, ParticipantChange, ParticipantChangeKind, Platform, PresenceHint, ReactionCount,
     ReactorReaction, ReceiptKind, Rendering, ReplyContext, ReportedAvatar, SourceAddress,
+    SpanTarget, TextSpan,
 };
 use wuphf_proto::connector as pb;
 use wuphf_proto::connector::connector_transport_server::ConnectorTransport;
@@ -257,6 +258,7 @@ fn input_from_proto(
                 participant: event.participant,
                 author_name: event.sender_name,
                 text: event.text,
+                spans: spans_from_proto(event.spans),
                 attachments: event
                     .attachments
                     .into_iter()
@@ -281,6 +283,7 @@ fn input_from_proto(
             payload: EventKind::Edit {
                 native_id: required_string(event.platform_message_id, "platform_message_id")?,
                 text: event.text,
+                spans: spans_from_proto(event.spans),
             },
         })),
         Some(pb::client_frame::Body::MessageDelete(event)) => Ok(ConnectorInput::event(Event {
@@ -559,6 +562,7 @@ fn output_to_proto(output: ConnectorOutput) -> pb::ServerFrame {
                         post: false,
                         rendering,
                         presence,
+                        spans: spans_to_proto(message.spans),
                     }))
                 }
                 // A note is a plain create with no author, reply or timer; the
@@ -588,6 +592,7 @@ fn output_to_proto(output: ConnectorOutput) -> pb::ServerFrame {
                         post: true,
                         rendering,
                         presence: None,
+                        spans: spans_to_proto(message.spans),
                     }))
                 }
                 Action::OpenPanel { actor } => {
@@ -620,6 +625,7 @@ fn output_to_proto(output: ConnectorOutput) -> pb::ServerFrame {
                         post: false,
                         rendering: None,
                         presence: None,
+                        spans: Vec::new(),
                     }))
                 }
                 Action::Edit { message, native_id } => {
@@ -632,6 +638,7 @@ fn output_to_proto(output: ConnectorOutput) -> pb::ServerFrame {
                         sender_name: message.author_name,
                         participant: message.participant,
                         rendering,
+                        spans: spans_to_proto(message.spans),
                     })
                 }
                 Action::Delete { native_id, .. } => {
@@ -897,6 +904,58 @@ fn timer_to_proto(timer: DisappearingTimer) -> pb::DisappearingTimer {
     }
 }
 
+/// A connector's links and mentions (plan 089). A span with no target is
+/// dropped: it says nothing a target could show. The core checks the rest
+/// against the text (`sound_spans`).
+fn spans_from_proto(spans: Vec<pb::TextSpan>) -> Vec<TextSpan> {
+    spans
+        .into_iter()
+        .filter_map(|span| {
+            let target = match span.target? {
+                pb::text_span::Target::Link(link) => SpanTarget::Link {
+                    url: link.url,
+                    label: link.label.filter(|label| !label.is_empty()),
+                },
+                pb::text_span::Target::Mention(mention) => SpanTarget::Mention {
+                    user_chat_id: mention.user_chat_id,
+                    phone: mention.phone.filter(|phone| !phone.is_empty()),
+                    // Only the core sets the thread.
+                    thread_id: None,
+                },
+            };
+            Some(TextSpan {
+                start: span.start,
+                length: span.length,
+                target,
+            })
+        })
+        .collect()
+}
+
+fn spans_to_proto(spans: Vec<TextSpan>) -> Vec<pb::TextSpan> {
+    spans
+        .into_iter()
+        .map(|span| pb::TextSpan {
+            start: span.start,
+            length: span.length,
+            target: Some(match span.target {
+                SpanTarget::Link { url, label } => {
+                    pb::text_span::Target::Link(pb::SpanLink { url, label })
+                }
+                SpanTarget::Mention {
+                    user_chat_id,
+                    phone,
+                    thread_id,
+                } => pb::text_span::Target::Mention(pb::SpanMention {
+                    user_chat_id,
+                    phone,
+                    thread_id,
+                }),
+            }),
+        })
+        .collect()
+}
+
 fn attachment_from_proto(attachment: pb::Attachment) -> Result<Attachment, WireError> {
     let kind = match pb::attachment::Kind::try_from(attachment.kind)
         .map_err(|_| WireError("invalid attachment kind".into()))?
@@ -1078,6 +1137,7 @@ mod tests {
     #[test]
     fn a_thread_to_create_is_provisioned_inside_the_target_chat() {
         let message = Message {
+            spans: Default::default(),
             id: MessageId::new(),
             conversation_id: ConversationId::new(),
             author_id: "priya".into(),
@@ -1197,6 +1257,7 @@ mod tests {
 
     fn send_with(disappearing: Option<DisappearingTimer>) -> pb::MessageCreateDispatch {
         let message = Message {
+            spans: Default::default(),
             id: MessageId::new(),
             conversation_id: ConversationId::new(),
             author_id: "priya".into(),
@@ -1598,6 +1659,7 @@ mod tests {
     #[test]
     fn a_create_event_carries_its_timer() {
         let frame = pb::client_frame::Body::MessageCreate(pb::MessageCreateEvent {
+            spans: Default::default(),
             chat_id: "1@s.whatsapp.net".into(),
             thread_id: None,
             chat_title: None,

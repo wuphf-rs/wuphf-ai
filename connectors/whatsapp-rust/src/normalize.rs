@@ -55,12 +55,27 @@ pub struct Normalizer {
 struct Names {
     /// The sender's display name (not for the owner's own messages).
     sender: Option<String>,
-    /// `(user part, display name)` for each mentioned person with a known name.
-    mentions: Vec<(String, String)>,
+    /// Each person the message mentions.
+    mentions: Vec<Mention>,
     /// The chat's and the sender's canonical ids; `None` (as in tests)
     /// reports their bare ids.
     chat_id: Option<String>,
     sender_id: Option<String>,
+}
+
+/// A person a message mentions (plan 089): WhatsApp writes `@<user>` in the
+/// text and lists their JID. The mirror shows `@<name>` when the name is
+/// known, and links it to their direct chat.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct Mention {
+    /// The JID's user part, as it follows the `@` in the text.
+    pub user: String,
+    /// Their display name, when the contacts table knows one.
+    pub name: Option<String>,
+    /// Their direct chat, as this connector names chats (canonical).
+    pub chat_id: String,
+    /// Their phone number, when known.
+    pub phone: Option<String>,
 }
 
 impl Normalizer {
@@ -251,9 +266,10 @@ impl Normalizer {
         Some(person.name())
     }
 
-    /// The display names of the people a message mentions, where known.
-    async fn mentions(&self, client: &Client, message: &wa::Message) -> Vec<(String, String)> {
-        let Some(context) = context_info(message) else {
+    /// The people a message mentions: their names where known, their direct
+    /// chats and their numbers. An edit's mentions are its new body's.
+    async fn mentions(&self, client: &Client, message: &wa::Message) -> Vec<Mention> {
+        let Some(context) = mention_context(message) else {
             return Vec::new();
         };
         let mut mentions = Vec::new();
@@ -261,13 +277,36 @@ impl Normalizer {
             let Ok(jid) = id.parse::<Jid>() else {
                 continue;
             };
+            let jid = jid.to_non_ad();
             let person = self.titles.person(client, &jid, None).await;
-            if person.names.is_named() {
-                mentions.push((jid.user.to_string(), person.name()));
+            let phone = match jid.server {
+                Server::Pn => Some(jid.clone()),
+                _ => self.identity.alternate(client, &jid).await,
             }
+            .filter(|phone| phone.server == Server::Pn)
+            .map(|phone| phone.user.to_string());
+            mentions.push(Mention {
+                user: jid.user.to_string(),
+                name: person.names.is_named().then(|| person.name()),
+                chat_id: self.identity.canonical_id(client, &jid).await,
+                phone,
+            });
         }
         mentions
     }
+}
+
+/// Where a message lists its mentions: its own context, or an edit's new
+/// body's.
+fn mention_context(message: &wa::Message) -> Option<&wa::ContextInfo> {
+    context_info(message).or_else(|| {
+        message
+            .get_base_message()
+            .protocol_message
+            .as_option()
+            .and_then(|protocol| protocol.edited_message.as_option())
+            .and_then(context_info)
+    })
 }
 
 /// A phone or LID JID: someone a name can be stored for.
@@ -275,39 +314,49 @@ fn is_person(jid: &Jid) -> bool {
     matches!(jid.server, Server::Pn | Server::Lid)
 }
 
-/// Replace each `@<user>` mention in `text` with `@<name>`. A mention only
-/// matches a whole user part: `@1555` does not touch `@15550`.
-pub fn render_mentions(text: &str, mentions: &[(String, String)]) -> String {
+/// Replace each `@<user>` mention in `text` with `@<name>` (the name when
+/// known), and return a span over each (plan 089) linking it to the person's
+/// direct chat. A mention only matches a whole user part: `@1555` does not
+/// touch `@15550`.
+pub fn render_mentions(text: &str, mentions: &[Mention]) -> (String, Vec<pb::TextSpan>) {
     if mentions.is_empty() {
-        return text.to_owned();
+        return (text.to_owned(), Vec::new());
     }
     let mut rendered = String::with_capacity(text.len());
+    let mut spans = Vec::new();
     let mut rest = text;
     while let Some(at) = rest.find('@') {
         rendered.push_str(&rest[..at]);
         let after = &rest[at + 1..];
-        let matched = mentions.iter().find(|(user, _)| {
-            !user.is_empty()
-                && after.starts_with(user.as_str())
-                && !after[user.len()..]
+        let matched = mentions.iter().find(|mention| {
+            !mention.user.is_empty()
+                && after.starts_with(mention.user.as_str())
+                && !after[mention.user.len()..]
                     .chars()
                     .next()
                     .is_some_and(char::is_alphanumeric)
         });
+        let start = rendered.len();
+        rendered.push('@');
         match matched {
-            Some((user, name)) => {
-                rendered.push('@');
-                rendered.push_str(name);
-                rest = &after[user.len()..];
+            Some(mention) => {
+                rendered.push_str(mention.name.as_deref().unwrap_or(&mention.user));
+                rest = &after[mention.user.len()..];
+                spans.push(pb::TextSpan {
+                    start: start as u32,
+                    length: (rendered.len() - start) as u32,
+                    target: Some(pb::text_span::Target::Mention(pb::SpanMention {
+                        user_chat_id: mention.chat_id.clone(),
+                        phone: mention.phone.clone(),
+                        thread_id: None,
+                    })),
+                });
             }
-            None => {
-                rendered.push('@');
-                rest = after;
-            }
+            None => rest = after,
         }
     }
     rendered.push_str(rest);
-    rendered
+    (rendered, spans)
 }
 
 /// The detail of the owner notice for media that could not be fetched: what it
@@ -412,15 +461,23 @@ fn normalize(
                 if original_id.is_empty() {
                     return None;
                 }
+                // The new body names its mentions like a new message does.
+                let edited = protocol
+                    .edited_message
+                    .as_option()
+                    .and_then(|edited| edited.text_content())
+                    .map(|text| render_mentions(text, &names.mentions));
+                let (text, spans) = match edited {
+                    Some((text, spans)) => (Some(text), spans),
+                    None => (None, Vec::new()),
+                };
                 Some(frame(pb::client_frame::Body::MessageEdit(
                     pb::MessageEditEvent {
                         chat_id: chat,
                         thread_id: None,
                         platform_message_id: original_id,
-                        text: protocol
-                            .edited_message
-                            .as_option()
-                            .and_then(|edited| edited.text_content().map(str::to_owned)),
+                        text,
+                        spans,
                     },
                 )))
             }
@@ -476,7 +533,7 @@ fn normalize(
         return None;
     }
     let text = mark_view_once(message, base, message_text(base));
-    let text = render_mentions(&text, &names.mentions);
+    let (text, spans) = render_mentions(&text, &names.mentions);
     if text.is_empty() && attachments.is_empty() {
         return None;
     }
@@ -503,6 +560,7 @@ fn normalize(
             // A quote of another chat (a reply to a story) is not mirrored as
             // one yet (plan 083, out of scope).
             reply_to_chat_id: None,
+            spans,
         },
     )))
 }
@@ -759,24 +817,108 @@ mod tests {
     #[test]
     fn mentions_render_as_names() {
         let mentions = vec![
-            ("1555".to_owned(), "Alice Smith".to_owned()),
-            ("8888".to_owned(), "Bob (1666)".to_owned()),
+            mention("1555", Some("Alice Smith")),
+            mention("8888", Some("Bob (1666)")),
         ];
+        let text = |raw: &str, mentions: &[Mention]| render_mentions(raw, mentions).0;
         assert_eq!(
-            render_mentions("hi @1555 and @8888, see @1999", &mentions),
+            text("hi @1555 and @8888, see @1999", &mentions),
             "hi @Alice Smith and @Bob (1666), see @1999"
         );
         // Only a whole user part matches.
+        assert_eq!(text("@15550 @1555", &mentions), "@15550 @Alice Smith");
+        assert_eq!(text("mail me@ x @", &mentions), "mail me@ x @");
+        assert_eq!(text("@1555", &[]), "@1555");
+        assert_eq!(text("ünï @1555!", &mentions), "ünï @Alice Smith!");
+    }
+
+    /// A person known by their phone JID, named or not.
+    fn mention(user: &str, name: Option<&str>) -> Mention {
+        Mention {
+            user: user.into(),
+            name: name.map(str::to_owned),
+            chat_id: format!("{user}@s.whatsapp.net"),
+            phone: Some(user.into()),
+        }
+    }
+
+    /// `(text, user_chat_id, phone)` for each span, the text cut from `text`.
+    fn mention_spans(text: &str, spans: &[pb::TextSpan]) -> Vec<(String, String, Option<String>)> {
+        spans
+            .iter()
+            .map(|span| {
+                let range = span.start as usize..(span.start + span.length) as usize;
+                let Some(pb::text_span::Target::Mention(mention)) = &span.target else {
+                    panic!("not a mention: {span:?}");
+                };
+                (
+                    text[range].to_owned(),
+                    mention.user_chat_id.clone(),
+                    mention.phone.clone(),
+                )
+            })
+            .collect()
+    }
+
+    #[test]
+    fn each_mention_gets_a_span_over_its_rendered_text() {
+        // An unnamed mention keeps its number but still links.
+        let mentions = vec![mention("1555", Some("Ålice")), mention("1777", None)];
+        let (text, spans) = render_mentions("hé @1555 @1777 @1999", &mentions);
+        assert_eq!(text, "hé @Ålice @1777 @1999");
         assert_eq!(
-            render_mentions("@15550 @1555", &mentions),
-            "@15550 @Alice Smith"
+            mention_spans(&text, &spans),
+            [
+                (
+                    "@Ålice".to_owned(),
+                    "1555@s.whatsapp.net".to_owned(),
+                    Some("1555".to_owned())
+                ),
+                (
+                    "@1777".to_owned(),
+                    "1777@s.whatsapp.net".to_owned(),
+                    Some("1777".to_owned())
+                ),
+            ]
         );
-        assert_eq!(render_mentions("mail me@ x @", &mentions), "mail me@ x @");
-        assert_eq!(render_mentions("@1555", &[]), "@1555");
+    }
+
+    #[test]
+    fn an_edit_renders_its_mentions_like_a_new_message() {
+        let names = Names {
+            mentions: vec![mention("1777", Some("Bob"))],
+            ..Names::default()
+        };
+        let message = protocol(
+            wa::message::protocol_message::Type::MESSAGE_EDIT,
+            Some(wa::Message::text_with_context(
+                "now @1777",
+                wa::ContextInfo {
+                    mentioned_jid: vec!["1777@s.whatsapp.net".into()],
+                    ..Default::default()
+                },
+            )),
+        );
+        // The edit's mentions are its new body's.
         assert_eq!(
-            render_mentions("ünï @1555!", &mentions),
-            "ünï @Alice Smith!"
+            mention_context(&message).map(|context| context.mentioned_jid.clone()),
+            Some(vec!["1777@s.whatsapp.net".to_owned()])
         );
+        match normalize(&info(None), &message, None, &names, &[]).and_then(|f| f.body) {
+            Some(pb::client_frame::Body::MessageEdit(event)) => {
+                let text = event.text.expect("the edit has text");
+                assert_eq!(text, "now @Bob");
+                assert_eq!(
+                    mention_spans(&text, &event.spans),
+                    [(
+                        "@Bob".to_owned(),
+                        "1777@s.whatsapp.net".to_owned(),
+                        Some("1777".to_owned())
+                    )]
+                );
+            }
+            other => panic!("expected an edit, got {other:?}"),
+        }
     }
 
     #[test]
@@ -829,7 +971,7 @@ mod tests {
         );
         let names = Names {
             sender: Some("Alice Smith".into()),
-            mentions: vec![("1777".into(), "Bob (1777)".into())],
+            mentions: vec![mention("1777", Some("Bob (1777)"))],
             ..Names::default()
         };
         let event = create(normalize(&info, &message, None, &names, &[]));
@@ -1076,7 +1218,7 @@ mod tests {
     #[test]
     fn mentions_render_in_captions() {
         let names = Names {
-            mentions: vec![("1666".into(), "Bob".into())],
+            mentions: vec![mention("1666", Some("Bob"))],
             ..Names::default()
         };
         let event = create(normalize(

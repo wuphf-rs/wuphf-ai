@@ -101,6 +101,40 @@ message Attachment {
   bool animated = 6;
 }
 
+// A range of a message's text that links somewhere (plan 089). The text is
+// complete without it: a target that cannot show links ignores spans, so a
+// span never hides anything the text does not already say. `start` and
+// `length` are UTF-8 byte offsets into the text and fall on character
+// boundaries; spans do not overlap and come in text order.
+message TextSpan {
+  uint32 start = 1;
+  uint32 length = 2;
+  oneof target {
+    // A link. When `label` is set, a target that shows links may show the
+    // label in place of the span's text (the text there is the URL itself).
+    SpanLink link = 3;
+    // A person the source mentioned (WhatsApp's @mention); the span's text
+    // is "@<their name>".
+    SpanMention mention = 4;
+  }
+}
+
+message SpanLink {
+  string url = 1;
+  optional string label = 2;
+}
+
+message SpanMention {
+  // The mentioned person's direct chat as the source connector names chats
+  // (its chat_id form), so the core can find that chat's mirror.
+  string user_chat_id = 1;
+  // Their phone number in international form, digits only, when known.
+  optional string phone = 2;
+  // Set by the core on dispatches only: the thread, in the dispatch's target
+  // chat, that mirrors the mentioned person's direct chat.
+  optional string thread_id = 3;
+}
+
 message MediaMetadata {
   Attachment.Kind kind = 1;
   optional string file_name = 2;

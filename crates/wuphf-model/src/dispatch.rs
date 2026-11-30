@@ -361,6 +361,7 @@ mod tests {
             participant: None,
             author_name: None,
             text: Some("hi".into()),
+            spans: Vec::new(),
             attachments: Vec::new(),
             reply_to: None,
             timestamp_ms: 0,

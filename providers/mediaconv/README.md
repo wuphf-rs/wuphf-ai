@@ -1,9 +1,11 @@
 # mediaconv provider
 
 `wuphf-mediaconv` converts animated stickers between the formats chat platforms
-use. It is a remote-function provider: it dials the core, registers
-`media.convert@1`, and serves the conversions connectors ask the core for.
-Connectors carry no conversion code or tools of their own.
+use, and makes a video of a photo over an audio clip (an Instagram photo post
+with music, plan 089). It is a remote-function provider: it dials the core,
+registers `media.convert@1` and `media.still_video@1`, and serves the
+conversions connectors ask the core for. Connectors carry no conversion code or
+tools of their own.
 
 ## The `media.convert@1` contract
 
@@ -33,10 +35,27 @@ fails with `FAILED`. The caller then falls back (Telegram sends a static
 sticker, WhatsApp sends a file). The function is declared idempotent, so a call
 lost when the provider disconnects is re-queued for the next provider.
 
+## The `media.still_video@1` contract
+
+The call carries two media ids, the image then the audio, and these args
+(JSON), both optional:
+
+| Field | Meaning |
+|-------|---------|
+| `audio_start_ms` | Where in the audio the video starts. |
+| `duration_ms` | The video's length; absent or 0 plays the audio to its end (at most 90 s). |
+
+The result's single media id is an MP4 (H.264 and AAC, the image at most
+1080 px on its longer edge, 2 frames a second), uploaded as a video, and its
+body is `{"mime_type": "video/mp4", "file_name": "music.mp4"}`. The JSON
+Schemas are in `internal/convert/stillvideo.go`. The Instagram connector calls
+it for a photo post with music; when it fails, the photo arrives alone and the
+text names the track.
+
 ## Requirements
 
-- At run time: `ffmpeg` and ImageMagick (`magick` or `convert`) on `PATH`. The
-  nix dev shell provides both.
+- At run time: `ffmpeg` (with libx264, as nixpkgs builds it) and ImageMagick
+  (`magick` or `convert`) on `PATH`. The nix dev shell provides both.
 - At build time: cgo and a C/C++ toolchain, for the rlottie renderer. This
   provider is the only Go module that needs them for stickers.
 
@@ -49,7 +68,7 @@ Both sides must agree. In the core configuration:
 [[functions.providers]]
 id = "mediaconv"
 token_env = "WUPHF_PROVIDER_MEDIACONV_TOKEN"
-functions = ["media.convert"]
+functions = ["media.convert", "media.still_video"]
 ```
 
 Then copy `config.example.toml`: its `provider_id` must match the core's `id`

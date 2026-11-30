@@ -40,6 +40,73 @@ pub struct MediaBlob {
     pub bytes: Vec<u8>,
 }
 
+/// A range of a message's text that links somewhere (plan 089): a link, or a
+/// person the source mentioned. The text is complete without it, so a target
+/// that cannot show links ignores spans. `start` and `length` are UTF-8 byte
+/// offsets into the text, on character boundaries.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct TextSpan {
+    pub start: u32,
+    pub length: u32,
+    pub target: SpanTarget,
+}
+
+impl TextSpan {
+    /// The byte range of the span in its text.
+    pub fn range(&self) -> std::ops::Range<usize> {
+        let start = self.start as usize;
+        start..start + self.length as usize
+    }
+}
+
+/// Where a [`TextSpan`] points.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum SpanTarget {
+    /// A link. With a `label`, a target that shows links may show the label
+    /// in place of the span's text (which is the URL itself).
+    Link {
+        url: String,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        label: Option<String>,
+    },
+    /// A mentioned person, named by their direct chat on the source connector
+    /// (its chat id form). `thread_id` is filled per dispatch by the router:
+    /// the thread in the target chat that mirrors that direct chat.
+    Mention {
+        user_chat_id: String,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        phone: Option<String>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        thread_id: Option<String>,
+    },
+}
+
+/// Keeps only the spans that fit `text`: in bounds, on character boundaries,
+/// in order and not overlapping. Connectors are trusted to send sound spans;
+/// this keeps a bad one from reaching a target that would reject the message.
+pub fn sound_spans(text: Option<&str>, spans: Vec<TextSpan>) -> Vec<TextSpan> {
+    let Some(text) = text else {
+        return Vec::new();
+    };
+    let mut end = 0;
+    spans
+        .into_iter()
+        .filter(|span| {
+            let range = span.range();
+            let sound = span.length > 0
+                && range.start >= end
+                && range.end <= text.len()
+                && text.is_char_boundary(range.start)
+                && text.is_char_boundary(range.end);
+            if sound {
+                end = range.end;
+            }
+            sound
+        })
+        .collect()
+}
+
 /// The normalized, platform-agnostic message owned by a [`Conversation`].
 /// This canonical form is copied out to every endpoint in the set as a
 /// [`Dispatch`]. `author_id` is the platform id of whoever wrote the message;
@@ -57,6 +124,9 @@ pub struct Message {
     #[serde(default)]
     pub author_name: Option<String>,
     pub text: Option<String>,
+    /// Links and mentions in `text` (plan 089).
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub spans: Vec<TextSpan>,
     pub attachments: Vec<Attachment>,
     pub reply_to: Option<MessageId>,
     pub timestamp_ms: i64,
@@ -83,6 +153,7 @@ impl Message {
             author_id: inbound.author_id,
             participant: inbound.participant,
             author_name: inbound.author_name,
+            spans: sound_spans(inbound.text.as_deref(), inbound.spans),
             text: inbound.text,
             attachments: inbound.attachments,
             reply_to,
@@ -226,6 +297,9 @@ pub struct NewMessage {
     /// Display name of the author as known to the source platform, if any.
     pub author_name: Option<String>,
     pub text: Option<String>,
+    /// Links and mentions in `text` (plan 089).
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub spans: Vec<TextSpan>,
     pub attachments: Vec<Attachment>,
     pub reply_to_native_id: Option<String>,
     pub timestamp_ms: i64,
@@ -263,6 +337,9 @@ pub enum EventKind {
     Edit {
         native_id: String,
         text: Option<String>,
+        /// Links and mentions in the new `text` (plan 089).
+        #[serde(default, skip_serializing_if = "Vec::is_empty")]
+        spans: Vec<TextSpan>,
     },
     Delete {
         native_id: String,

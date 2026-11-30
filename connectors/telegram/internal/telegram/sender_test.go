@@ -28,7 +28,7 @@ func TestAttributedText(t *testing.T) {
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
-			if got := attributedText(tc.senderName, tc.participant, tc.text); len(got) != tc.wantOptions {
+			if got := attributedText(tc.senderName, tc.participant, plainText(tc.text)); len(got) != tc.wantOptions {
 				t.Fatalf("attributedText() = %d options, want %d", len(got), tc.wantOptions)
 			}
 		})

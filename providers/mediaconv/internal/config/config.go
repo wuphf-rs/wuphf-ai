@@ -17,7 +17,7 @@ import (
 // them.
 type File struct {
 	CoreAddress string `toml:"core_address" required:"true" example:"127.0.0.1:50051" doc:"The core's gRPC address."`
-	ProviderID  string `toml:"provider_id" required:"true" example:"mediaconv" doc:"Must match a [[functions.providers]] id in the core configuration, whose functions list must allow \"media.convert\"."`
+	ProviderID  string `toml:"provider_id" required:"true" example:"mediaconv" doc:"Must match a [[functions.providers]] id in the core configuration, whose functions list must allow \"media.convert\" and \"media.still_video\"."`
 	// TokenEnv names the variable; the token itself is read from the
 	// environment at startup.
 	TokenEnv string `toml:"token_env" required:"true" env:"token" example:"WUPHF_PROVIDER_MEDIACONV_TOKEN" doc:"Environment variable holding this provider's token; the core reads the same token from the variable named by its own [[functions.providers]] token_env."`
@@ -30,7 +30,7 @@ type File struct {
 
 // Description is the config file's description, from File's tags.
 func Description() *describe.Description {
-	return describe.MustOf("wuphf media converter (media.convert@1 provider)", "", File{})
+	return describe.MustOf("wuphf media converter (media.convert@1 and media.still_video@1 provider)", "", File{})
 }
 
 func Load(path string) (File, error) {

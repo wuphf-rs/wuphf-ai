@@ -165,6 +165,7 @@ fn wa_event(native_id: &str, text: &str) -> Event {
             chat_title: None,
         },
         payload: EventKind::NewMessage(NewMessage {
+            spans: Default::default(),
             native_id: native_id.into(),
             author_id: "sender".into(),
             participant: None,
@@ -371,6 +372,7 @@ async fn inbound_event_frames_are_forwarded_to_the_core() {
         .send(pb::ClientFrame {
             body: Some(pb::client_frame::Body::MessageCreate(
                 pb::MessageCreateEvent {
+                    spans: Default::default(),
                     chat_id: "wa-chat".into(),
                     thread_id: None,
                     chat_title: None,

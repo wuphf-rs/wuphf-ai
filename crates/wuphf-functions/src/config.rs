@@ -38,7 +38,8 @@ pub struct FunctionsConfig {
     pub invoke_token_env: Option<String>,
     /// The provider processes, and which function names each may serve.
     ///
-    /// The sticker converter is one: configure it from
+    /// The media converter is one (sticker conversion, and a photo over music
+    /// as a video): configure it from
     /// providers/mediaconv/config.example.toml. The Instagram connector can
     /// serve `instagram.fetch_media@1` (wuphf-misc uses it): enable its
     /// `[functions]` section with the same id and token variable, and list it
@@ -49,7 +50,7 @@ pub struct FunctionsConfig {
         botconf(example = [{
             "id": "mediaconv",
             "token_env": "WUPHF_PROVIDER_MEDIACONV_TOKEN",
-            "functions": ["media.convert"],
+            "functions": ["media.convert", "media.still_video"],
         }])
     )]
     pub providers: Vec<ProviderConfig>,

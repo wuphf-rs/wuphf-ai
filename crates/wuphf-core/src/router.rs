@@ -13,11 +13,12 @@ use thiserror::Error;
 use wuphf_model::{
     Action, ChatActivity, ConnectorId, Conversation, ConversationId, Dispatch, Endpoint,
     EndpointId, Message, MessageAuthor, MessageId, ReceiptKind, ReplyContext, Rule, RuleKind,
-    Target,
+    SpanTarget, Target,
 };
 use wuphf_storage::{ChatProfileStore, MessageStore, StorageError, TopologyStore};
 
 mod cross_chat;
+mod mentions;
 
 /// Routes against one operation's routing snapshot; the core builds one per
 /// operation (see [`crate::RoutingSource`]).
@@ -157,6 +158,8 @@ where
                 waiting_for,
             ));
         }
+        self.with_mentions(message, origin_endpoint, &mut dispatches)
+            .await?;
         Ok(dispatches)
     }
 
@@ -170,11 +173,35 @@ where
         message: &Message,
         origin_endpoint: EndpointId,
     ) -> Result<Vec<Dispatch>, RouterError> {
-        self.fan_out_to_copies(message, origin_endpoint, |native_id| Action::Edit {
-            message: message.clone(),
-            native_id,
-        })
-        .await
+        let mut dispatches = self
+            .fan_out_to_copies(message, origin_endpoint, |native_id| Action::Edit {
+                message: message.clone(),
+                native_id,
+            })
+            .await?;
+        self.with_mentions(message, origin_endpoint, &mut dispatches)
+            .await?;
+        Ok(dispatches)
+    }
+
+    /// Give the mentions of `message` (plan 089), reported on the origin's
+    /// connector, each target's mirror thread of the mentioned person's chat.
+    async fn with_mentions(
+        &self,
+        message: &Message,
+        origin_endpoint: EndpointId,
+        dispatches: &mut [Dispatch],
+    ) -> Result<(), RouterError> {
+        let mentions = message
+            .spans
+            .iter()
+            .any(|span| matches!(span.target, SpanTarget::Mention { .. }));
+        if !mentions {
+            return Ok(());
+        }
+        let origin = self.storage.endpoint(origin_endpoint).await?;
+        self.resolve_mentions(&origin.connector_id, dispatches)
+            .await
     }
 
     pub async fn route_delete(

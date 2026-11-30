@@ -5,7 +5,7 @@ use wuphf_model::{
     Action, Attachment, AttachmentKind, ChatAddress, ChatFilter, ChatRef, ChatUpdate, Connector,
     ConnectorCapabilities, DisappearingTimer, Dispatch, DispatchAck, IgnoreReason, MediaBlob,
     MediaId, MessageAuthor, NewMessage, NoticeKind, OWNER_AUTHOR, OwnerMessage, Platform,
-    ReactorReaction, ReceiptKind, Rule, RuleId, RuleKind, SourceAddress,
+    ReactorReaction, ReceiptKind, Rule, RuleId, RuleKind, SourceAddress, SpanTarget, TextSpan,
 };
 use wuphf_model::{ChatSelector, ChatSettings, ChatSettingsBlock, ChatStatePolicy};
 use wuphf_storage::{
@@ -103,6 +103,7 @@ fn event_in(
             chat_title: Some("Title".into()),
         },
         payload: EventKind::NewMessage(NewMessage {
+            spans: Default::default(),
             native_id: native_id.into(),
             author_id: "alice".into(),
             participant: None,
@@ -711,6 +712,7 @@ fn edit_event(
             chat_title: None,
         },
         payload: EventKind::Edit {
+            spans: Default::default(),
             native_id: native_id.into(),
             text: text.map(str::to_owned),
         },
@@ -4544,6 +4546,7 @@ fn telegram_edit(native_id: &str, text: &str) -> Event {
             chat_title: None,
         },
         payload: EventKind::Edit {
+            spans: Default::default(),
             native_id: native_id.into(),
             text: Some(text.into()),
         },
@@ -5953,4 +5956,128 @@ async fn typing_is_ignored_off_own_mirrored_unknown_or_left_out() {
             .unwrap(),
         ignored
     );
+}
+
+/// A mirror of every WhatsApp chat into the Telegram forum, so a DM and a
+/// group both get topics there (plan 089's mentions).
+fn mirror_all_rule() -> Rule {
+    Rule {
+        id: RuleId("wa-mirror-all".into()),
+        flow: RuleKind::ManyToOne {
+            source_connector: ConnectorId(WHATSAPP.into()),
+            source_chats_filter: ChatFilter::All,
+            destination_connector: ConnectorId(TELEGRAM.into()),
+            destination_chat: ChatAddress::new("-1001234567", None),
+        },
+    }
+}
+
+fn mention(start: u32, length: u32, user_chat_id: &str) -> TextSpan {
+    TextSpan {
+        start,
+        length,
+        target: SpanTarget::Mention {
+            user_chat_id: user_chat_id.into(),
+            phone: user_chat_id.split('@').next().map(str::to_owned),
+            thread_id: None,
+        },
+    }
+}
+
+/// The threads the mentions of a send's or edit's message resolved to.
+fn mention_threads(dispatch: &Dispatch) -> Vec<Option<String>> {
+    let (Action::Send { message, .. } | Action::Edit { message, .. }) = &dispatch.action else {
+        panic!("not a send or an edit: {:?}", dispatch.action);
+    };
+    message
+        .spans
+        .iter()
+        .map(|span| match &span.target {
+            SpanTarget::Mention { thread_id, .. } => thread_id.clone(),
+            SpanTarget::Link { .. } => panic!("not a mention"),
+        })
+        .collect()
+}
+
+/// Provision `chat`'s mirror topic as `thread`: its first message posts the
+/// info card, whose acknowledgement names the topic.
+async fn provision_topic(core: &Core<InMemoryStorage>, chat: &str, thread: &str) {
+    let first = core
+        .ingest(event(WHATSAPP, chat, &format!("first-{chat}"), None))
+        .await
+        .unwrap();
+    core.acknowledge_dispatch(DispatchAck {
+        dispatch_id: first.dispatches()[0].id,
+        native_id: format!("tg-card-{chat}"),
+        thread_id: Some(thread.into()),
+    })
+    .await
+    .unwrap();
+}
+
+#[tokio::test]
+async fn a_mention_links_to_the_mentioned_persons_topic_in_the_same_forum() {
+    let core = core(vec![mirror_all_rule()]);
+    // Bob's DM is mirrored as topic 55, the group as topic 77.
+    provision_topic(&core, "999@s.whatsapp.net", "55").await;
+    provision_topic(&core, "111@g.us", "77").await;
+
+    // The group mentions Bob, who has a topic, and Carol, who has none.
+    let mut group = event(WHATSAPP, "111@g.us", "wa-group", None);
+    let EventKind::NewMessage(message) = &mut group.payload else {
+        unreachable!()
+    };
+    message.text = Some("hi @Bob and @Carol".into());
+    message.spans = vec![
+        mention(3, 4, "999@s.whatsapp.net"),
+        mention(12, 6, "888@s.whatsapp.net"),
+    ];
+    let IngestOutcome::Routed {
+        message_id,
+        dispatches,
+        ..
+    } = core.ingest(group).await.unwrap()
+    else {
+        panic!("the group message should route");
+    };
+    assert_eq!(mention_threads(&dispatches[0]), [Some("55".into()), None]);
+    core.record_dispatched_copy(message_id, dispatches[0].to.endpoint_id, "tg-group")
+        .await
+        .unwrap();
+
+    // An edit carries the mentions it reports, resolved the same way; the
+    // stored message keeps them without a thread.
+    let mut edit = edit_event(WHATSAPP, "111@g.us", None, "wa-group", Some("hey @Bob"));
+    let EventKind::Edit { spans, .. } = &mut edit.payload else {
+        unreachable!()
+    };
+    *spans = vec![mention(4, 4, "999@s.whatsapp.net")];
+    let edited = core.ingest(edit).await.unwrap();
+    assert_eq!(
+        mention_threads(&edited.dispatches()[0]),
+        [Some("55".into())]
+    );
+    let stored = core.storage.message(message_id).await.unwrap().unwrap();
+    assert_eq!(stored.spans, vec![mention(4, 4, "999@s.whatsapp.net")]);
+}
+
+#[tokio::test]
+async fn spans_that_do_not_fit_the_text_are_dropped() {
+    let core = core(vec![direct_rule()]);
+    let mut created = event(WHATSAPP, "12345@s.whatsapp.net", "wa-1", None);
+    let EventKind::NewMessage(message) = &mut created.payload else {
+        unreachable!()
+    };
+    // In "hé @Bob" the é is two bytes, so @Bob is bytes 4..8.
+    message.text = Some("hé @Bob".into());
+    message.spans = vec![
+        mention(2, 2, "1@s.whatsapp.net"), // splits the é
+        mention(4, 4, "2@s.whatsapp.net"),
+        mention(6, 4, "3@s.whatsapp.net"), // overlaps, and runs past the end
+    ];
+    let outcome = core.ingest(created).await.unwrap();
+    let Action::Send { message, .. } = &outcome.dispatches()[0].action else {
+        panic!("should send");
+    };
+    assert_eq!(message.spans, vec![mention(4, 4, "2@s.whatsapp.net")]);
 }

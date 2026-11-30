@@ -107,7 +107,15 @@ func (c Connector) Run(ctx context.Context) error {
 	}
 	ig.threads = NewThreadDirectory(client, ownUserID)
 	ig.threads.RecordMailbox(mailbox)
-	codec := NewMediaCodec(media, http.DefaultClient, client)
+	// A photo post with music becomes a video through media.still_video
+	// (plan 089); without a provider the call fails and the photo arrives.
+	fns, err := functions.Dial(c.cfg.CoreAddress, os.Getenv(c.cfg.FunctionsTokenEnv), c.cfg.ConnectorID)
+	if err != nil {
+		return err
+	}
+	defer fns.Close()
+	stills := functions.StillVideoMaker{Functions: fns, Media: media, Timeout: stillVideoTimeout}
+	codec := NewMediaCodec(media, http.DefaultClient, client).WithStillVideos(stills)
 	// Forwarded comments name their post only on the app API, read with the
 	// same session.
 	comments := NewAppAPI(http.DefaultClient, client.GetCookies)

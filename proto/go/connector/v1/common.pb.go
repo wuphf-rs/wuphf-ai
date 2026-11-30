@@ -680,6 +680,230 @@ func (x *Attachment) GetAnimated() bool {
 	return false
 }
 
+// A range of a message's text that links somewhere (plan 089). The text is
+// complete without it: a target that cannot show links ignores spans, so a
+// span never hides anything the text does not already say. `start` and
+// `length` are UTF-8 byte offsets into the text and fall on character
+// boundaries; spans do not overlap and come in text order.
+type TextSpan struct {
+	state  protoimpl.MessageState `protogen:"open.v1"`
+	Start  uint32                 `protobuf:"varint,1,opt,name=start,proto3" json:"start,omitempty"`
+	Length uint32                 `protobuf:"varint,2,opt,name=length,proto3" json:"length,omitempty"`
+	// Types that are valid to be assigned to Target:
+	//
+	//	*TextSpan_Link
+	//	*TextSpan_Mention
+	Target        isTextSpan_Target `protobuf_oneof:"target"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *TextSpan) Reset() {
+	*x = TextSpan{}
+	mi := &file_common_proto_msgTypes[7]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *TextSpan) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*TextSpan) ProtoMessage() {}
+
+func (x *TextSpan) ProtoReflect() protoreflect.Message {
+	mi := &file_common_proto_msgTypes[7]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use TextSpan.ProtoReflect.Descriptor instead.
+func (*TextSpan) Descriptor() ([]byte, []int) {
+	return file_common_proto_rawDescGZIP(), []int{7}
+}
+
+func (x *TextSpan) GetStart() uint32 {
+	if x != nil {
+		return x.Start
+	}
+	return 0
+}
+
+func (x *TextSpan) GetLength() uint32 {
+	if x != nil {
+		return x.Length
+	}
+	return 0
+}
+
+func (x *TextSpan) GetTarget() isTextSpan_Target {
+	if x != nil {
+		return x.Target
+	}
+	return nil
+}
+
+func (x *TextSpan) GetLink() *SpanLink {
+	if x != nil {
+		if x, ok := x.Target.(*TextSpan_Link); ok {
+			return x.Link
+		}
+	}
+	return nil
+}
+
+func (x *TextSpan) GetMention() *SpanMention {
+	if x != nil {
+		if x, ok := x.Target.(*TextSpan_Mention); ok {
+			return x.Mention
+		}
+	}
+	return nil
+}
+
+type isTextSpan_Target interface {
+	isTextSpan_Target()
+}
+
+type TextSpan_Link struct {
+	// A link. When `label` is set, a target that shows links may show the
+	// label in place of the span's text (the text there is the URL itself).
+	Link *SpanLink `protobuf:"bytes,3,opt,name=link,proto3,oneof"`
+}
+
+type TextSpan_Mention struct {
+	// A person the source mentioned (WhatsApp's @mention); the span's text
+	// is "@<their name>".
+	Mention *SpanMention `protobuf:"bytes,4,opt,name=mention,proto3,oneof"`
+}
+
+func (*TextSpan_Link) isTextSpan_Target() {}
+
+func (*TextSpan_Mention) isTextSpan_Target() {}
+
+type SpanLink struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	Url           string                 `protobuf:"bytes,1,opt,name=url,proto3" json:"url,omitempty"`
+	Label         *string                `protobuf:"bytes,2,opt,name=label,proto3,oneof" json:"label,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *SpanLink) Reset() {
+	*x = SpanLink{}
+	mi := &file_common_proto_msgTypes[8]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *SpanLink) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*SpanLink) ProtoMessage() {}
+
+func (x *SpanLink) ProtoReflect() protoreflect.Message {
+	mi := &file_common_proto_msgTypes[8]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use SpanLink.ProtoReflect.Descriptor instead.
+func (*SpanLink) Descriptor() ([]byte, []int) {
+	return file_common_proto_rawDescGZIP(), []int{8}
+}
+
+func (x *SpanLink) GetUrl() string {
+	if x != nil {
+		return x.Url
+	}
+	return ""
+}
+
+func (x *SpanLink) GetLabel() string {
+	if x != nil && x.Label != nil {
+		return *x.Label
+	}
+	return ""
+}
+
+type SpanMention struct {
+	state protoimpl.MessageState `protogen:"open.v1"`
+	// The mentioned person's direct chat as the source connector names chats
+	// (its chat_id form), so the core can find that chat's mirror.
+	UserChatId string `protobuf:"bytes,1,opt,name=user_chat_id,json=userChatId,proto3" json:"user_chat_id,omitempty"`
+	// Their phone number in international form, digits only, when known.
+	Phone *string `protobuf:"bytes,2,opt,name=phone,proto3,oneof" json:"phone,omitempty"`
+	// Set by the core on dispatches only: the thread, in the dispatch's target
+	// chat, that mirrors the mentioned person's direct chat.
+	ThreadId      *string `protobuf:"bytes,3,opt,name=thread_id,json=threadId,proto3,oneof" json:"thread_id,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *SpanMention) Reset() {
+	*x = SpanMention{}
+	mi := &file_common_proto_msgTypes[9]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *SpanMention) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*SpanMention) ProtoMessage() {}
+
+func (x *SpanMention) ProtoReflect() protoreflect.Message {
+	mi := &file_common_proto_msgTypes[9]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use SpanMention.ProtoReflect.Descriptor instead.
+func (*SpanMention) Descriptor() ([]byte, []int) {
+	return file_common_proto_rawDescGZIP(), []int{9}
+}
+
+func (x *SpanMention) GetUserChatId() string {
+	if x != nil {
+		return x.UserChatId
+	}
+	return ""
+}
+
+func (x *SpanMention) GetPhone() string {
+	if x != nil && x.Phone != nil {
+		return *x.Phone
+	}
+	return ""
+}
+
+func (x *SpanMention) GetThreadId() string {
+	if x != nil && x.ThreadId != nil {
+		return *x.ThreadId
+	}
+	return ""
+}
+
 type MediaMetadata struct {
 	state         protoimpl.MessageState `protogen:"open.v1"`
 	Kind          Attachment_Kind        `protobuf:"varint,1,opt,name=kind,proto3,enum=wuphf.connector.v1.Attachment_Kind" json:"kind,omitempty"`
@@ -693,7 +917,7 @@ type MediaMetadata struct {
 
 func (x *MediaMetadata) Reset() {
 	*x = MediaMetadata{}
-	mi := &file_common_proto_msgTypes[7]
+	mi := &file_common_proto_msgTypes[10]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -705,7 +929,7 @@ func (x *MediaMetadata) String() string {
 func (*MediaMetadata) ProtoMessage() {}
 
 func (x *MediaMetadata) ProtoReflect() protoreflect.Message {
-	mi := &file_common_proto_msgTypes[7]
+	mi := &file_common_proto_msgTypes[10]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -718,7 +942,7 @@ func (x *MediaMetadata) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use MediaMetadata.ProtoReflect.Descriptor instead.
 func (*MediaMetadata) Descriptor() ([]byte, []int) {
-	return file_common_proto_rawDescGZIP(), []int{7}
+	return file_common_proto_rawDescGZIP(), []int{10}
 }
 
 func (x *MediaMetadata) GetKind() Attachment_Kind {
@@ -767,7 +991,7 @@ type MuteState struct {
 
 func (x *MuteState) Reset() {
 	*x = MuteState{}
-	mi := &file_common_proto_msgTypes[8]
+	mi := &file_common_proto_msgTypes[11]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -779,7 +1003,7 @@ func (x *MuteState) String() string {
 func (*MuteState) ProtoMessage() {}
 
 func (x *MuteState) ProtoReflect() protoreflect.Message {
-	mi := &file_common_proto_msgTypes[8]
+	mi := &file_common_proto_msgTypes[11]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -792,7 +1016,7 @@ func (x *MuteState) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use MuteState.ProtoReflect.Descriptor instead.
 func (*MuteState) Descriptor() ([]byte, []int) {
-	return file_common_proto_rawDescGZIP(), []int{8}
+	return file_common_proto_rawDescGZIP(), []int{11}
 }
 
 func (x *MuteState) GetMutedUntil() int64 {
@@ -862,7 +1086,25 @@ const file_common_proto_rawDesc = "" +
 	"_file_nameB\f\n" +
 	"\n" +
 	"_mime_typeB\r\n" +
-	"\v_size_bytes\"\xf7\x01\n" +
+	"\v_size_bytes\"\xb3\x01\n" +
+	"\bTextSpan\x12\x14\n" +
+	"\x05start\x18\x01 \x01(\rR\x05start\x12\x16\n" +
+	"\x06length\x18\x02 \x01(\rR\x06length\x122\n" +
+	"\x04link\x18\x03 \x01(\v2\x1c.wuphf.connector.v1.SpanLinkH\x00R\x04link\x12;\n" +
+	"\amention\x18\x04 \x01(\v2\x1f.wuphf.connector.v1.SpanMentionH\x00R\amentionB\b\n" +
+	"\x06target\"A\n" +
+	"\bSpanLink\x12\x10\n" +
+	"\x03url\x18\x01 \x01(\tR\x03url\x12\x19\n" +
+	"\x05label\x18\x02 \x01(\tH\x00R\x05label\x88\x01\x01B\b\n" +
+	"\x06_label\"\x84\x01\n" +
+	"\vSpanMention\x12 \n" +
+	"\fuser_chat_id\x18\x01 \x01(\tR\n" +
+	"userChatId\x12\x19\n" +
+	"\x05phone\x18\x02 \x01(\tH\x00R\x05phone\x88\x01\x01\x12 \n" +
+	"\tthread_id\x18\x03 \x01(\tH\x01R\bthreadId\x88\x01\x01B\b\n" +
+	"\x06_phoneB\f\n" +
+	"\n" +
+	"_thread_id\"\xf7\x01\n" +
 	"\rMediaMetadata\x127\n" +
 	"\x04kind\x18\x01 \x01(\x0e2#.wuphf.connector.v1.Attachment.KindR\x04kind\x12 \n" +
 	"\tfile_name\x18\x02 \x01(\tH\x00R\bfileName\x88\x01\x01\x12 \n" +
@@ -906,7 +1148,7 @@ func file_common_proto_rawDescGZIP() []byte {
 }
 
 var file_common_proto_enumTypes = make([]protoimpl.EnumInfo, 3)
-var file_common_proto_msgTypes = make([]protoimpl.MessageInfo, 9)
+var file_common_proto_msgTypes = make([]protoimpl.MessageInfo, 12)
 var file_common_proto_goTypes = []any{
 	(Platform)(0),                        // 0: wuphf.connector.v1.Platform
 	(ChatActivity)(0),                    // 1: wuphf.connector.v1.ChatActivity
@@ -918,22 +1160,27 @@ var file_common_proto_goTypes = []any{
 	(*ConnectorCommand)(nil),             // 7: wuphf.connector.v1.ConnectorCommand
 	(*ConnectorSettingsDeclaration)(nil), // 8: wuphf.connector.v1.ConnectorSettingsDeclaration
 	(*Attachment)(nil),                   // 9: wuphf.connector.v1.Attachment
-	(*MediaMetadata)(nil),                // 10: wuphf.connector.v1.MediaMetadata
-	(*MuteState)(nil),                    // 11: wuphf.connector.v1.MuteState
+	(*TextSpan)(nil),                     // 10: wuphf.connector.v1.TextSpan
+	(*SpanLink)(nil),                     // 11: wuphf.connector.v1.SpanLink
+	(*SpanMention)(nil),                  // 12: wuphf.connector.v1.SpanMention
+	(*MediaMetadata)(nil),                // 13: wuphf.connector.v1.MediaMetadata
+	(*MuteState)(nil),                    // 14: wuphf.connector.v1.MuteState
 }
 var file_common_proto_depIdxs = []int32{
-	0, // 0: wuphf.connector.v1.Registration.platform:type_name -> wuphf.connector.v1.Platform
-	3, // 1: wuphf.connector.v1.Registration.capabilities:type_name -> wuphf.connector.v1.Capabilities
-	8, // 2: wuphf.connector.v1.Registration.settings:type_name -> wuphf.connector.v1.ConnectorSettingsDeclaration
-	7, // 3: wuphf.connector.v1.Registration.commands:type_name -> wuphf.connector.v1.ConnectorCommand
-	6, // 4: wuphf.connector.v1.Registration.tools:type_name -> wuphf.connector.v1.ToolStatus
-	2, // 5: wuphf.connector.v1.Attachment.kind:type_name -> wuphf.connector.v1.Attachment.Kind
-	2, // 6: wuphf.connector.v1.MediaMetadata.kind:type_name -> wuphf.connector.v1.Attachment.Kind
-	7, // [7:7] is the sub-list for method output_type
-	7, // [7:7] is the sub-list for method input_type
-	7, // [7:7] is the sub-list for extension type_name
-	7, // [7:7] is the sub-list for extension extendee
-	0, // [0:7] is the sub-list for field type_name
+	0,  // 0: wuphf.connector.v1.Registration.platform:type_name -> wuphf.connector.v1.Platform
+	3,  // 1: wuphf.connector.v1.Registration.capabilities:type_name -> wuphf.connector.v1.Capabilities
+	8,  // 2: wuphf.connector.v1.Registration.settings:type_name -> wuphf.connector.v1.ConnectorSettingsDeclaration
+	7,  // 3: wuphf.connector.v1.Registration.commands:type_name -> wuphf.connector.v1.ConnectorCommand
+	6,  // 4: wuphf.connector.v1.Registration.tools:type_name -> wuphf.connector.v1.ToolStatus
+	2,  // 5: wuphf.connector.v1.Attachment.kind:type_name -> wuphf.connector.v1.Attachment.Kind
+	11, // 6: wuphf.connector.v1.TextSpan.link:type_name -> wuphf.connector.v1.SpanLink
+	12, // 7: wuphf.connector.v1.TextSpan.mention:type_name -> wuphf.connector.v1.SpanMention
+	2,  // 8: wuphf.connector.v1.MediaMetadata.kind:type_name -> wuphf.connector.v1.Attachment.Kind
+	9,  // [9:9] is the sub-list for method output_type
+	9,  // [9:9] is the sub-list for method input_type
+	9,  // [9:9] is the sub-list for extension type_name
+	9,  // [9:9] is the sub-list for extension extendee
+	0,  // [0:9] is the sub-list for field type_name
 }
 
 func init() { file_common_proto_init() }
@@ -944,14 +1191,20 @@ func file_common_proto_init() {
 	file_common_proto_msgTypes[1].OneofWrappers = []any{}
 	file_common_proto_msgTypes[2].OneofWrappers = []any{}
 	file_common_proto_msgTypes[6].OneofWrappers = []any{}
-	file_common_proto_msgTypes[7].OneofWrappers = []any{}
+	file_common_proto_msgTypes[7].OneofWrappers = []any{
+		(*TextSpan_Link)(nil),
+		(*TextSpan_Mention)(nil),
+	}
+	file_common_proto_msgTypes[8].OneofWrappers = []any{}
+	file_common_proto_msgTypes[9].OneofWrappers = []any{}
+	file_common_proto_msgTypes[10].OneofWrappers = []any{}
 	type x struct{}
 	out := protoimpl.TypeBuilder{
 		File: protoimpl.DescBuilder{
 			GoPackagePath: reflect.TypeOf(x{}).PkgPath(),
 			RawDescriptor: unsafe.Slice(unsafe.StringData(file_common_proto_rawDesc), len(file_common_proto_rawDesc)),
 			NumEnums:      3,
-			NumMessages:   9,
+			NumMessages:   12,
 			NumExtensions: 0,
 			NumServices:   0,
 		},

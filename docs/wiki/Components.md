@@ -12,7 +12,7 @@ config has a `setup` screen.
 | `wuphf-whatsapp` | WhatsApp connector (Go, whatsmeow) | `connectors/whatsapp/config.example.toml` | — |
 | `wuphf-whatsapp-rust` | WhatsApp connector (Rust, whatsapp-rust), an alternative to the Go one | `connectors/whatsapp-rust/config.example.toml` | — |
 | `wuphf-instagram` | Instagram connector (mautrix-meta instameow) | `connectors/instagram/config.example.toml` | session cookies |
-| `wuphf-mediaconv` | Provider of `media.convert@1`: animated sticker conversion | `providers/mediaconv/config.example.toml` | `ffmpeg`, ImageMagick |
+| `wuphf-mediaconv` | Provider of `media.convert@1` (animated sticker conversion) and `media.still_video@1` (a photo over music as a video) | `providers/mediaconv/config.example.toml` | `ffmpeg`, ImageMagick |
 | `wuphf-misc` | Features that are not bridging (the Instagram downloader) | `misc/config.example.toml` | the observer token |
 
 ## The core: `wuphf-server`

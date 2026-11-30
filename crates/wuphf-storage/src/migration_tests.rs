@@ -818,6 +818,7 @@ fn attachment() -> Attachment {
 
 fn sample_message() -> Message {
     Message {
+        spans: Default::default(),
         id: message_id(),
         conversation_id: conversation_id(),
         author_id: "15550001111@s.whatsapp.net".into(),

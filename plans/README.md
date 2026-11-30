@@ -104,8 +104,9 @@ code).
 | 084 | Post your own WhatsApp stories from Telegram (`/status`, `/status!`, note button, panel; preview + confirm); story mutes; story-copy expiry | P2 | L | 083 | DONE (migration 0024; botconf go/v0.18.0; live test pending the owner; see notes) |
 | 085 | WhatsApp channels (mirror, post to owned, edits/deletes, polled reaction counts as a footer), communities, broadcast-list tag | P2 | L | 083, 084, 086 | DONE (migration 0025; live test pending the owner; see notes) |
 | 086 | Telegram edits that no longer fit as text swap the copy in place (spilled `.txt`, too long, long captions) | P2 | S–M | — | DONE (live test pending the owner; see notes) |
-| 087 | Per-chat settings in one `[chats.<name>]` block (chat / community / connector), rendering hints (media as files), event options (skip kinds, senders, follow-up toggles), typing before a send, mark read, their typing in the topic | P1 | XL | 088 | DONE (migration 0027; branch `chat-state-override-aliases`, live test pending; see notes) |
-| 088 | Chat pickers offer every chat a connector can see (connectors push their chat list; the panel merges it with observed chats), not only chats with messages since start | P1 | M | — | DONE (migration 0026; branch `chat-state-override-aliases`; live test pending the owner; see notes) |
+| 087 | Per-chat settings in one `[chats.<name>]` block (chat / community / connector), rendering hints (media as files), event options (skip kinds, senders, follow-up toggles), typing before a send, mark read, their typing in the topic | P1 | XL | 088 | DONE (migration 0027; merged into main 2026-12-01; live test pending the owner; see notes) |
+| 088 | Chat pickers offer every chat a connector can see (connectors push their chat list; the panel merges it with observed chats), not only chats with messages since start | P1 | M | — | DONE (migration 0026; merged into main 2026-12-01; live test pending the owner; see notes) |
+| 089 | Text spans: WhatsApp mentions link to the person's DM topic (else wa.me) and survive edits; Instagram post links as "Open on Instagram"; Instagram photos with music as one video (`media.still_video@1`) | P2 | M–L | — | DONE (no migration; live test pending the owner; see notes) |
 
 Status values: TODO | IN PROGRESS | DONE | BLOCKED (with one-line reason) |
 REJECTED (with one-line rationale).
@@ -2392,3 +2393,31 @@ From the 2026-10-22 remote-functions design:
     whatsapp-rust +2 (and one extended), Telegram +2.
   - Also fixed: the 4b docs lost "@BotFather" to a Perl interpolation
     (`Configuration.md`, a Telegram comment).
+- **089 (2026-11-30).** Text spans, linked mentions, Instagram photos with
+  music, done as planned on `main` while 087/088 wait on their branch
+  (`MessageCreateDispatch.spans` is field 18, after theirs). No migration:
+  spans ride in the stored JSON. Live test pending the owner.
+  - Mentions: the core resolves each mention per dispatch to the target
+    chat's topic of the person's DM; Telegram links it there, else to
+    `wa.me/<number>`, else leaves it unlinked with a word joiner after the
+    `@`. Edits from both WhatsApp connectors now carry named mentions and
+    their spans (they sent raw `@<number>`s). The Go renderer matched any
+    prefix (`@1555` inside `@15550`); it now matches whole user parts like
+    the Rust one, and an unnamed mention still links.
+  - Instagram: a line that is a post's link alone is rewritten to the
+    canonical link (no tracking query) and labelled "Open on Instagram".
+    No buttons: telegram-main is a user account (see the plan).
+  - Photos with music: `media.still_video@1` in mediaconv (2 fps H.264,
+    AAC 128k, ≤ 1080 px, ≤ 90 s). The Instagram connector needs no new
+    config unless the core sets an invoke token (`functions_token_env`). The
+    `music_metadata` shape was not checked against a live response (the
+    account had just been banned): if the owner's example still arrives as
+    a photo, log a fetched item's `music_metadata`.
+  - Tests: core +2, whatsapp-rust +2, WhatsApp Go +1 (renderer table
+    rewritten), Telegram +3, mediaconv +4 (one a real ffmpeg encode),
+    Instagram +4. Workspace 585, whatsapp-rust 197; clippy and vet clean.
+    Every Go `vendorHash` moved (proto, shared).
+- **087/088 merged into main (2026-12-01).** Branch
+  `chat-state-override-aliases` merged after 089. One wire clash fixed:
+  `MessageEditDispatch` had `rendering = 8` (087) and `spans = 8` (089);
+  `spans` moved to 9 (neither was pushed). Every Go `vendorHash` moved.

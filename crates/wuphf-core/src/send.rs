@@ -72,6 +72,7 @@ where
             participant: Some(OWNER_AUTHOR.to_owned()),
             author_name: Some(OWNER_AUTHOR.to_owned()),
             text: (!outbound.text.is_empty()).then_some(outbound.text),
+            spans: Vec::new(),
             attachments,
             reply_to,
             timestamp_ms: outbound.timestamp_ms,

@@ -32,7 +32,8 @@ type File struct {
 	// Embedded, so the file keeps its layout (`log_level`).
 	Runtime
 	// Nil means enabled.
-	BackfillOnStart *bool `toml:"backfill_on_start" default:"true" example:"true" doc:"Resume the delta stream from the position in state_file, so messages exchanged while the connector was down are bridged (the Instagram counterpart to WhatsApp's offline history sync). The core dedups by native id, so nothing already bridged is repeated. If the saved position is too old, Instagram forces a fresh start and that gap is not replayed. Set it to false to bridge only what arrives from now on."`
+	BackfillOnStart   *bool  `toml:"backfill_on_start" default:"true" example:"true" doc:"Resume the delta stream from the position in state_file, so messages exchanged while the connector was down are bridged (the Instagram counterpart to WhatsApp's offline history sync). The core dedups by native id, so nothing already bridged is repeated. If the saved position is too old, Instagram forces a fresh start and that gap is not replayed. Set it to false to bridge only what arrives from now on."`
+	FunctionsTokenEnv string `toml:"functions_token_env" env:"token" hint:"WUPHF_INVOKE_TOKEN" doc:"Environment variable holding the core's invoke token, when the core sets [functions] invoke_token_env.\n\nA photo post with music arrives as a video of the photo over the track's clip, made by the core's media.still_video function, which the providers/mediaconv process serves. Without it the photo arrives alone, the track named in the text."`
 	// Nil serves no function.
 	Functions *Functions `toml:"functions" doc:"Serve instagram.fetch_media@1 (download a post's or reel's media by link, used by wuphf-misc) through the core's function broker, on this connector's logged-in session. Needs a matching [[functions.providers]] entry in the core's config. Every fetch is an Instagram request on this account."`
 }

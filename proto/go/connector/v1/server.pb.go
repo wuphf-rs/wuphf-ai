@@ -376,7 +376,11 @@ type MessageCreateDispatch struct {
 	Rendering *Rendering `protobuf:"bytes,16,opt,name=rendering,proto3,oneof" json:"rendering,omitempty"`
 	// How to show presence around it (plan 087 phase 4): set on sends into a
 	// source chat whose `[chats]` blocks turn typing on.
-	Presence      *PresenceHint `protobuf:"bytes,17,opt,name=presence,proto3,oneof" json:"presence,omitempty"`
+	Presence *PresenceHint `protobuf:"bytes,17,opt,name=presence,proto3,oneof" json:"presence,omitempty"`
+	// Links and mentions in `text` (plan 089). A mention carries the thread
+	// that mirrors the mentioned person's chat in this target chat, when one
+	// does. (16 and 17 are plan 087's.)
+	Spans         []*TextSpan `protobuf:"bytes,18,rep,name=spans,proto3" json:"spans,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -526,6 +530,13 @@ func (x *MessageCreateDispatch) GetRendering() *Rendering {
 func (x *MessageCreateDispatch) GetPresence() *PresenceHint {
 	if x != nil {
 		return x.Presence
+	}
+	return nil
+}
+
+func (x *MessageCreateDispatch) GetSpans() []*TextSpan {
+	if x != nil {
+		return x.Spans
 	}
 	return nil
 }
@@ -819,8 +830,10 @@ type MessageEditDispatch struct {
 	SenderName              *string                `protobuf:"bytes,6,opt,name=sender_name,json=senderName,proto3,oneof" json:"sender_name,omitempty"`
 	Participant             *string                `protobuf:"bytes,7,opt,name=participant,proto3,oneof" json:"participant,omitempty"`
 	Rendering               *Rendering             `protobuf:"bytes,8,opt,name=rendering,proto3,oneof" json:"rendering,omitempty"`
-	unknownFields           protoimpl.UnknownFields
-	sizeCache               protoimpl.SizeCache
+	// Links and mentions in `text`, as on MessageCreateDispatch (plan 089).
+	Spans         []*TextSpan `protobuf:"bytes,9,rep,name=spans,proto3" json:"spans,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
 }
 
 func (x *MessageEditDispatch) Reset() {
@@ -905,6 +918,13 @@ func (x *MessageEditDispatch) GetParticipant() string {
 func (x *MessageEditDispatch) GetRendering() *Rendering {
 	if x != nil {
 		return x.Rendering
+	}
+	return nil
+}
+
+func (x *MessageEditDispatch) GetSpans() []*TextSpan {
+	if x != nil {
+		return x.Spans
 	}
 	return nil
 }
@@ -2177,7 +2197,7 @@ const file_server_proto_rawDesc = "" +
 	"\b_chat_id\"E\n" +
 	"\x0fProvisionThread\x12\x1c\n" +
 	"\tcontainer\x18\x01 \x01(\tR\tcontainer\x12\x14\n" +
-	"\x05title\x18\x02 \x01(\tR\x05title\"\x92\b\n" +
+	"\x05title\x18\x02 \x01(\tR\x05title\"\xc6\b\n" +
 	"\x15MessageCreateDispatch\x12\x1f\n" +
 	"\vdispatch_id\x18\x01 \x01(\tR\n" +
 	"dispatchId\x12$\n" +
@@ -2199,7 +2219,8 @@ const file_server_proto_rawDesc = "" +
 	"systemNote\x12\x12\n" +
 	"\x04post\x18\x0f \x01(\bR\x04post\x12@\n" +
 	"\trendering\x18\x10 \x01(\v2\x1d.wuphf.connector.v1.RenderingH\bR\trendering\x88\x01\x01\x12A\n" +
-	"\bpresence\x18\x11 \x01(\v2 .wuphf.connector.v1.PresenceHintH\tR\bpresence\x88\x01\x01B\x13\n" +
+	"\bpresence\x18\x11 \x01(\v2 .wuphf.connector.v1.PresenceHintH\tR\bpresence\x88\x01\x01\x122\n" +
+	"\x05spans\x18\x12 \x03(\v2\x1c.wuphf.connector.v1.TextSpanR\x05spansB\x13\n" +
 	"\x11_target_thread_idB\x13\n" +
 	"\x11_provision_threadB\x0e\n" +
 	"\f_participantB\a\n" +
@@ -2243,7 +2264,7 @@ const file_server_proto_rawDesc = "" +
 	"\x0etarget_chat_id\x18\x02 \x01(\tR\ftargetChatId\x12-\n" +
 	"\x10target_thread_id\x18\x03 \x01(\tH\x00R\x0etargetThreadId\x88\x01\x01\x12\x14\n" +
 	"\x05actor\x18\x04 \x01(\tR\x05actorB\x13\n" +
-	"\x11_target_thread_id\"\xbc\x03\n" +
+	"\x11_target_thread_id\"\xf0\x03\n" +
 	"\x13MessageEditDispatch\x12\x1f\n" +
 	"\vdispatch_id\x18\x01 \x01(\tR\n" +
 	"dispatchId\x12$\n" +
@@ -2254,7 +2275,8 @@ const file_server_proto_rawDesc = "" +
 	"\vsender_name\x18\x06 \x01(\tH\x02R\n" +
 	"senderName\x88\x01\x01\x12%\n" +
 	"\vparticipant\x18\a \x01(\tH\x03R\vparticipant\x88\x01\x01\x12@\n" +
-	"\trendering\x18\b \x01(\v2\x1d.wuphf.connector.v1.RenderingH\x04R\trendering\x88\x01\x01B\x13\n" +
+	"\trendering\x18\b \x01(\v2\x1d.wuphf.connector.v1.RenderingH\x04R\trendering\x88\x01\x01\x122\n" +
+	"\x05spans\x18\t \x03(\v2\x1c.wuphf.connector.v1.TextSpanR\x05spansB\x13\n" +
 	"\x11_target_thread_idB\a\n" +
 	"\x05_textB\x0e\n" +
 	"\f_sender_nameB\x0e\n" +
@@ -2434,8 +2456,9 @@ var file_server_proto_goTypes = []any{
 	(*ChatStateDispatch)(nil),      // 24: wuphf.connector.v1.ChatStateDispatch
 	(*Attachment)(nil),             // 25: wuphf.connector.v1.Attachment
 	(*DisappearingTimer)(nil),      // 26: wuphf.connector.v1.DisappearingTimer
-	(ChatActivity)(0),              // 27: wuphf.connector.v1.ChatActivity
-	(*MuteState)(nil),              // 28: wuphf.connector.v1.MuteState
+	(*TextSpan)(nil),               // 27: wuphf.connector.v1.TextSpan
+	(ChatActivity)(0),              // 28: wuphf.connector.v1.ChatActivity
+	(*MuteState)(nil),              // 29: wuphf.connector.v1.MuteState
 }
 var file_server_proto_depIdxs = []int32{
 	25, // 0: wuphf.connector.v1.ReplyContext.attachments:type_name -> wuphf.connector.v1.Attachment
@@ -2445,35 +2468,37 @@ var file_server_proto_depIdxs = []int32{
 	26, // 4: wuphf.connector.v1.MessageCreateDispatch.disappearing:type_name -> wuphf.connector.v1.DisappearingTimer
 	6,  // 5: wuphf.connector.v1.MessageCreateDispatch.rendering:type_name -> wuphf.connector.v1.Rendering
 	7,  // 6: wuphf.connector.v1.MessageCreateDispatch.presence:type_name -> wuphf.connector.v1.PresenceHint
-	8,  // 7: wuphf.connector.v1.Rendering.files:type_name -> wuphf.connector.v1.MediaKinds
-	1,  // 8: wuphf.connector.v1.Rendering.edit_mode:type_name -> wuphf.connector.v1.EditMode
-	2,  // 9: wuphf.connector.v1.Rendering.delete_mode:type_name -> wuphf.connector.v1.DeleteMode
-	0,  // 10: wuphf.connector.v1.MediaKinds.kinds:type_name -> wuphf.connector.v1.MediaKind
-	6,  // 11: wuphf.connector.v1.MessageEditDispatch.rendering:type_name -> wuphf.connector.v1.Rendering
-	6,  // 12: wuphf.connector.v1.MessageDeleteDispatch.rendering:type_name -> wuphf.connector.v1.Rendering
-	5,  // 13: wuphf.connector.v1.ServerFrame.message_create:type_name -> wuphf.connector.v1.MessageCreateDispatch
-	17, // 14: wuphf.connector.v1.ServerFrame.rejected:type_name -> wuphf.connector.v1.Rejected
-	10, // 15: wuphf.connector.v1.ServerFrame.message_edit:type_name -> wuphf.connector.v1.MessageEditDispatch
-	11, // 16: wuphf.connector.v1.ServerFrame.message_delete:type_name -> wuphf.connector.v1.MessageDeleteDispatch
-	12, // 17: wuphf.connector.v1.ServerFrame.message_retitle:type_name -> wuphf.connector.v1.MessageRetitleDispatch
-	13, // 18: wuphf.connector.v1.ServerFrame.reaction:type_name -> wuphf.connector.v1.ReactionDispatch
-	14, // 19: wuphf.connector.v1.ServerFrame.delivery_ack:type_name -> wuphf.connector.v1.DeliveryAckDispatch
-	15, // 20: wuphf.connector.v1.ServerFrame.seen_receipt:type_name -> wuphf.connector.v1.SeenReceiptDispatch
-	24, // 21: wuphf.connector.v1.ServerFrame.chat_state:type_name -> wuphf.connector.v1.ChatStateDispatch
-	23, // 22: wuphf.connector.v1.ServerFrame.run_command:type_name -> wuphf.connector.v1.RunCommand
-	21, // 23: wuphf.connector.v1.ServerFrame.probe:type_name -> wuphf.connector.v1.ProbeChats
-	16, // 24: wuphf.connector.v1.ServerFrame.refused:type_name -> wuphf.connector.v1.MessageRefusedDispatch
-	9,  // 25: wuphf.connector.v1.ServerFrame.open_panel:type_name -> wuphf.connector.v1.OpenPanelDispatch
-	22, // 26: wuphf.connector.v1.ServerFrame.refresh_reactions:type_name -> wuphf.connector.v1.RefreshReactions
-	19, // 27: wuphf.connector.v1.ServerFrame.mark_read:type_name -> wuphf.connector.v1.MarkReadDispatch
-	20, // 28: wuphf.connector.v1.ServerFrame.typing:type_name -> wuphf.connector.v1.TypingSignal
-	27, // 29: wuphf.connector.v1.TypingSignal.activity:type_name -> wuphf.connector.v1.ChatActivity
-	28, // 30: wuphf.connector.v1.ChatStateDispatch.mute:type_name -> wuphf.connector.v1.MuteState
-	31, // [31:31] is the sub-list for method output_type
-	31, // [31:31] is the sub-list for method input_type
-	31, // [31:31] is the sub-list for extension type_name
-	31, // [31:31] is the sub-list for extension extendee
-	0,  // [0:31] is the sub-list for field type_name
+	27, // 7: wuphf.connector.v1.MessageCreateDispatch.spans:type_name -> wuphf.connector.v1.TextSpan
+	8,  // 8: wuphf.connector.v1.Rendering.files:type_name -> wuphf.connector.v1.MediaKinds
+	1,  // 9: wuphf.connector.v1.Rendering.edit_mode:type_name -> wuphf.connector.v1.EditMode
+	2,  // 10: wuphf.connector.v1.Rendering.delete_mode:type_name -> wuphf.connector.v1.DeleteMode
+	0,  // 11: wuphf.connector.v1.MediaKinds.kinds:type_name -> wuphf.connector.v1.MediaKind
+	6,  // 12: wuphf.connector.v1.MessageEditDispatch.rendering:type_name -> wuphf.connector.v1.Rendering
+	27, // 13: wuphf.connector.v1.MessageEditDispatch.spans:type_name -> wuphf.connector.v1.TextSpan
+	6,  // 14: wuphf.connector.v1.MessageDeleteDispatch.rendering:type_name -> wuphf.connector.v1.Rendering
+	5,  // 15: wuphf.connector.v1.ServerFrame.message_create:type_name -> wuphf.connector.v1.MessageCreateDispatch
+	17, // 16: wuphf.connector.v1.ServerFrame.rejected:type_name -> wuphf.connector.v1.Rejected
+	10, // 17: wuphf.connector.v1.ServerFrame.message_edit:type_name -> wuphf.connector.v1.MessageEditDispatch
+	11, // 18: wuphf.connector.v1.ServerFrame.message_delete:type_name -> wuphf.connector.v1.MessageDeleteDispatch
+	12, // 19: wuphf.connector.v1.ServerFrame.message_retitle:type_name -> wuphf.connector.v1.MessageRetitleDispatch
+	13, // 20: wuphf.connector.v1.ServerFrame.reaction:type_name -> wuphf.connector.v1.ReactionDispatch
+	14, // 21: wuphf.connector.v1.ServerFrame.delivery_ack:type_name -> wuphf.connector.v1.DeliveryAckDispatch
+	15, // 22: wuphf.connector.v1.ServerFrame.seen_receipt:type_name -> wuphf.connector.v1.SeenReceiptDispatch
+	24, // 23: wuphf.connector.v1.ServerFrame.chat_state:type_name -> wuphf.connector.v1.ChatStateDispatch
+	23, // 24: wuphf.connector.v1.ServerFrame.run_command:type_name -> wuphf.connector.v1.RunCommand
+	21, // 25: wuphf.connector.v1.ServerFrame.probe:type_name -> wuphf.connector.v1.ProbeChats
+	16, // 26: wuphf.connector.v1.ServerFrame.refused:type_name -> wuphf.connector.v1.MessageRefusedDispatch
+	9,  // 27: wuphf.connector.v1.ServerFrame.open_panel:type_name -> wuphf.connector.v1.OpenPanelDispatch
+	22, // 28: wuphf.connector.v1.ServerFrame.refresh_reactions:type_name -> wuphf.connector.v1.RefreshReactions
+	19, // 29: wuphf.connector.v1.ServerFrame.mark_read:type_name -> wuphf.connector.v1.MarkReadDispatch
+	20, // 30: wuphf.connector.v1.ServerFrame.typing:type_name -> wuphf.connector.v1.TypingSignal
+	28, // 31: wuphf.connector.v1.TypingSignal.activity:type_name -> wuphf.connector.v1.ChatActivity
+	29, // 32: wuphf.connector.v1.ChatStateDispatch.mute:type_name -> wuphf.connector.v1.MuteState
+	33, // [33:33] is the sub-list for method output_type
+	33, // [33:33] is the sub-list for method input_type
+	33, // [33:33] is the sub-list for extension type_name
+	33, // [33:33] is the sub-list for extension extendee
+	0,  // [0:33] is the sub-list for field type_name
 }
 
 func init() { file_server_proto_init() }

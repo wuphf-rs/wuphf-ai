@@ -14,6 +14,9 @@
 // ship no animated decoder in common packages, so ImageMagick decodes the
 // animated WebP to an APNG — preserving alpha and per-frame timing — which ffmpeg
 // re-encodes to WebM. The reverse direction is pure ffmpeg.
+//
+// It also makes still videos (stillvideo.go): an image over an audio clip,
+// which is how an Instagram photo post with music plays.
 package mediaconv
 
 import (

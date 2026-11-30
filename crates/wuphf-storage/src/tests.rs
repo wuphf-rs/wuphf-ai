@@ -147,6 +147,7 @@ async fn prunes_only_expired_unreferenced_media<S: Storage>(storage: S) {
     }
     storage
         .put_message(Message {
+            spans: Default::default(),
             id: MessageId::new(),
             conversation_id: ConversationId::new(),
             author_id: "test".into(),
@@ -554,6 +555,7 @@ fn endpoint(endpoint_id: EndpointId) -> Endpoint {
 
 fn message(message_id: MessageId) -> Message {
     Message {
+        spans: Default::default(),
         id: message_id,
         conversation_id: ConversationId::new(),
         author_id: "test".into(),

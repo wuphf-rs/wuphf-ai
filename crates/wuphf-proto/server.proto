@@ -69,6 +69,10 @@ message MessageCreateDispatch {
   // How to show presence around it (plan 087 phase 4): set on sends into a
   // source chat whose `[chats]` blocks turn typing on.
   optional PresenceHint presence = 17;
+  // Links and mentions in `text` (plan 089). A mention carries the thread
+  // that mirrors the mentioned person's chat in this target chat, when one
+  // does. (16 and 17 are plan 087's.)
+  repeated TextSpan spans = 18;
 }
 
 // How a dispatch is rendered, over the connector's own `[rendering]` defaults
@@ -152,6 +156,8 @@ message MessageEditDispatch {
   optional string sender_name = 6;
   optional string participant = 7;
   optional Rendering rendering = 8;
+  // Links and mentions in `text`, as on MessageCreateDispatch (plan 089).
+  repeated TextSpan spans = 9;
 }
 
 // Instruction to revoke an already-delivered copy. `target_platform_message_id`

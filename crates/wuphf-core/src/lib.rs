@@ -178,8 +178,12 @@ where
                 }
                 Ok(outcome)
             }
-            EventKind::Edit { native_id, text } => {
-                self.ingest_edit(&routing, origin_endpoint, native_id, text)
+            EventKind::Edit {
+                native_id,
+                text,
+                spans,
+            } => {
+                self.ingest_edit(&routing, origin_endpoint, native_id, text, spans)
                     .await
             }
             EventKind::Delete { native_id } => {

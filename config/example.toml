@@ -712,12 +712,12 @@ keep_mirror_deletes = true
 
 # The provider processes, and which function names each may serve.
 #
-# The sticker converter is one: configure it from
-# providers/mediaconv/config.example.toml. The Instagram connector can serve
-# `instagram.fetch_media@1` (wuphf-misc uses it): enable its `[functions]`
-# section with the same id and token variable, and list it here (`id =
-# "instagram-main"`, `token_env = "WUPHF_PROVIDER_INSTAGRAM_TOKEN"`, `functions
-# = ["instagram.fetch_media"]`).
+# The media converter is one (sticker conversion, and a photo over music as a
+# video): configure it from providers/mediaconv/config.example.toml. The
+# Instagram connector can serve `instagram.fetch_media@1` (wuphf-misc uses it):
+# enable its `[functions]` section with the same id and token variable, and list
+# it here (`id = "instagram-main"`, `token_env =
+# "WUPHF_PROVIDER_INSTAGRAM_TOKEN"`, `functions = ["instagram.fetch_media"]`).
 [[functions.providers]]
 
 # The id the provider registers with.
@@ -731,7 +731,7 @@ token_env = "WUPHF_PROVIDER_MEDIACONV_TOKEN"
 
 # Names this provider may register: exact names, `prefix.*`, or `*`.
 # Required.
-functions = ["media.convert"]
+functions = ["media.convert", "media.still_video"]
 
 # Limits for one function name (every major), replacing the global ones:
 # `[functions.overrides."media.convert"]`.
