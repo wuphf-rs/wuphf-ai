@@ -675,6 +675,7 @@ async fn grpc_transport_delivers_dispatch_to_registered_connector() {
         .send(pb::ClientFrame {
             body: Some(pb::client_frame::Body::MessageCreate(
                 pb::MessageCreateEvent {
+                    spans: Default::default(),
                     chat_id: "wa-chat".into(),
                     thread_id: None,
                     chat_title: None,
@@ -763,6 +764,7 @@ fn source_event(
             chat_title: None,
         },
         payload: EventKind::NewMessage(NewMessage {
+            spans: Default::default(),
             native_id: native_id.into(),
             author_id: "sender".into(),
             participant: None,
@@ -1011,6 +1013,7 @@ async fn observer_service_sends_media_ids_and_tags_the_client() {
                     chat_title: None,
                 },
                 payload: EventKind::NewMessage(NewMessage {
+                    spans: Default::default(),
                     native_id: "wa-reel".into(),
                     author_id: "me".into(),
                     participant: None,
@@ -1550,6 +1553,7 @@ async fn a_reported_timer_reaches_the_whatsapp_send_over_grpc() {
         .send(pb::ClientFrame {
             body: Some(pb::client_frame::Body::MessageCreate(
                 pb::MessageCreateEvent {
+                    spans: Default::default(),
                     chat_id: "tg-chat".into(),
                     thread_id: Some("topic".into()),
                     chat_title: None,

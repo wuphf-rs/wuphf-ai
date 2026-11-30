@@ -389,6 +389,7 @@ mod tests {
                 chat_title: Some("Status".into()),
             },
             payload: EventKind::NewMessage(NewMessage {
+                spans: Default::default(),
                 native_id: id.into(),
                 author_id: "someone".into(),
                 participant: None,

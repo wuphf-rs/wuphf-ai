@@ -62,12 +62,15 @@ func main() {
 
 	ctx, cancel := signal.NotifyContext(context.Background(), os.Interrupt)
 	defer cancel()
-	logger.Info().Str("core", cfg.CoreAddress).Str("provider", cfg.ProviderID).Msg("serving media.convert@1")
+	logger.Info().Str("core", cfg.CoreAddress).Str("provider", cfg.ProviderID).Msg("serving media.convert@1 and media.still_video@1")
 	err = functions.Serve(ctx, functions.ProviderOptions{
-		Address:        cfg.CoreAddress,
-		ProviderID:     cfg.ProviderID,
-		Token:          token,
-		Functions:      []functions.Function{convert.Function(media, cfg.Concurrency(), cfg.DefaultDeadline())},
+		Address:    cfg.CoreAddress,
+		ProviderID: cfg.ProviderID,
+		Token:      token,
+		Functions: []functions.Function{
+			convert.Function(media, cfg.Concurrency(), cfg.DefaultDeadline()),
+			convert.StillVideoFunction(media, cfg.Concurrency(), cfg.DefaultDeadline()),
+		},
 		ReconnectDelay: cfg.ReconnectDelay(),
 	}, logger)
 	if err != nil && !errors.Is(err, context.Canceled) {

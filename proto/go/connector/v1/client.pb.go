@@ -294,6 +294,8 @@ type MessageCreateEvent struct {
 	// quote of another thread of the same chat names no chat: the core looks
 	// for it on every thread of this chat.
 	ReplyToChatId *string `protobuf:"bytes,14,opt,name=reply_to_chat_id,json=replyToChatId,proto3,oneof" json:"reply_to_chat_id,omitempty"`
+	// Links and mentions in `text` (plan 089).
+	Spans         []*TextSpan `protobuf:"bytes,15,rep,name=spans,proto3" json:"spans,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -424,6 +426,13 @@ func (x *MessageCreateEvent) GetReplyToChatId() string {
 		return *x.ReplyToChatId
 	}
 	return ""
+}
+
+func (x *MessageCreateEvent) GetSpans() []*TextSpan {
+	if x != nil {
+		return x.Spans
+	}
+	return nil
 }
 
 // One chat's properties as the platform reported them. An absent field was not
@@ -951,8 +960,10 @@ type MessageEditEvent struct {
 	ThreadId          *string                `protobuf:"bytes,2,opt,name=thread_id,json=threadId,proto3,oneof" json:"thread_id,omitempty"`
 	PlatformMessageId string                 `protobuf:"bytes,3,opt,name=platform_message_id,json=platformMessageId,proto3" json:"platform_message_id,omitempty"`
 	Text              *string                `protobuf:"bytes,4,opt,name=text,proto3,oneof" json:"text,omitempty"`
-	unknownFields     protoimpl.UnknownFields
-	sizeCache         protoimpl.SizeCache
+	// Links and mentions in the new `text` (plan 089).
+	Spans         []*TextSpan `protobuf:"bytes,5,rep,name=spans,proto3" json:"spans,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
 }
 
 func (x *MessageEditEvent) Reset() {
@@ -1011,6 +1022,13 @@ func (x *MessageEditEvent) GetText() string {
 		return *x.Text
 	}
 	return ""
+}
+
+func (x *MessageEditEvent) GetSpans() []*TextSpan {
+	if x != nil {
+		return x.Spans
+	}
+	return nil
 }
 
 // The platform reported that an existing message was deleted/revoked. The
@@ -2319,7 +2337,7 @@ var File_client_proto protoreflect.FileDescriptor
 
 const file_client_proto_rawDesc = "" +
 	"\n" +
-	"\fclient.proto\x12\x12wuphf.connector.v1\x1a\fcommon.proto\"\x95\x06\n" +
+	"\fclient.proto\x12\x12wuphf.connector.v1\x1a\fcommon.proto\"\xc9\x06\n" +
 	"\x12MessageCreateEvent\x12\x17\n" +
 	"\achat_id\x18\x01 \x01(\tR\x06chatId\x12 \n" +
 	"\tthread_id\x18\x02 \x01(\tH\x00R\bthreadId\x88\x01\x01\x12\"\n" +
@@ -2337,7 +2355,8 @@ const file_client_proto_rawDesc = "" +
 	"senderName\x88\x01\x01\x12N\n" +
 	"\fdisappearing\x18\f \x01(\v2%.wuphf.connector.v1.DisappearingTimerH\x06R\fdisappearing\x88\x01\x01\x12*\n" +
 	"\x0esender_account\x18\r \x01(\tH\aR\rsenderAccount\x88\x01\x01\x12,\n" +
-	"\x10reply_to_chat_id\x18\x0e \x01(\tH\bR\rreplyToChatId\x88\x01\x01B\f\n" +
+	"\x10reply_to_chat_id\x18\x0e \x01(\tH\bR\rreplyToChatId\x88\x01\x01\x122\n" +
+	"\x05spans\x18\x0f \x03(\v2\x1c.wuphf.connector.v1.TextSpanR\x05spansB\f\n" +
 	"\n" +
 	"_thread_idB\r\n" +
 	"\v_chat_titleB\x0e\n" +
@@ -2415,12 +2434,13 @@ const file_client_proto_rawDesc = "" +
 	"\v_actor_name\"g\n" +
 	"\x0fChatUpdateEvent\x128\n" +
 	"\aupdates\x18\x01 \x03(\v2\x1e.wuphf.connector.v1.ChatUpdateR\aupdates\x12\x1a\n" +
-	"\bsnapshot\x18\x02 \x01(\bR\bsnapshot\"\xad\x01\n" +
+	"\bsnapshot\x18\x02 \x01(\bR\bsnapshot\"\xe1\x01\n" +
 	"\x10MessageEditEvent\x12\x17\n" +
 	"\achat_id\x18\x01 \x01(\tR\x06chatId\x12 \n" +
 	"\tthread_id\x18\x02 \x01(\tH\x00R\bthreadId\x88\x01\x01\x12.\n" +
 	"\x13platform_message_id\x18\x03 \x01(\tR\x11platformMessageId\x12\x17\n" +
-	"\x04text\x18\x04 \x01(\tH\x01R\x04text\x88\x01\x01B\f\n" +
+	"\x04text\x18\x04 \x01(\tH\x01R\x04text\x88\x01\x01\x122\n" +
+	"\x05spans\x18\x05 \x03(\v2\x1c.wuphf.connector.v1.TextSpanR\x05spansB\f\n" +
 	"\n" +
 	"_thread_idB\a\n" +
 	"\x05_text\"\x8d\x01\n" +
@@ -2595,54 +2615,57 @@ var file_client_proto_goTypes = []any{
 	(*CommandResult)(nil),        // 26: wuphf.connector.v1.CommandResult
 	(*Attachment)(nil),           // 27: wuphf.connector.v1.Attachment
 	(*DisappearingTimer)(nil),    // 28: wuphf.connector.v1.DisappearingTimer
-	(*MuteState)(nil),            // 29: wuphf.connector.v1.MuteState
-	(*Registration)(nil),         // 30: wuphf.connector.v1.Registration
-	(*ToolStatus)(nil),           // 31: wuphf.connector.v1.ToolStatus
+	(*TextSpan)(nil),             // 29: wuphf.connector.v1.TextSpan
+	(*MuteState)(nil),            // 30: wuphf.connector.v1.MuteState
+	(*Registration)(nil),         // 31: wuphf.connector.v1.Registration
+	(*ToolStatus)(nil),           // 32: wuphf.connector.v1.ToolStatus
 }
 var file_client_proto_depIdxs = []int32{
 	27, // 0: wuphf.connector.v1.MessageCreateEvent.attachments:type_name -> wuphf.connector.v1.Attachment
 	28, // 1: wuphf.connector.v1.MessageCreateEvent.disappearing:type_name -> wuphf.connector.v1.DisappearingTimer
-	28, // 2: wuphf.connector.v1.ChatUpdate.disappearing:type_name -> wuphf.connector.v1.DisappearingTimer
-	8,  // 3: wuphf.connector.v1.ChatUpdate.avatar:type_name -> wuphf.connector.v1.ChatAvatar
-	9,  // 4: wuphf.connector.v1.ChatUpdate.participant_changes:type_name -> wuphf.connector.v1.ParticipantChange
-	29, // 5: wuphf.connector.v1.ChatUpdate.mute:type_name -> wuphf.connector.v1.MuteState
-	6,  // 6: wuphf.connector.v1.ChatUpdate.posting:type_name -> wuphf.connector.v1.ChatPosting
-	7,  // 7: wuphf.connector.v1.ChatUpdate.community:type_name -> wuphf.connector.v1.ChatCommunity
-	3,  // 8: wuphf.connector.v1.ParticipantChange.kind:type_name -> wuphf.connector.v1.ParticipantChange.Kind
-	5,  // 9: wuphf.connector.v1.ChatUpdateEvent.updates:type_name -> wuphf.connector.v1.ChatUpdate
-	20, // 10: wuphf.connector.v1.ReactionsEvent.reactions:type_name -> wuphf.connector.v1.ReactorReaction
-	19, // 11: wuphf.connector.v1.ReactionSummaryEvent.counts:type_name -> wuphf.connector.v1.ReactionCount
-	0,  // 12: wuphf.connector.v1.ReceiptEvent.kind:type_name -> wuphf.connector.v1.ReceiptKind
-	1,  // 13: wuphf.connector.v1.OwnerNotice.kind:type_name -> wuphf.connector.v1.NoticeKind
-	30, // 14: wuphf.connector.v1.ClientFrame.registration:type_name -> wuphf.connector.v1.Registration
-	4,  // 15: wuphf.connector.v1.ClientFrame.message_create:type_name -> wuphf.connector.v1.MessageCreateEvent
-	14, // 16: wuphf.connector.v1.ClientFrame.acknowledgement:type_name -> wuphf.connector.v1.Acknowledgement
-	13, // 17: wuphf.connector.v1.ClientFrame.identity_migrated:type_name -> wuphf.connector.v1.IdentityMigrated
-	15, // 18: wuphf.connector.v1.ClientFrame.dispatch_failed:type_name -> wuphf.connector.v1.DispatchFailed
-	11, // 19: wuphf.connector.v1.ClientFrame.message_edit:type_name -> wuphf.connector.v1.MessageEditEvent
-	12, // 20: wuphf.connector.v1.ClientFrame.message_delete:type_name -> wuphf.connector.v1.MessageDeleteEvent
-	16, // 21: wuphf.connector.v1.ClientFrame.reaction:type_name -> wuphf.connector.v1.ReactionEvent
-	21, // 22: wuphf.connector.v1.ClientFrame.receipt:type_name -> wuphf.connector.v1.ReceiptEvent
-	22, // 23: wuphf.connector.v1.ClientFrame.owner_notice:type_name -> wuphf.connector.v1.OwnerNotice
-	10, // 24: wuphf.connector.v1.ClientFrame.chat_update:type_name -> wuphf.connector.v1.ChatUpdateEvent
-	26, // 25: wuphf.connector.v1.ClientFrame.command_result:type_name -> wuphf.connector.v1.CommandResult
-	24, // 26: wuphf.connector.v1.ClientFrame.probe_result:type_name -> wuphf.connector.v1.ProbeResult
-	17, // 27: wuphf.connector.v1.ClientFrame.reactions_set:type_name -> wuphf.connector.v1.ReactionsEvent
-	18, // 28: wuphf.connector.v1.ClientFrame.reaction_summary:type_name -> wuphf.connector.v1.ReactionSummaryEvent
-	25, // 29: wuphf.connector.v1.ProbeResult.chats:type_name -> wuphf.connector.v1.ChatFacts
-	31, // 30: wuphf.connector.v1.ProbeResult.tools:type_name -> wuphf.connector.v1.ToolStatus
-	2,  // 31: wuphf.connector.v1.ChatFacts.exists:type_name -> wuphf.connector.v1.Fact
-	2,  // 32: wuphf.connector.v1.ChatFacts.member:type_name -> wuphf.connector.v1.Fact
-	2,  // 33: wuphf.connector.v1.ChatFacts.can_send:type_name -> wuphf.connector.v1.Fact
-	2,  // 34: wuphf.connector.v1.ChatFacts.forum:type_name -> wuphf.connector.v1.Fact
-	2,  // 35: wuphf.connector.v1.ChatFacts.can_create_topics:type_name -> wuphf.connector.v1.Fact
-	2,  // 36: wuphf.connector.v1.ChatFacts.can_pin:type_name -> wuphf.connector.v1.Fact
-	2,  // 37: wuphf.connector.v1.ChatFacts.can_delete_others:type_name -> wuphf.connector.v1.Fact
-	38, // [38:38] is the sub-list for method output_type
-	38, // [38:38] is the sub-list for method input_type
-	38, // [38:38] is the sub-list for extension type_name
-	38, // [38:38] is the sub-list for extension extendee
-	0,  // [0:38] is the sub-list for field type_name
+	29, // 2: wuphf.connector.v1.MessageCreateEvent.spans:type_name -> wuphf.connector.v1.TextSpan
+	28, // 3: wuphf.connector.v1.ChatUpdate.disappearing:type_name -> wuphf.connector.v1.DisappearingTimer
+	8,  // 4: wuphf.connector.v1.ChatUpdate.avatar:type_name -> wuphf.connector.v1.ChatAvatar
+	9,  // 5: wuphf.connector.v1.ChatUpdate.participant_changes:type_name -> wuphf.connector.v1.ParticipantChange
+	30, // 6: wuphf.connector.v1.ChatUpdate.mute:type_name -> wuphf.connector.v1.MuteState
+	6,  // 7: wuphf.connector.v1.ChatUpdate.posting:type_name -> wuphf.connector.v1.ChatPosting
+	7,  // 8: wuphf.connector.v1.ChatUpdate.community:type_name -> wuphf.connector.v1.ChatCommunity
+	3,  // 9: wuphf.connector.v1.ParticipantChange.kind:type_name -> wuphf.connector.v1.ParticipantChange.Kind
+	5,  // 10: wuphf.connector.v1.ChatUpdateEvent.updates:type_name -> wuphf.connector.v1.ChatUpdate
+	29, // 11: wuphf.connector.v1.MessageEditEvent.spans:type_name -> wuphf.connector.v1.TextSpan
+	20, // 12: wuphf.connector.v1.ReactionsEvent.reactions:type_name -> wuphf.connector.v1.ReactorReaction
+	19, // 13: wuphf.connector.v1.ReactionSummaryEvent.counts:type_name -> wuphf.connector.v1.ReactionCount
+	0,  // 14: wuphf.connector.v1.ReceiptEvent.kind:type_name -> wuphf.connector.v1.ReceiptKind
+	1,  // 15: wuphf.connector.v1.OwnerNotice.kind:type_name -> wuphf.connector.v1.NoticeKind
+	31, // 16: wuphf.connector.v1.ClientFrame.registration:type_name -> wuphf.connector.v1.Registration
+	4,  // 17: wuphf.connector.v1.ClientFrame.message_create:type_name -> wuphf.connector.v1.MessageCreateEvent
+	14, // 18: wuphf.connector.v1.ClientFrame.acknowledgement:type_name -> wuphf.connector.v1.Acknowledgement
+	13, // 19: wuphf.connector.v1.ClientFrame.identity_migrated:type_name -> wuphf.connector.v1.IdentityMigrated
+	15, // 20: wuphf.connector.v1.ClientFrame.dispatch_failed:type_name -> wuphf.connector.v1.DispatchFailed
+	11, // 21: wuphf.connector.v1.ClientFrame.message_edit:type_name -> wuphf.connector.v1.MessageEditEvent
+	12, // 22: wuphf.connector.v1.ClientFrame.message_delete:type_name -> wuphf.connector.v1.MessageDeleteEvent
+	16, // 23: wuphf.connector.v1.ClientFrame.reaction:type_name -> wuphf.connector.v1.ReactionEvent
+	21, // 24: wuphf.connector.v1.ClientFrame.receipt:type_name -> wuphf.connector.v1.ReceiptEvent
+	22, // 25: wuphf.connector.v1.ClientFrame.owner_notice:type_name -> wuphf.connector.v1.OwnerNotice
+	10, // 26: wuphf.connector.v1.ClientFrame.chat_update:type_name -> wuphf.connector.v1.ChatUpdateEvent
+	26, // 27: wuphf.connector.v1.ClientFrame.command_result:type_name -> wuphf.connector.v1.CommandResult
+	24, // 28: wuphf.connector.v1.ClientFrame.probe_result:type_name -> wuphf.connector.v1.ProbeResult
+	17, // 29: wuphf.connector.v1.ClientFrame.reactions_set:type_name -> wuphf.connector.v1.ReactionsEvent
+	18, // 30: wuphf.connector.v1.ClientFrame.reaction_summary:type_name -> wuphf.connector.v1.ReactionSummaryEvent
+	25, // 31: wuphf.connector.v1.ProbeResult.chats:type_name -> wuphf.connector.v1.ChatFacts
+	32, // 32: wuphf.connector.v1.ProbeResult.tools:type_name -> wuphf.connector.v1.ToolStatus
+	2,  // 33: wuphf.connector.v1.ChatFacts.exists:type_name -> wuphf.connector.v1.Fact
+	2,  // 34: wuphf.connector.v1.ChatFacts.member:type_name -> wuphf.connector.v1.Fact
+	2,  // 35: wuphf.connector.v1.ChatFacts.can_send:type_name -> wuphf.connector.v1.Fact
+	2,  // 36: wuphf.connector.v1.ChatFacts.forum:type_name -> wuphf.connector.v1.Fact
+	2,  // 37: wuphf.connector.v1.ChatFacts.can_create_topics:type_name -> wuphf.connector.v1.Fact
+	2,  // 38: wuphf.connector.v1.ChatFacts.can_pin:type_name -> wuphf.connector.v1.Fact
+	2,  // 39: wuphf.connector.v1.ChatFacts.can_delete_others:type_name -> wuphf.connector.v1.Fact
+	40, // [40:40] is the sub-list for method output_type
+	40, // [40:40] is the sub-list for method input_type
+	40, // [40:40] is the sub-list for extension type_name
+	40, // [40:40] is the sub-list for extension extendee
+	0,  // [0:40] is the sub-list for field type_name
 }
 
 func init() { file_client_proto_init() }

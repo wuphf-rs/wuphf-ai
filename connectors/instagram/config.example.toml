@@ -61,6 +61,15 @@ log_level = "info"
 # Default: true.
 backfill_on_start = true
 
+# Environment variable holding the core's invoke token, when the core sets
+# [functions] invoke_token_env.
+#
+# A photo post with music arrives as a video of the photo over the track's clip,
+# made by the core's media.still_video function, which the providers/mediaconv
+# process serves. Without it the photo arrives alone, the track named in the
+# text.
+# functions_token_env = "WUPHF_INVOKE_TOKEN"
+
 # Serve instagram.fetch_media@1 (download a post's or reel's media by link, used
 # by wuphf-misc) through the core's function broker, on this connector's
 # logged-in session. Needs a matching [[functions.providers]] entry in the

@@ -169,6 +169,12 @@ func (n *Normalizer) emitCreate(ctx context.Context, threadKey int64, message *s
 		} else {
 			attachments = fetched.attachments
 		}
+		for _, err := range fetched.degraded {
+			n.logger.Warn().Err(err).Str("message_id", message.ID).Msg("Instagram photo with music bridged as the photo")
+		}
+		for _, line := range fetched.notes {
+			body.text = appendLine(body.text, line)
+		}
 		for _, link := range fetched.links {
 			body.text = appendLine(body.text, link)
 		}
@@ -176,6 +182,7 @@ func (n *Normalizer) emitCreate(ctx context.Context, threadKey int64, message *s
 	if body.text == "" && len(attachments) == 0 {
 		return nil
 	}
+	text, spans := postLinkSpans(body.text)
 	// The participant is set for every message so mirror targets label the
 	// author; without it a direct chat's two sides are indistinguishable.
 	sender := strconv.FormatInt(message.SenderFBID, 10)
@@ -191,8 +198,9 @@ func (n *Normalizer) emitCreate(ctx context.Context, threadKey int64, message *s
 	if name := n.senderLabel(message.SenderFBID, message.Sender); name != "" {
 		event.SenderName = &name
 	}
-	if body.text != "" {
-		event.Text = &body.text
+	if text != "" {
+		event.Text = &text
+		event.Spans = spans
 	}
 	if message.RepliedToMessageID != "" {
 		reply := message.RepliedToMessageID

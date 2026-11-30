@@ -164,6 +164,10 @@ func (f *Feature) answer(ctx context.Context, current *settings, message misc.Me
 	text := ""
 	if current.caption {
 		text = Caption(result.Author, result.Caption)
+		// A photo post's track (plan 089); the photo arrives as a video of it.
+		if result.Music != "" {
+			text = strings.TrimSpace(text + "\n" + result.Music)
+		}
 	}
 	if err := out.Reply(ctx, message, text, mediaIDs); err != nil {
 		logger.Warn().Err(err).Msg("Instagram post not sent")

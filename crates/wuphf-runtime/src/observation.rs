@@ -85,7 +85,9 @@ where
                         .await?,
                 )
             }
-            EventKind::Edit { native_id, text } => {
+            EventKind::Edit {
+                native_id, text, ..
+            } => {
                 self.storage
                     .mark_observed_edited(connector_id, chat_id, native_id, text.clone())
                     .await?
@@ -171,6 +173,7 @@ mod tests {
                 chat_title: title.map(Into::into),
             },
             payload: EventKind::NewMessage(NewMessage {
+                spans: Default::default(),
                 native_id: id.into(),
                 author_id: "peer".into(),
                 participant: None,
@@ -229,6 +232,7 @@ mod tests {
                 chat_title: None,
             },
             payload: EventKind::Edit {
+                spans: Default::default(),
                 native_id: "a1".into(),
                 text: Some("hello".into()),
             },
@@ -325,6 +329,7 @@ mod tests {
                 chat_title: None,
             },
             payload: EventKind::Edit {
+                spans: Default::default(),
                 native_id: "ghost".into(),
                 text: Some("x".into()),
             },

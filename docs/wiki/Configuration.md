@@ -181,7 +181,7 @@ Telegram only.
 [[functions.providers]]
 id = "mediaconv"
 token_env = "WUPHF_PROVIDER_MEDIACONV_TOKEN"
-functions = ["media.convert"]
+functions = ["media.convert", "media.still_video"]
 
 [[functions.providers]]           # only for wuphf-misc's Instagram downloader
 id = "instagram-main"

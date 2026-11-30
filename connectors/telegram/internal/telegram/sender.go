@@ -131,7 +131,7 @@ func (s Sender) SendMessage(ctx context.Context, dispatch *wuphfpb.MessageCreate
 	}
 
 	rendering := s.rendering()
-	body := attributedText(senderName, participant, dispatch.GetText())
+	body := attributedText(senderName, participant, bodyText(dispatch.GetText(), dispatch.GetSpans(), dispatch.GetTargetChatId()))
 	var updates tg.UpdatesClass
 	switch {
 	case len(dispatch.Attachments) > 1:
@@ -174,7 +174,7 @@ func (s Sender) EditMessage(ctx context.Context, dispatch *wuphfpb.MessageEditDi
 		if textExceedsLimit(text, s.rendering().MaxMessageLength) {
 			_, err = s.sendTextAsFile(ctx, reply, name, participant, text+"\n\n(edited)")
 		} else {
-			body := append(attributedText(name, participant, text), styling.Italic("\n(edited)"))
+			body := append(attributedText(name, participant, bodyText(text, dispatch.GetSpans(), dispatch.GetTargetChatId())), styling.Italic("\n(edited)"))
 			_, err = reply.StyledText(ctx, body...)
 		}
 		if err != nil {
@@ -320,19 +320,17 @@ func senderLabel(senderName, participant string) string {
 // header ("🗣️: name") on its own line for group messages so the mirror shows who
 // authored each message. Attribution is added only when a participant is present
 // (a group context); direct chats are left unlabelled. The name falls back to
-// the raw participant id when the source supplied no display name.
-func attributedText(senderName, participant, text string) []message.StyledTextOption {
+// the raw participant id when the source supplied no display name. The body's
+// links and mentions become text links (plan 089).
+func attributedText(senderName, participant string, body richText) []message.StyledTextOption {
 	label := senderLabel(senderName, participant)
 	if label == "" {
-		if text == "" {
-			return nil
-		}
-		return []message.StyledTextOption{styling.Plain(text)}
+		return body.styled("")
 	}
-	if text == "" {
+	if body.text == "" {
 		return []message.StyledTextOption{styling.Bold(label)}
 	}
-	return []message.StyledTextOption{styling.Bold(label), styling.Plain("\n\n" + text)}
+	return append([]message.StyledTextOption{styling.Bold(label)}, body.styled("\n\n")...)
 }
 
 // plainAttributedText renders the sender attribution and body as a single plain

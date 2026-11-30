@@ -9,7 +9,8 @@ use std::collections::HashMap;
 use std::sync::Arc;
 use wuphf_model::{
     Action, Conversation, ConversationId, DedupKey, Dispatch, Endpoint, EndpointId, IgnoreReason,
-    IngestOutcome, Message, MessageCopy, MessageId, ReactorReaction, SourceAddress,
+    IngestOutcome, Message, MessageCopy, MessageId, ReactorReaction, SourceAddress, TextSpan,
+    sound_spans,
 };
 
 /// What [`Core::introduce`] decided for a routed message.
@@ -470,16 +471,19 @@ where
         Ok(Introduction::Card(cards))
     }
 
-    /// Apply an inbound edit: revise the canonical message text and fan the
-    /// change out to the other endpoints. An edit whose text matches the stored
-    /// text is dropped, which both ignores redundant reports and breaks the echo
-    /// loop when our own mirrored edit is reported back by the target platform.
+    /// Apply an inbound edit: revise the canonical message text and its links
+    /// and mentions (plan 089), and fan the change out to the other endpoints.
+    /// An edit whose text matches the stored text is dropped, which both
+    /// ignores redundant reports and breaks the echo loop when our own mirrored
+    /// edit is reported back by the target platform. Spans alone never make
+    /// an edit: a target that shows them reports its copy back without them.
     pub(crate) async fn ingest_edit(
         &self,
         routing: &Arc<RoutingConfig>,
         origin_endpoint: EndpointId,
         native_id: String,
         text: Option<String>,
+        spans: Vec<TextSpan>,
     ) -> Result<IngestOutcome, CoreError> {
         let Some((message_id, mut message)) = self
             .message_for_copy(origin_endpoint, &native_id, CoreError::EditTargetNotStored)
@@ -490,6 +494,7 @@ where
         if message.text == text {
             return Ok(IngestOutcome::Ignored(IgnoreReason::RedundantEdit));
         }
+        message.spans = sound_spans(text.as_deref(), spans);
         message.text = text;
         self.storage.put_message(message.clone()).await?;
         if let Some(parent) = self

@@ -74,9 +74,13 @@ let
 
   providerTypes = {
     mediaconv = {
-      description = "sticker converter";
+      description = "media converter";
       binary = "wuphf-mediaconv";
-      functions = [ "media.convert" ];
+      # Stickers between platforms; a photo over music as a video (plan 089).
+      functions = [
+        "media.convert"
+        "media.still_video"
+      ];
       # It runs ffmpeg and ImageMagick.
       writeExecute = true;
     };
@@ -280,7 +284,7 @@ let
         functions = mkOption {
           type = types.listOf types.str;
           default = kind.functions;
-          defaultText = lib.literalMD "what its kind serves (mediaconv: `media.convert`)";
+          defaultText = lib.literalMD "what its kind serves (mediaconv: `media.convert`, `media.still_video`)";
           description = "The function names it may register.";
         };
       }

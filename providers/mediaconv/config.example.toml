@@ -1,11 +1,11 @@
-# wuphf media converter (media.convert@1 provider)
+# wuphf media converter (media.convert@1 and media.still_video@1 provider)
 
 # The core's gRPC address.
 # Required.
 core_address = "127.0.0.1:50051"
 
 # Must match a [[functions.providers]] id in the core configuration, whose
-# functions list must allow "media.convert".
+# functions list must allow "media.convert" and "media.still_video".
 # Required.
 provider_id = "mediaconv"
 

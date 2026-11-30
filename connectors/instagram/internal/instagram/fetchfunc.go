@@ -35,6 +35,7 @@ const FetchMediaResponseSchema = `{
     "items": {"type": "array", "items": {"type": "object", "properties": {"kind": {"enum": ["video", "image"]}}, "required": ["kind"]}},
     "author": {"type": "string", "description": "The poster's username."},
     "caption": {"type": "string", "description": "The post's text."},
+    "music": {"type": "string", "description": "The track a photo post plays; its item is then the photo over that clip, as a video."},
     "skipped": {"type": "integer", "description": "Media left out: too large, or a failed download."}
   },
   "required": ["items"]
@@ -99,9 +100,21 @@ func (h fetchMediaHandler) handle(ctx context.Context, call functions.Call) (fun
 		Author:  post.User.Username,
 		Caption: post.Caption.Text,
 	}
+	// A photo post with music (plan 089): the photo over the clip, as a video.
+	music, hasMusic := musicOf(post)
+	if hasMusic {
+		result.Music = music.line()
+	}
 	var mediaIDs []string
 	for index, part := range parts {
-		attachment, kind, err := h.download(ctx, part)
+		var attachment *wuphfpb.Attachment
+		var kind string
+		var err error
+		if hasMusic {
+			attachment, kind, err = h.downloadWithMusic(ctx, part, music)
+		} else {
+			attachment, kind, err = h.download(ctx, part)
+		}
 		if err != nil {
 			if ctx.Err() != nil {
 				return functions.Result{}, ctx.Err()
@@ -133,8 +146,30 @@ func (h fetchMediaHandler) download(ctx context.Context, item *responses.Items) 
 	if err != nil {
 		return nil, "", err
 	}
-	if kind == wuphfpb.Attachment_KIND_VIDEO {
-		return attachment, functions.InstagramMediaVideo, nil
+	return attachment, itemKind(kind), nil
+}
+
+// downloadWithMusic stores a photo post's photo over its clip as a video, or
+// the photo alone when that fails.
+func (h fetchMediaHandler) downloadWithMusic(ctx context.Context, item *responses.Items, music postMusic) (*wuphfpb.Attachment, string, error) {
+	url, kind := bestRendition(item)
+	if url == "" {
+		return nil, "", errors.New("item has no image")
 	}
-	return attachment, functions.InstagramMediaImage, nil
+	attachment, stored, err := h.codec.musicPhoto(ctx, mediaRef{metadata: &wuphfpb.MediaMetadata{Kind: kind}, url: url}, music)
+	if attachment == nil {
+		return nil, "", err
+	}
+	if err != nil {
+		h.logger.Warn().Err(err).Msg("Instagram photo with music fetched as the photo")
+	}
+	return attachment, itemKind(stored), nil
+}
+
+// itemKind names an attachment's kind as the result's items do.
+func itemKind(kind wuphfpb.Attachment_Kind) string {
+	if kind == wuphfpb.Attachment_KIND_VIDEO {
+		return functions.InstagramMediaVideo
+	}
+	return functions.InstagramMediaImage
 }

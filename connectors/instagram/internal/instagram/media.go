@@ -44,10 +44,19 @@ type MediaCodec struct {
 	broker  MediaBroker
 	http    HTTPDoer
 	fetcher MediaFetcher
+	// stills, when set, makes a photo post with music a video (plan 089).
+	stills StillVideoMaker
 }
 
 func NewMediaCodec(broker MediaBroker, doer HTTPDoer, fetcher MediaFetcher) MediaCodec {
 	return MediaCodec{broker: broker, http: doer, fetcher: fetcher}
+}
+
+// WithStillVideos makes photo posts with music videos of the photo over the
+// clip; without it they arrive as the photo, the track named in the text.
+func (m MediaCodec) WithStillVideos(stills StillVideoMaker) MediaCodec {
+	m.stills = stills
+	return m
 }
 
 // mediaRef is one downloadable attachment of a message.
@@ -58,6 +67,8 @@ type mediaRef struct {
 	// media is fetched from the media API; url is the preview used as a
 	// fallback when the fetch fails.
 	share *shareMedia
+	// music, when set, is the clip a photo post plays over url.
+	music *postMusic
 }
 
 // shareMedia identifies a shared post or reel for a full-quality media fetch.
@@ -71,16 +82,19 @@ type shareMedia struct {
 }
 
 // fetchedMedia is what downloading a message's media produced: the stored
-// attachments, in order, and the post or reel links learned while resolving
-// shares that carried none.
+// attachments, in order, the lines the text gains (a photo's track), the post
+// or reel links learned while resolving shares that carried none, and why a
+// photo with music arrived as the photo alone.
 type fetchedMedia struct {
 	attachments []*wuphfpb.Attachment
+	notes       []string
 	links       []string
+	degraded    []error
 }
 
 // fetchAll downloads every ref and stores it in the core, preserving order so an
 // album's attachments keep their original sequence. On a failed download the
-// links learned so far are still returned, so the text keeps them.
+// notes and links learned so far are still returned, so the text keeps them.
 func (m MediaCodec) fetchAll(ctx context.Context, refs []mediaRef) (fetchedMedia, error) {
 	fetched := fetchedMedia{attachments: make([]*wuphfpb.Attachment, 0, len(refs))}
 	for _, ref := range refs {
@@ -88,13 +102,32 @@ func (m MediaCodec) fetchAll(ctx context.Context, refs []mediaRef) (fetchedMedia
 		if link != "" {
 			fetched.links = append(fetched.links, link)
 		}
-		attachment, err := m.fetch(ctx, ref)
+		attachment, err := m.fetchRef(ctx, ref, &fetched)
 		if err != nil {
-			return fetchedMedia{links: fetched.links}, err
+			return fetchedMedia{notes: fetched.notes, links: fetched.links}, err
 		}
 		fetched.attachments = append(fetched.attachments, attachment)
 	}
 	return fetched, nil
+}
+
+// fetchRef stores one ref's media: a photo with music as the photo's video,
+// falling back to the photo; anything else as downloaded.
+func (m MediaCodec) fetchRef(ctx context.Context, ref mediaRef, fetched *fetchedMedia) (*wuphfpb.Attachment, error) {
+	if ref.music == nil {
+		return m.fetch(ctx, ref)
+	}
+	if line := ref.music.line(); line != "" {
+		fetched.notes = append(fetched.notes, line)
+	}
+	attachment, _, err := m.musicPhoto(ctx, ref, *ref.music)
+	if attachment == nil {
+		return nil, err
+	}
+	if err != nil {
+		fetched.degraded = append(fetched.degraded, err)
+	}
+	return attachment, nil
 }
 
 // resolveShare points a shared post or reel's ref at its full-quality media.
@@ -112,6 +145,9 @@ func (m MediaCodec) resolveShare(ctx context.Context, ref mediaRef) (mediaRef, s
 	if best, kind := bestRendition(item); best != "" {
 		ref.url = best
 		ref.metadata.Kind = kind
+	}
+	if music, ok := musicOf(item); ok {
+		ref.music = &music
 	}
 	if !ref.share.wantsLink {
 		return ref, ""

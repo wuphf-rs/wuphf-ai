@@ -29,6 +29,9 @@ type InstagramFetchMediaResult struct {
 	Author string `json:"author,omitempty"`
 	// Caption is the post's full text.
 	Caption string `json:"caption,omitempty"`
+	// Music names the track a photo post plays ("🎵 Title — Artist"); the
+	// post's item is then the photo over that clip, as a video (plan 089).
+	Music string `json:"music,omitempty"`
 	// Skipped counts the post's media left out (too large, or a download
 	// that failed).
 	Skipped int `json:"skipped,omitempty"`

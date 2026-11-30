@@ -64,6 +64,10 @@ message MessageCreateDispatch {
   // messages (WhatsApp status@broadcast); anything else sent there is
   // refused.
   bool post = 15;
+  // Links and mentions in `text` (plan 089). A mention carries the thread
+  // that mirrors the mentioned person's chat in this target chat, when one
+  // does. (16 and 17 are plan 087's.)
+  repeated TextSpan spans = 18;
 }
 
 // Open the settings panel in the target chat (or thread) for `actor`, an
@@ -87,6 +91,8 @@ message MessageEditDispatch {
   optional string text = 5;
   optional string sender_name = 6;
   optional string participant = 7;
+  // Links and mentions in `text`, as on MessageCreateDispatch (plan 089).
+  repeated TextSpan spans = 8;
 }
 
 // Instruction to revoke an already-delivered copy. `target_platform_message_id`

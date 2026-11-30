@@ -7,7 +7,6 @@ import (
 	"unicode/utf16"
 
 	"github.com/gotd/td/telegram/message"
-	"github.com/gotd/td/telegram/message/styling"
 	"github.com/gotd/td/tg"
 	wuphfpb "github.com/wuphf-rs/wuphf-ai/proto/go/connector/v1"
 )
@@ -102,16 +101,17 @@ func (s Sender) editInPlace(ctx context.Context, peer tg.InputPeerClass, id int,
 	} else {
 		s.peers.logger.Debug().Err(err).Msg("editing a Telegram copy as text")
 	}
+	body := bodyText(text, dispatch.GetSpans(), dispatch.GetTargetChatId())
 	switch kind {
 	case copySpilled:
 		return s.replaceWithFile(ctx, peer, id, name, participant, text)
 	case copyMedia:
-		return s.editCaption(ctx, peer, id, name, participant, text)
+		return s.editCaption(ctx, peer, id, name, participant, body)
 	default:
 		if textExceedsLimit(text, s.rendering().MaxMessageLength) {
 			return s.replaceWithFile(ctx, peer, id, name, participant, text)
 		}
-		if _, err := s.sender.To(peer).Edit(id).StyledText(ctx, attributedText(name, participant, text)...); err != nil {
+		if _, err := s.sender.To(peer).Edit(id).StyledText(ctx, attributedText(name, participant, body)...); err != nil {
 			return fmt.Errorf("edit Telegram message: %w", err)
 		}
 		return nil
@@ -132,19 +132,20 @@ func (s Sender) replaceWithFile(ctx context.Context, peer tg.InputPeerClass, id 
 
 // editCaption revises a media copy's caption; one too long for a caption is
 // cut short, and the full text follows in a reply as a file.
-func (s Sender) editCaption(ctx context.Context, peer tg.InputPeerClass, id int, name, participant, text string) error {
+func (s Sender) editCaption(ctx context.Context, peer tg.InputPeerClass, id int, name, participant string, body richText) error {
+	text := body.text
 	full := plainAttributedText(name, participant, text)
 	if utf16Len(full) <= captionLimit {
-		if _, err := s.sender.To(peer).Edit(id).StyledText(ctx, attributedText(name, participant, text)...); err != nil {
+		if _, err := s.sender.To(peer).Edit(id).StyledText(ctx, attributedText(name, participant, body)...); err != nil {
 			return fmt.Errorf("edit Telegram caption: %w", err)
 		}
 		return nil
 	}
 	label := senderLabel(name, participant)
 	room := captionLimit - utf16Len(label) - utf16Len("\n\n") - utf16Len("…")
-	short := attributedText(name, participant, cutUTF16(text, room)+"…")
+	short := attributedText(name, participant, body.cut(len(cutUTF16(text, room)), "…"))
 	if label == "" {
-		short = []message.StyledTextOption{styling.Plain(cutUTF16(text, captionLimit-1) + "…")}
+		short = body.cut(len(cutUTF16(text, captionLimit-1)), "…").styled("")
 	}
 	if _, err := s.sender.To(peer).Edit(id).StyledText(ctx, short...); err != nil {
 		return fmt.Errorf("edit Telegram caption: %w", err)

@@ -317,6 +317,7 @@ where
             participant: None,
             author_name: None,
             text: Some(text.to_owned()),
+            spans: Vec::new(),
             attachments: Vec::new(),
             reply_to: None,
             timestamp_ms: now_ms,

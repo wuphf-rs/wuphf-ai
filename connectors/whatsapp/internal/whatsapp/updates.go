@@ -267,10 +267,19 @@ func (n Normalizer) normalizeEdit(ctx context.Context, message *events.Message) 
 		ChatId:            n.canonical(ctx, message.Info.Chat).String(),
 		PlatformMessageId: originalID,
 	}
-	if text := messageText(protocol.GetEditedMessage()); text != "" {
-		event.Text = &text
-	}
+	n.setEditedText(ctx, event, protocol.GetEditedMessage())
 	return event, true
+}
+
+// setEditedText puts an edit's new body on event, its mentions named and
+// linked like a new message's (plan 089).
+func (n Normalizer) setEditedText(ctx context.Context, event *wuphfpb.MessageEditEvent, edited *waE2E.Message) {
+	text := messageText(edited)
+	if text == "" {
+		return
+	}
+	text, event.Spans = renderMentions(text, n.mentions(ctx, edited))
+	event.Text = &text
 }
 
 // normalizeSecretEdit opens a sealed edit and reports it like a plain one: the
@@ -299,9 +308,7 @@ func (n Normalizer) normalizeSecretEdit(ctx context.Context, message *events.Mes
 		ChatId:            chat.String(),
 		PlatformMessageId: originalID,
 	}
-	if text := messageText(content); text != "" {
-		event.Text = &text
-	}
+	n.setEditedText(ctx, event, content)
 	return event, true
 }
 
@@ -468,7 +475,7 @@ func (n Normalizer) normalize(ctx context.Context, message *events.Message) (*wu
 		return nil, false, nil
 	}
 	text := markViewOnce(message.Message, messageText(message.Message))
-	text = n.mentionNames(ctx, message.Message, text)
+	text, spans := renderMentions(text, n.mentions(ctx, message.Message))
 	if text == "" && len(attachments) == 0 {
 		return nil, false, nil
 	}
@@ -500,6 +507,7 @@ func (n Normalizer) normalize(ctx context.Context, message *events.Message) (*wu
 	}
 	if text != "" {
 		event.Text = &text
+		event.Spans = spans
 	}
 	event.Disappearing = messageTimer(message.Message)
 	if context := messageContext(message.Message); context != nil && context.GetStanzaID() != "" {
@@ -507,24 +515,6 @@ func (n Normalizer) normalize(ctx context.Context, message *events.Message) (*wu
 		event.ReplyToPlatformMessageId = &reply
 	}
 	return event, true, nil
-}
-
-// mentionNames renders each @mention in the text as the mentioned person's
-// name, resolved like a sender (contact name first), instead of a number.
-func (n Normalizer) mentionNames(ctx context.Context, message *waE2E.Message, text string) string {
-	mentioned := messageContext(message).GetMentionedJID()
-	if len(mentioned) == 0 || text == "" {
-		return text
-	}
-	names := make(map[string]string, len(mentioned))
-	for _, raw := range mentioned {
-		jid, err := types.ParseJID(raw)
-		if err != nil {
-			continue
-		}
-		names[jid.User] = n.personName(ctx, jid)
-	}
-	return renderMentions(text, names)
 }
 
 // identityMigration derives a phone-to-LID (or reverse) chat address change for

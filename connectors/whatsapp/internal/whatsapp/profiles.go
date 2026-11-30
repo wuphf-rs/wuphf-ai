@@ -6,7 +6,6 @@ import (
 	"fmt"
 	"io"
 	"net/http"
-	"strings"
 	"sync"
 	"time"
 
@@ -168,15 +167,3 @@ func (p *chatProfiler) firstSighting(ctx context.Context, chat types.JID, canoni
 }
 
 func stringPointer(value string) *string { return &value }
-
-// renderMentions replaces each "@<user>" in text with "@<name>", for the users
-// names maps. A user without a name keeps the raw mention.
-func renderMentions(text string, names map[string]string) string {
-	for user, name := range names {
-		if user == "" || name == "" || name == user {
-			continue
-		}
-		text = strings.ReplaceAll(text, "@"+user, "@"+name)
-	}
-	return text
-}

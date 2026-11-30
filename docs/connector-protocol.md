@@ -260,6 +260,28 @@ connection dies silently; the SDKs keep retrying with backoff until then.
 Dispatches remain pending until acknowledged with the same `dispatch_id`; a
 reconnecting connector is redelivered its outstanding work.
 
+## Text spans
+
+`MessageCreateEvent`, `MessageEditEvent` and their dispatches carry `spans`
+beside `text` (plan 089): ranges of the text that link somewhere. The text is
+complete without them, so a connector that cannot show links ignores them.
+`start` and `length` are UTF-8 byte offsets into the text, on character
+boundaries; spans come in text order and do not overlap. The core drops any
+span that breaks this, keeps the spans on the message, and replaces them on an
+edit.
+
+- `link { url, label? }` — the range links to `url`. With a `label`, a target
+  that shows links shows the label in its place; the range's text is then the
+  URL itself (the Instagram connector marks a share's post link "Open on
+  Instagram").
+- `mention { user_chat_id, phone?, thread_id? }` — a person the source
+  mentioned; the range's text is `@<name>`. `user_chat_id` is the person's
+  direct chat as the source connector names chats, `phone` their number when
+  known (WhatsApp mentions). On dispatches the core sets `thread_id` to the
+  thread of the target chat that mirrors that direct chat, when there is one.
+  Telegram links a mention to that topic, else to `wa.me/<phone>`, and shows
+  one with neither as plain text that Telegram does not read as a username.
+
 ## Media
 
 Attachments carry an internal `media_id` plus type, filename, MIME type, and
