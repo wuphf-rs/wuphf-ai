@@ -66,12 +66,11 @@ mod tests {
     use super::*;
 
     fn metadata(parent: Option<&str>, is_parent: bool) -> GroupMetadata {
-        GroupMetadata {
-            subject: "Garden".into(),
-            parent_group_jid: parent.map(|jid| jid.parse().unwrap()),
-            is_parent_group: is_parent,
-            ..GroupMetadata::default()
-        }
+        let mut metadata = GroupMetadata::new("1@g.us".parse().unwrap());
+        metadata.subject = Some("Garden".into());
+        metadata.parent_group_jid = parent.map(|jid| jid.parse().unwrap());
+        metadata.is_parent_group = is_parent;
+        metadata
     }
 
     #[test]

@@ -20,7 +20,7 @@ use whatsapp_rust::send::RevokeType;
 use whatsapp_rust::types::message::AddressingMode;
 use whatsapp_rust::wacore::sticker_pack::MediaUploadInfo;
 use whatsapp_rust::waproto::whatsapp as wa;
-use whatsapp_rust::{AppStateError, Jid, SendError, UploadOptions};
+use whatsapp_rust::{AppStateError, EditOptions, Jid, SendError, UploadOptions};
 use wuphf_connector::Failure;
 
 use crate::addressing::Account;
@@ -177,21 +177,22 @@ impl WaClient for LiveClient {
             .send_message(to, message)
             .await
             .map_err(transient)?;
-        Ok(result.message_id)
+        Ok(result.message_id.into_string())
     }
 
     async fn edit(&self, to: Jid, id: String, message: wa::Message) -> Result<String, Failure> {
         self.linked
             .get()?
-            .edit_message(to, id, message)
+            .edit_message_raw(to, id, message, EditOptions::default())
             .await
             .map_err(transient)
+            .map(|result| result.message_id.into_string())
     }
 
     async fn revoke(&self, to: Jid, id: String) -> Result<(), Failure> {
         self.linked
             .get()?
-            .revoke_message(to, id, RevokeType::Sender)
+            .revoke_message_raw(to, id, RevokeType::Sender)
             .await
             .map_err(transient)
             .map(|_| ())
@@ -200,7 +201,7 @@ impl WaClient for LiveClient {
     async fn react(&self, to: Jid, key: wa::MessageKey, emoji: String) -> Result<(), Failure> {
         self.linked
             .get()?
-            .send_reaction(to, key, &emoji)
+            .send_reaction_raw(to, key, &emoji)
             .await
             .map_err(transient)
             .map(|_| ())
@@ -218,7 +219,9 @@ impl WaClient for LiveClient {
         let upload = client
             .upload(bytes, kind, UploadOptions::new())
             .await
-            .map_err(|error| Failure::Transient(error.context("upload media to WhatsApp")))?;
+            .map_err(|error| {
+                Failure::Transient(anyhow::Error::new(error).context("upload media to WhatsApp"))
+            })?;
         Ok(match media {
             OutboundMedia::Image(options) => image_message(upload, options),
             OutboundMedia::Video(options) => video_message(upload, options),
@@ -239,7 +242,9 @@ impl WaClient for LiveClient {
         let zip = client
             .upload(zip, MediaType::StickerPack, UploadOptions::new())
             .await
-            .map_err(|error| Failure::Transient(error.context("upload the sticker pack")))?;
+            .map_err(|error| {
+                Failure::Transient(anyhow::Error::new(error).context("upload the sticker pack"))
+            })?;
         let thumbnail = client
             .upload(
                 thumbnail,
@@ -248,7 +253,9 @@ impl WaClient for LiveClient {
             )
             .await
             .map_err(|error| {
-                Failure::Transient(error.context("upload the sticker pack's thumbnail"))
+                Failure::Transient(
+                    anyhow::Error::new(error).context("upload the sticker pack's thumbnail"),
+                )
             })?;
         Ok((zip.into(), thumbnail.into()))
     }
@@ -264,7 +271,9 @@ impl WaClient for LiveClient {
         client
             .mark_as_read(&chat, sender.as_ref(), &ids)
             .await
-            .map_err(|error| Failure::Transient(error.context("mark the chat read")))
+            .map_err(|error| {
+                Failure::Transient(anyhow::Error::new(error).context("mark the chat read"))
+            })
     }
 
     async fn chat_presence(&self, chat: Jid, state: Typing) -> Result<(), Failure> {
@@ -317,11 +326,11 @@ impl LidStore for LiveClient {
 
 impl Account for LiveClient {
     fn own_pn(&self) -> Option<Jid> {
-        self.linked.get().ok()?.get_pn()
+        self.linked.get().ok()?.pn()
     }
 
     fn own_lid(&self) -> Option<Jid> {
-        self.linked.get().ok()?.get_lid()
+        self.linked.get().ok()?.lid()
     }
 
     async fn lid_migrated(&self) -> bool {

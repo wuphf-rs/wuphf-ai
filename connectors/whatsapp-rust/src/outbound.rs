@@ -9,7 +9,7 @@ use std::path::Path;
 use whatsapp_rust::media::{AudioOptions, DocumentOptions, ImageOptions, VideoOptions};
 use whatsapp_rust::upload::UploadResponse;
 use whatsapp_rust::wacore::proto_helpers::MessageBuilderExt;
-use whatsapp_rust::waproto::buffa::MessageField;
+use whatsapp_rust::waproto::protobuf::MessageField;
 use whatsapp_rust::waproto::whatsapp as wa;
 use wuphf_connector::Failure;
 use wuphf_proto::connector as pb;
@@ -34,33 +34,38 @@ pub fn outbound_media(
         kind => kind,
     };
     Ok(match kind {
-        Kind::Image => OutboundMedia::Image(ImageOptions {
-            caption,
-            mimetype,
-            ..Default::default()
+        Kind::Image => OutboundMedia::Image({
+            let mut built = ImageOptions::default();
+            built.caption = caption;
+            built.mimetype = mimetype;
+            built
         }),
         // A WhatsApp GIF is an MP4 with this flag set, so an animated video
         // (a GIF on the source) loops and plays without sound.
-        Kind::Video => OutboundMedia::Video(VideoOptions {
-            caption,
-            mimetype,
-            gif_playback: Some(attachment.animated),
-            ..Default::default()
+        Kind::Video => OutboundMedia::Video({
+            let mut built = VideoOptions::default();
+            built.caption = caption;
+            built.mimetype = mimetype;
+            built.gif_playback = Some(attachment.animated);
+            built
         }),
-        Kind::Audio => OutboundMedia::Audio(AudioOptions {
-            mimetype,
-            ..Default::default()
+        Kind::Audio => OutboundMedia::Audio({
+            let mut built = AudioOptions::default();
+            built.mimetype = mimetype;
+            built
         }),
-        Kind::File => OutboundMedia::Document(DocumentOptions {
-            caption,
-            mimetype,
-            file_name: optional(attachment.file_name.as_deref()),
-            ..Default::default()
+        Kind::File => OutboundMedia::Document({
+            let mut built = DocumentOptions::default();
+            built.caption = caption;
+            built.mimetype = mimetype;
+            built.file_name = optional(attachment.file_name.as_deref());
+            built
         }),
-        Kind::Sticker => OutboundMedia::Document(DocumentOptions {
-            mimetype,
-            file_name: Some(sticker_file_name(attachment)),
-            ..Default::default()
+        Kind::Sticker => OutboundMedia::Document({
+            let mut built = DocumentOptions::default();
+            built.mimetype = mimetype;
+            built.file_name = Some(sticker_file_name(attachment));
+            built
         }),
         Kind::Unspecified => {
             return Err(Failure::permanent(format!(
@@ -80,10 +85,11 @@ pub fn text_exceeds_limit(text: &str, limit: u32) -> bool {
 /// Over-length text as a plain-text document, so WhatsApp's per-message length
 /// cap neither truncates nor rejects it.
 pub fn text_file_media() -> OutboundMedia {
-    OutboundMedia::Document(DocumentOptions {
-        mimetype: Some("text/plain".into()),
-        file_name: Some("message.txt".into()),
-        ..Default::default()
+    OutboundMedia::Document({
+        let mut built = DocumentOptions::default();
+        built.mimetype = Some("text/plain".into());
+        built.file_name = Some("message.txt".into());
+        built
     })
 }
 
@@ -100,45 +106,55 @@ pub fn quoted_body(reply: &pb::ReplyContext) -> wa::Message {
     let caption = optional(Some(&text));
     let mimetype = optional(attachment.mime_type.as_deref());
     match attachment.kind() {
-        Kind::Image => wa::Message {
-            image_message: MessageField::some(wa::message::ImageMessage {
-                caption,
-                mimetype,
-                ..Default::default()
-            }),
-            ..Default::default()
-        },
-        Kind::File => wa::Message {
-            document_message: MessageField::some(wa::message::DocumentMessage {
-                caption,
-                mimetype,
-                file_name: optional(attachment.file_name.as_deref()),
-                ..Default::default()
-            }),
-            ..Default::default()
-        },
-        Kind::Video => wa::Message {
-            video_message: MessageField::some(wa::message::VideoMessage {
-                caption,
-                mimetype,
-                ..Default::default()
-            }),
-            ..Default::default()
-        },
-        Kind::Audio => wa::Message {
-            audio_message: MessageField::some(wa::message::AudioMessage {
-                mimetype,
-                ..Default::default()
-            }),
-            ..Default::default()
-        },
-        Kind::Sticker => wa::Message {
-            sticker_message: MessageField::some(wa::message::StickerMessage {
-                mimetype,
-                ..Default::default()
-            }),
-            ..Default::default()
-        },
+        Kind::Image => {
+            let mut built = wa::Message::default();
+            built.image_message = MessageField::some({
+                let mut built = wa::message::ImageMessage::default();
+                built.caption = caption;
+                built.mimetype = mimetype;
+                built
+            });
+            built
+        }
+        Kind::File => {
+            let mut built = wa::Message::default();
+            built.document_message = MessageField::some({
+                let mut built = wa::message::DocumentMessage::default();
+                built.caption = caption;
+                built.mimetype = mimetype;
+                built.file_name = optional(attachment.file_name.as_deref());
+                built
+            });
+            built
+        }
+        Kind::Video => {
+            let mut built = wa::Message::default();
+            built.video_message = MessageField::some({
+                let mut built = wa::message::VideoMessage::default();
+                built.caption = caption;
+                built.mimetype = mimetype;
+                built
+            });
+            built
+        }
+        Kind::Audio => {
+            let mut built = wa::Message::default();
+            built.audio_message = MessageField::some({
+                let mut built = wa::message::AudioMessage::default();
+                built.mimetype = mimetype;
+                built
+            });
+            built
+        }
+        Kind::Sticker => {
+            let mut built = wa::Message::default();
+            built.sticker_message = MessageField::some({
+                let mut built = wa::message::StickerMessage::default();
+                built.mimetype = mimetype;
+                built
+            });
+            built
+        }
         Kind::Unspecified => wa::Message::text(text),
     }
 }
@@ -174,20 +190,22 @@ impl From<&UploadResponse> for UploadedMedia {
 /// A sticker message, filled by hand as the library's builders fill theirs:
 /// whatsapp-rust has no sticker builder.
 pub fn sticker_message(upload: UploadedMedia, options: StickerOptions) -> wa::Message {
-    wa::Message {
-        sticker_message: MessageField::some(wa::message::StickerMessage {
-            url: Some(upload.url),
-            direct_path: Some(upload.direct_path),
-            media_key: Some(upload.media_key.to_vec()),
-            file_sha256: Some(upload.file_sha256.to_vec()),
-            file_enc_sha256: Some(upload.file_enc_sha256.to_vec()),
-            file_length: Some(upload.file_length),
-            media_key_timestamp: Some(upload.media_key_timestamp),
-            mimetype: options.mimetype,
-            is_animated: Some(options.is_animated),
-            ..Default::default()
-        }),
-        ..Default::default()
+    {
+        let mut built = wa::Message::default();
+        built.sticker_message = MessageField::some({
+            let mut built = wa::message::StickerMessage::default();
+            built.url = Some(upload.url);
+            built.direct_path = Some(upload.direct_path);
+            built.media_key = Some(upload.media_key.to_vec());
+            built.file_sha256 = Some(upload.file_sha256.to_vec());
+            built.file_enc_sha256 = Some(upload.file_enc_sha256.to_vec());
+            built.file_length = Some(upload.file_length);
+            built.media_key_timestamp = Some(upload.media_key_timestamp);
+            built.mimetype = options.mimetype;
+            built.is_animated = Some(options.is_animated);
+            built
+        });
+        built
     }
 }
 

@@ -15,7 +15,7 @@ use diesel::QueryResult;
 use diesel::sqlite::SqliteConnection;
 use tokio::sync::mpsc;
 use tracing::{debug, warn};
-use whatsapp_rust::chrono::{DateTime, Utc};
+use whatsapp_rust::Timestamp;
 use whatsapp_rust::client::Client;
 use whatsapp_rust::types::events::{
     ContactNumberChanged, ContactUpdate, Event, GroupUpdate, PictureUpdate, UserAboutUpdate,
@@ -131,7 +131,7 @@ impl ChatEvents {
     /// community; a rename that cannot be read is titled from the
     /// notification alone.
     async fn group_update(&self, client: &Client, update: &GroupUpdate) -> Vec<pb::ChatUpdate> {
-        if (matches!(update.action, GroupNotificationAction::Subject { .. })
+        if (matches!(*update.action, GroupNotificationAction::Subject { .. })
             || community::changes_community(&update.action))
             && let Some((title, community)) = self
                 .titles
@@ -364,8 +364,8 @@ fn members(action: &GroupNotificationAction) -> &[GroupParticipantInfo] {
     match action {
         GroupNotificationAction::Add { participants, .. }
         | GroupNotificationAction::Remove { participants, .. }
-        | GroupNotificationAction::Promote { participants }
-        | GroupNotificationAction::Demote { participants } => participants.as_slice(),
+        | GroupNotificationAction::Promote { participants, .. }
+        | GroupNotificationAction::Demote { participants, .. } => participants.as_slice(),
         _ => &[],
     }
 }
@@ -402,7 +402,7 @@ fn member_name(person: &Person, display_name: Option<&str>) -> String {
 /// to display names. `None` for anything else.
 fn group_report(
     group: &Jid,
-    at: DateTime<Utc>,
+    at: Timestamp,
     action: &GroupNotificationAction,
     actor: Option<&Jid>,
     names: &HashMap<String, String>,
@@ -616,8 +616,8 @@ mod tests {
         id.parse().unwrap()
     }
 
-    fn at() -> DateTime<Utc> {
-        DateTime::from_timestamp(1_700_000_000, 0).unwrap()
+    fn at() -> Timestamp {
+        Timestamp::from_secs(1_700_000_000).unwrap()
     }
 
     fn moves(migrations: Vec<pb::IdentityMigrated>) -> Vec<(String, String)> {
@@ -658,15 +658,11 @@ mod tests {
     }
 
     fn member(id: &str, phone: Option<&str>, label: Option<&str>) -> GroupParticipantInfo {
-        GroupParticipantInfo {
-            jid: jid(id),
-            phone_number: phone.map(jid),
-            display_name: label.map(str::to_owned),
-            r#type: None,
-            lid: None,
-            username: None,
-            join_time: None,
-        }
+        GroupParticipantInfo::builder()
+            .jid(jid(id))
+            .maybe_phone_number(phone.map(jid))
+            .maybe_display_name(label.map(str::to_owned))
+            .build()
     }
 
     fn names(pairs: &[(&str, &str)]) -> HashMap<String, String> {
@@ -709,11 +705,9 @@ mod tests {
     #[test]
     fn a_subject_change_retitles_the_group() {
         let update = report(
-            GroupNotificationAction::Subject {
-                subject: "Family".into(),
-                subject_owner: None,
-                subject_time: None,
-            },
+            GroupNotificationAction::subject()
+                .subject("Family".into())
+                .build(),
             None,
         );
         assert_eq!(
@@ -725,11 +719,9 @@ mod tests {
             })
         );
         let blank = report(
-            GroupNotificationAction::Subject {
-                subject: " ".into(),
-                subject_owner: None,
-                subject_time: None,
-            },
+            GroupNotificationAction::subject()
+                .subject(" ".into())
+                .build(),
             None,
         );
         assert_eq!(blank, None);
@@ -739,10 +731,10 @@ mod tests {
     fn a_description_change_or_removal_is_reported() {
         for (description, reported) in [(Some("Our family".to_owned()), "Our family"), (None, "")] {
             let update = report(
-                GroupNotificationAction::Description {
-                    id: "d1".into(),
-                    description,
-                },
+                GroupNotificationAction::description()
+                    .id("d1".into())
+                    .maybe_description(description)
+                    .build(),
                 None,
             );
             assert_eq!(
@@ -759,10 +751,9 @@ mod tests {
     #[test]
     fn the_timer_is_still_reported() {
         let update = report(
-            GroupNotificationAction::Ephemeral {
-                expiration: 86_400,
-                trigger: None,
-            },
+            GroupNotificationAction::ephemeral()
+                .expiration(86_400)
+                .build(),
             None,
         )
         .unwrap();
@@ -780,29 +771,27 @@ mod tests {
         };
         let actions = [
             (
-                GroupNotificationAction::Add {
-                    participants: members(),
-                    reason: None,
-                },
+                GroupNotificationAction::add()
+                    .participants(members())
+                    .build(),
                 Kind::Joined,
             ),
             (
-                GroupNotificationAction::Remove {
-                    participants: members(),
-                    reason: None,
-                },
+                GroupNotificationAction::remove()
+                    .participants(members())
+                    .build(),
                 Kind::Left,
             ),
             (
-                GroupNotificationAction::Promote {
-                    participants: members(),
-                },
+                GroupNotificationAction::promote()
+                    .participants(members())
+                    .build(),
                 Kind::Promoted,
             ),
             (
-                GroupNotificationAction::Demote {
-                    participants: members(),
-                },
+                GroupNotificationAction::demote()
+                    .participants(members())
+                    .build(),
                 Kind::Demoted,
             ),
         ];
@@ -850,10 +839,9 @@ mod tests {
         assert_eq!(actor_jid(false, None, None), None);
 
         let update = report(
-            GroupNotificationAction::Remove {
-                participants: vec![member("8888@lid", Some("1555@s.whatsapp.net"), None)],
-                reason: None,
-            },
+            GroupNotificationAction::remove()
+                .participants(vec![member("8888@lid", Some("1555@s.whatsapp.net"), None)])
+                .build(),
             actor_jid(true, Some(&lid), Some(&pn)),
         )
         .unwrap();
@@ -872,10 +860,9 @@ mod tests {
     fn a_self_leave_reports_the_member_as_the_actor() {
         let bob = jid("8888@lid");
         let update = report(
-            GroupNotificationAction::Remove {
-                participants: vec![member("8888@lid", None, None)],
-                reason: None,
-            },
+            GroupNotificationAction::remove()
+                .participants(vec![member("8888@lid", None, None)])
+                .build(),
             actor_jid(true, Some(&bob), Some(&jid("1555@s.whatsapp.net"))),
         )
         .unwrap();
@@ -889,10 +876,7 @@ mod tests {
         assert_eq!(report(GroupNotificationAction::Unlocked, None), None);
         assert_eq!(
             report(
-                GroupNotificationAction::Add {
-                    participants: vec![],
-                    reason: None
-                },
+                GroupNotificationAction::add().participants(vec![]).build(),
                 None
             ),
             None
@@ -920,11 +904,12 @@ mod tests {
 
     #[test]
     fn a_contact_sync_names_every_form() {
-        let action = wa::sync_action_value::ContactAction {
-            full_name: Some("Alice Smith".into()),
-            pn_jid: Some("1777@s.whatsapp.net".into()),
-            lid_jid: Some("9999@lid".into()),
-            ..Default::default()
+        let action = {
+            let mut built = wa::sync_action_value::ContactAction::default();
+            built.full_name = Some("Alice Smith".into());
+            built.pn_jid = Some("1777@s.whatsapp.net".into());
+            built.lid_jid = Some("9999@lid".into());
+            built
         };
         assert_eq!(
             contact_forms(&jid("9999@lid"), &action),
@@ -950,42 +935,49 @@ mod tests {
     }
 
     fn pushname(id: &str, name: &str) -> wa::Pushname {
-        wa::Pushname {
-            id: Some(id.into()),
-            pushname: Some(name.into()),
+        {
+            let mut built = wa::Pushname::default();
+            built.id = Some(id.into());
+            built.pushname = Some(name.into());
+            built
         }
     }
 
     #[test]
     fn a_history_sync_stores_push_names_before_it_titles_chats() {
         let mut conn = memory();
-        let sync = wa::HistorySync {
-            pushnames: vec![
+        let sync = {
+            let mut built = wa::HistorySync::default();
+            built.pushnames = vec![
                 pushname("1555@s.whatsapp.net", "Alice"),
                 pushname("8888@lid", "Bob"),
-            ],
-            conversations: vec![
-                wa::Conversation {
-                    id: "1@g.us".into(),
-                    name: Some("Family".into()),
-                    ..Default::default()
+            ];
+            built.conversations = vec![
+                {
+                    let mut built = wa::Conversation::default();
+                    built.id = "1@g.us".into();
+                    built.name = Some("Family".into());
+                    built
                 },
-                wa::Conversation {
-                    id: "1555@s.whatsapp.net".into(),
-                    ..Default::default()
+                {
+                    let mut built = wa::Conversation::default();
+                    built.id = "1555@s.whatsapp.net".into();
+                    built
                 },
-                wa::Conversation {
-                    id: "8888@lid".into(),
-                    pn_jid: Some("1666@s.whatsapp.net".into()),
-                    ..Default::default()
+                {
+                    let mut built = wa::Conversation::default();
+                    built.id = "8888@lid".into();
+                    built.pn_jid = Some("1666@s.whatsapp.net".into());
+                    built
                 },
                 // Nobody named: no title rather than a bare number.
-                wa::Conversation {
-                    id: "1999@s.whatsapp.net".into(),
-                    ..Default::default()
+                {
+                    let mut built = wa::Conversation::default();
+                    built.id = "1999@s.whatsapp.net".into();
+                    built
                 },
-            ],
-            ..Default::default()
+            ];
+            built
         };
         let titles = history_report(&mut conn, &sync, 1)
             .unwrap()
@@ -1015,17 +1007,19 @@ mod tests {
     #[test]
     fn a_history_sync_reports_chat_state() {
         let mut conn = memory();
-        let sync = wa::HistorySync {
-            conversations: vec![wa::Conversation {
-                id: "8888@lid".into(),
-                pn_jid: Some("1666@s.whatsapp.net".into()),
-                pinned: Some(1),
-                archived: Some(true),
+        let sync = {
+            let mut built = wa::HistorySync::default();
+            built.conversations = vec![{
+                let mut built = wa::Conversation::default();
+                built.id = "8888@lid".into();
+                built.pn_jid = Some("1666@s.whatsapp.net".into());
+                built.pinned = Some(1);
+                built.archived = Some(true);
                 // Seconds; still in the future at `at`.
-                mute_end_time: Some(1_900_000_000),
-                ..Default::default()
-            }],
-            ..Default::default()
+                built.mute_end_time = Some(1_900_000_000);
+                built
+            }];
+            built
         };
         let updates = history_report(&mut conn, &sync, 1_700_000_000).unwrap();
         assert_eq!(updates.len(), 1);

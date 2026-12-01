@@ -55,7 +55,7 @@ impl Prober for WhatsAppProber {
                         facts.member = fact(true);
                         facts.can_send = fact(true);
                     }
-                    Ok(jid) => match client.groups().get_metadata(&jid).await {
+                    Ok(jid) => match crate::groups::group_metadata(&client, &jid).await {
                         Ok(metadata) => group_facts(&mut facts, &metadata, &own),
                         Err(error) => lookup_failed(&mut facts, &error),
                     },
@@ -77,7 +77,7 @@ fn fact(yes: bool) -> i32 {
 
 /// The users of this account's phone number and LID.
 pub(crate) fn own_users(client: &whatsapp_rust::client::Client) -> Vec<String> {
-    [client.get_pn(), client.get_lid()]
+    [client.pn(), client.lid()]
         .into_iter()
         .flatten()
         .map(|jid| jid.user.to_string())
@@ -134,11 +134,7 @@ mod tests {
     use whatsapp_rust::GroupParticipant;
 
     fn participant(jid: &str, admin: bool) -> GroupParticipant {
-        let mut participant = GroupParticipant {
-            jid: jid.parse().unwrap(),
-            phone_number: None,
-            participant_type: Default::default(),
-        };
+        let mut participant = GroupParticipant::new(jid.parse().unwrap());
         if admin {
             participant.participant_type = whatsapp_rust::ParticipantType::Admin;
         }
@@ -146,11 +142,21 @@ mod tests {
     }
 
     fn metadata(announce: bool, participants: Vec<GroupParticipant>) -> GroupMetadata {
-        GroupMetadata {
-            is_announcement: announce,
-            participants,
-            ..Default::default()
-        }
+        let mut metadata = GroupMetadata::new("1@g.us".parse().unwrap());
+        metadata.is_announcement = announce;
+        metadata.participants = participants;
+        metadata
+    }
+
+    /// An `<iq type="error">` as a server rejection carries it.
+    fn error_stanza() -> whatsapp_rust::RejectionStanza {
+        use whatsapp_rust::wacore_binary::{OwnedNodeRef, marshal::marshal, util::unpack};
+        let node = whatsapp_rust::NodeBuilder::new("iq")
+            .attr("type", "error")
+            .build();
+        let packed = marshal(&node).unwrap();
+        let bytes = unpack(&packed).unwrap().into_owned();
+        std::sync::Arc::new(OwnedNodeRef::new(bytes).unwrap()).into()
     }
 
     fn facts_for(metadata: &GroupMetadata) -> pb::ChatFacts {
@@ -187,6 +193,7 @@ mod tests {
                 text: "item-not-found".into(),
                 error_type: None,
                 backoff: None,
+                response: error_stanza(),
             }),
         );
         assert_eq!(gone.exists(), pb::Fact::No);

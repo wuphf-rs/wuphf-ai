@@ -21,7 +21,7 @@ botconf-tui = { git = "https://github.com/propheci/botconf", tag = "v0.18.0" }
 clap = { version = "4", features = ["derive"] }
 # The contacts table runs on the session store's diesel pool; pinned to the
 # version that store links (see src/contacts.rs).
-diesel = { version = "=2.3.11", default-features = false, features = ["sqlite"] }
+diesel = { version = "=2.4.0", default-features = false, features = ["sqlite"] }
 # Only zlib-rs, the backend the lock already has, for the QR PNG.
 flate2 = { version = "1", default-features = false, features = ["zlib-rs"] }
 qrcode = { version = "0.14", default-features = false }
@@ -33,8 +33,10 @@ tokio = { version = "1", features = ["macros", "rt-multi-thread", "signal", "syn
 tokio-util = { version = "0.7", features = ["rt"] }
 toml = "0.8"
 tracing = "0.1"
-whatsapp-rust = { git = "https://github.com/oxidezap/whatsapp-rust", rev = "5ca80c5c" }
-whatsapp-rust-sqlite-storage = { git = "https://github.com/oxidezap/whatsapp-rust", rev = "5ca80c5c" }
+# v0.8.0. Newer than 0.6 for #1378: newsletter queries 400ed without it, so
+# no channel had a name.
+whatsapp-rust = { git = "https://github.com/oxidezap/whatsapp-rust", rev = "f326af66" }
+whatsapp-rust-sqlite-storage = { git = "https://github.com/oxidezap/whatsapp-rust", rev = "f326af66" }
 wuphf-connector = { path = "../../crates/wuphf-connector", features = ["describe"] }
 # The chat directory setup writes (see src/link.rs).
 wuphf-model = { path = "../../crates/wuphf-model" }

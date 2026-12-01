@@ -306,11 +306,14 @@ impl<C: WaClient, M: CoreMedia, S: StickerConverter> WhatsAppSender<C, M, S> {
             .await?;
         let own = self.addresses.own(&self.client, mode);
         let from_me = own.is_some_and(|own| own.user == author.user);
-        Ok(wa::MessageKey {
-            remote_jid: Some(chat.to_string()),
-            from_me: Some(from_me),
-            id: Some(dispatch.target_platform_message_id.clone()),
-            participant: (!from_me && chat.server == Server::Group).then(|| author.to_string()),
+        Ok({
+            let mut built = wa::MessageKey::default();
+            built.remote_jid = Some(chat.to_string());
+            built.from_me = Some(from_me);
+            built.id = Some(dispatch.target_platform_message_id.clone());
+            built.participant =
+                (!from_me && chat.server == Server::Group).then(|| author.to_string());
+            built
         })
     }
 
@@ -733,7 +736,7 @@ mod tests {
 
     use tokio::sync::mpsc;
     use whatsapp_rust::wacore::sticker_pack::MediaUploadInfo;
-    use whatsapp_rust::waproto::buffa::MessageField;
+    use whatsapp_rust::waproto::protobuf::MessageField;
     use wuphf_connector::{PackSticker, PreparedPack, PreparedSticker};
 
     use super::*;
@@ -826,47 +829,57 @@ mod tests {
                 hook();
             }
             Ok(match media {
-                OutboundMedia::Image(options) => wa::Message {
-                    image_message: MessageField::some(wa::message::ImageMessage {
-                        caption: options.caption,
-                        mimetype: options.mimetype,
-                        ..Default::default()
-                    }),
-                    ..Default::default()
-                },
-                OutboundMedia::Video(options) => wa::Message {
-                    video_message: MessageField::some(wa::message::VideoMessage {
-                        caption: options.caption,
-                        mimetype: options.mimetype,
-                        gif_playback: options.gif_playback,
-                        ..Default::default()
-                    }),
-                    ..Default::default()
-                },
-                OutboundMedia::Audio(options) => wa::Message {
-                    audio_message: MessageField::some(wa::message::AudioMessage {
-                        mimetype: options.mimetype,
-                        ..Default::default()
-                    }),
-                    ..Default::default()
-                },
-                OutboundMedia::Document(options) => wa::Message {
-                    document_message: MessageField::some(wa::message::DocumentMessage {
-                        caption: options.caption,
-                        mimetype: options.mimetype,
-                        file_name: options.file_name,
-                        ..Default::default()
-                    }),
-                    ..Default::default()
-                },
-                OutboundMedia::Sticker(options) => wa::Message {
-                    sticker_message: MessageField::some(wa::message::StickerMessage {
-                        mimetype: options.mimetype,
-                        is_animated: Some(options.is_animated),
-                        ..Default::default()
-                    }),
-                    ..Default::default()
-                },
+                OutboundMedia::Image(options) => {
+                    let mut built = wa::Message::default();
+                    built.image_message = MessageField::some({
+                        let mut built = wa::message::ImageMessage::default();
+                        built.caption = options.caption;
+                        built.mimetype = options.mimetype;
+                        built
+                    });
+                    built
+                }
+                OutboundMedia::Video(options) => {
+                    let mut built = wa::Message::default();
+                    built.video_message = MessageField::some({
+                        let mut built = wa::message::VideoMessage::default();
+                        built.caption = options.caption;
+                        built.mimetype = options.mimetype;
+                        built.gif_playback = options.gif_playback;
+                        built
+                    });
+                    built
+                }
+                OutboundMedia::Audio(options) => {
+                    let mut built = wa::Message::default();
+                    built.audio_message = MessageField::some({
+                        let mut built = wa::message::AudioMessage::default();
+                        built.mimetype = options.mimetype;
+                        built
+                    });
+                    built
+                }
+                OutboundMedia::Document(options) => {
+                    let mut built = wa::Message::default();
+                    built.document_message = MessageField::some({
+                        let mut built = wa::message::DocumentMessage::default();
+                        built.caption = options.caption;
+                        built.mimetype = options.mimetype;
+                        built.file_name = options.file_name;
+                        built
+                    });
+                    built
+                }
+                OutboundMedia::Sticker(options) => {
+                    let mut built = wa::Message::default();
+                    built.sticker_message = MessageField::some({
+                        let mut built = wa::message::StickerMessage::default();
+                        built.mimetype = options.mimetype;
+                        built.is_animated = Some(options.is_animated);
+                        built
+                    });
+                    built
+                }
             })
         }
 
@@ -1636,15 +1649,14 @@ mod tests {
         assert_eq!(chat.to_string(), "123@g.us");
         assert_eq!(emoji, "❤️");
         // The LID-addressed group knows the author by its LID.
-        assert_eq!(
-            key,
-            wa::MessageKey {
-                remote_jid: Some("123@g.us".into()),
-                from_me: Some(false),
-                id: Some("wa-7".into()),
-                participant: Some("9@lid".into()),
-            }
-        );
+        assert_eq!(key, {
+            let mut built = wa::MessageKey::default();
+            built.remote_jid = Some("123@g.us".into());
+            built.from_me = Some(false);
+            built.id = Some("wa-7".into());
+            built.participant = Some("9@lid".into());
+            built
+        });
     }
 
     #[tokio::test]

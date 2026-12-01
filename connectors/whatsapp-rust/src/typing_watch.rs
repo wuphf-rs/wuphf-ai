@@ -16,7 +16,7 @@ use tokio::time::Instant;
 use tracing::warn;
 use whatsapp_rust::client::Client;
 use whatsapp_rust::types::events::{ChatPresenceUpdate, Event};
-use whatsapp_rust::types::presence::{ChatPresence, ChatPresenceMedia};
+use whatsapp_rust::types::presence::ChatActivity;
 use whatsapp_rust::{Jid, Server};
 use wuphf_connector::commands::BoxFuture;
 use wuphf_proto::connector as pb;
@@ -79,10 +79,11 @@ pub fn presence_event(
     chat: &str,
     actor: &str,
 ) -> pb::ChatPresenceEvent {
-    let activity = match (update.state, update.media) {
-        (ChatPresence::Composing, ChatPresenceMedia::Audio) => pb::ChatActivity::Recording,
-        (ChatPresence::Composing, ChatPresenceMedia::Text) => pb::ChatActivity::Typing,
-        (ChatPresence::Paused, _) => pb::ChatActivity::Stopped,
+    let activity = match update.state {
+        ChatActivity::RecordingAudio => pb::ChatActivity::Recording,
+        ChatActivity::Typing => pb::ChatActivity::Typing,
+        // Idle, and any activity a later WhatsApp adds: not typing.
+        _ => pb::ChatActivity::Stopped,
     };
     pb::ChatPresenceEvent {
         chat_id: chat.to_owned(),
@@ -184,31 +185,18 @@ mod tests {
     /// Composing is typing (recording for a voice message), paused stopped.
     #[test]
     fn chat_presence_maps_to_its_activity() {
-        let update = |state, media| {
+        let update = |state| {
             ChatPresenceUpdate::builder()
                 .source(whatsapp_rust::types::message::MessageSource::default())
                 .state(state)
-                .media(media)
                 .build()
         };
-        for (state, media, activity) in [
-            (
-                ChatPresence::Composing,
-                ChatPresenceMedia::Text,
-                pb::ChatActivity::Typing,
-            ),
-            (
-                ChatPresence::Composing,
-                ChatPresenceMedia::Audio,
-                pb::ChatActivity::Recording,
-            ),
-            (
-                ChatPresence::Paused,
-                ChatPresenceMedia::Text,
-                pb::ChatActivity::Stopped,
-            ),
+        for (state, activity) in [
+            (ChatActivity::Typing, pb::ChatActivity::Typing),
+            (ChatActivity::RecordingAudio, pb::ChatActivity::Recording),
+            (ChatActivity::Idle, pb::ChatActivity::Stopped),
         ] {
-            let event = presence_event(&update(state, media), "g@g.us", "a@s.whatsapp.net");
+            let event = presence_event(&update(state), "g@g.us", "a@s.whatsapp.net");
             assert_eq!(event.activity, i32::from(activity));
             assert_eq!(event.chat_id, "g@g.us");
             assert_eq!(event.actor, "a@s.whatsapp.net");

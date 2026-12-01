@@ -34,7 +34,7 @@ pub fn receipt_events(
     source: &MessageSource,
     chat: &str,
     observer: &str,
-    message_ids: &[String],
+    message_ids: &[impl AsRef<str>],
     kind: pb::ReceiptKind,
 ) -> Vec<pb::ReceiptEvent> {
     if source.is_group || source.chat.server == Server::Group {
@@ -45,7 +45,7 @@ pub fn receipt_events(
         .map(|id| pb::ReceiptEvent {
             chat_id: chat.to_owned(),
             thread_id: None,
-            platform_message_id: id.clone(),
+            platform_message_id: id.as_ref().to_owned(),
             observer: observer.to_owned(),
             from_me: source.is_from_me,
             kind: kind.into(),

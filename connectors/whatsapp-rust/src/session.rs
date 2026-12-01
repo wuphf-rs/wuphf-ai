@@ -166,7 +166,7 @@ pub async fn run(shared: Shared, cancel: CancellationToken) -> anyhow::Result<()
 
 async fn run_once(shared: &Shared, cancel: &CancellationToken) -> anyhow::Result<End> {
     let config = &shared.config;
-    let store = SqliteStore::new(&config.session_database)
+    let store = SqliteStore::open(&config.session_database)
         .await
         .context("open WhatsApp session store")?;
     // The connector's contact names live in the session store's file, through
@@ -358,15 +358,18 @@ async fn run_once(shared: &Shared, cancel: &CancellationToken) -> anyhow::Result
     if let End::LoggedOut = end {
         shared.linked.set(None);
     }
-    handle.shutdown().await;
+    if let Err(error) = handle.shutdown().await.into_result() {
+        warn!(%error, "the WhatsApp session did not shut down cleanly");
+    }
     Ok(end)
 }
 
 /// Ask WhatsApp for a pair code for `phone` and hand it to `linking`.
 async fn ask_pair_code(client: &Arc<Client>, linking: &Linking, phone: String, ask: PairCodeAsk) {
     let options = PairCodeOptions {
+        phone_number: phone,
         show_push_notification: ask.prompt_phone,
-        ..PairCodeOptions::for_phone(phone)
+        ..Default::default()
     };
     match client.pair_with_code(options).await {
         Ok(code) => linking.pair_code(code, ask.tell).await,

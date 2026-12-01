@@ -112,11 +112,9 @@ impl Normalizer {
     pub async fn handle(&self, ctx: MessageContext) {
         let (copies, broadcast) = broadcast_copies(&ctx.info);
         for info in copies {
-            let copy = MessageContext {
-                message: Arc::clone(&ctx.message),
-                info,
-                client: Arc::clone(&ctx.client),
-            };
+            // The same message and client, under this copy's chat.
+            let mut copy = ctx.clone();
+            copy.info = info;
             self.handle_copy(copy, broadcast).await;
         }
     }
@@ -205,7 +203,7 @@ impl Normalizer {
             && !is_status_broadcast(&info.source.chat)
             && matches!(frame.body, Some(pb::client_frame::Body::MessageCreate(_)))
         {
-            unread.add(&chat_id, info.source.sender.clone(), info.id.clone());
+            unread.add(&chat_id, info.source.sender.clone(), info.id.to_string());
         }
         if self.inputs.send(frame).await.is_err() {
             warn!("core session input closed; dropping inbound WhatsApp event");
@@ -545,7 +543,7 @@ fn normalize(
             // The core names a freshly provisioned mirror thread from the chat
             // title, and renames one still named with the raw id.
             chat_title,
-            platform_message_id: info.id.clone(),
+            platform_message_id: info.id.to_string(),
             // The participant labels every chat kind, not only groups: without
             // it, a direct chat's two sides are indistinguishable on a mirror.
             participant: Some(sender.clone()),
@@ -553,9 +551,9 @@ fn normalize(
             text: (!text.is_empty()).then_some(text),
             attachments: attachments.to_vec(),
             reply_to_platform_message_id: reply_target(message),
-            timestamp_ms: info.timestamp.timestamp_millis(),
+            timestamp_ms: info.timestamp.as_millis(),
             sender_name: sender_name(info, names.sender.as_deref()),
-            disappearing: message_timer(info, message),
+            disappearing: message_timer(message),
             // WhatsApp names its owner as the session account, not by owner_ids.
             sender_account: None,
             // A quote of another chat (a reply to a story) is not mirrored as
@@ -673,16 +671,15 @@ pub fn frame(body: pb::client_frame::Body) -> pb::ClientFrame {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use whatsapp_rust::chrono::DateTime;
+    use whatsapp_rust::Timestamp;
     use whatsapp_rust::wacore::proto_helpers::MessageBuilderExt;
-    use whatsapp_rust::waproto::buffa::MessageField;
+    use whatsapp_rust::waproto::protobuf::MessageField;
 
-    fn info(ephemeral_expiration: Option<u32>) -> MessageInfo {
+    fn info() -> MessageInfo {
         let mut info = MessageInfo {
             id: "wa-1".into(),
             push_name: "Alice".into(),
-            timestamp: DateTime::from_timestamp(1_700_000_500, 0).unwrap(),
-            ephemeral_expiration,
+            timestamp: Timestamp::from_secs(1_700_000_500).unwrap(),
             ..Default::default()
         };
         info.source.chat = "1555@s.whatsapp.net".parse().unwrap();
@@ -705,20 +702,18 @@ mod tests {
     }
 
     fn timed_text() -> wa::Message {
-        wa::Message::text_with_context(
-            "hi",
-            wa::ContextInfo {
-                expiration: Some(86_400),
-                ephemeral_setting_timestamp: Some(1_700_000_000),
-                ..Default::default()
-            },
-        )
+        wa::Message::text_with_context("hi", {
+            let mut built = wa::ContextInfo::default();
+            built.expiration = Some(86_400);
+            built.ephemeral_setting_timestamp = Some(1_700_000_000);
+            built
+        })
     }
 
     #[test]
     fn a_create_carries_the_message_timer() {
         let event = create(normalize(
-            &info(Some(86_400)),
+            &info(),
             &timed_text(),
             None,
             &Names::default(),
@@ -731,14 +726,13 @@ mod tests {
                 setting_timestamp: Some(1_700_000_000),
             })
         );
-        for none in [Some(0), None] {
-            let event = create(normalize(
-                &info(none),
-                &timed_text(),
-                None,
-                &Names::default(),
-                &[],
-            ));
+        let off = wa::Message::text_with_context("hi", {
+            let mut built = wa::ContextInfo::default();
+            built.expiration = Some(0);
+            built
+        });
+        for none in [off, wa::Message::text("hi")] {
+            let event = create(normalize(&info(), &none, None, &Names::default(), &[]));
             assert_eq!(event.disappearing, None);
         }
     }
@@ -747,32 +741,28 @@ mod tests {
     fn the_resolved_title_names_the_chat() {
         let message = wa::Message::text("hi");
         let titled = create(normalize(
-            &info(None),
+            &info(),
             &message,
             Some("[P] Alice (1555)".into()),
             &Names::default(),
             &[],
         ));
         assert_eq!(titled.chat_title.as_deref(), Some("[P] Alice (1555)"));
-        let untitled = create(normalize(
-            &info(None),
-            &message,
-            None,
-            &Names::default(),
-            &[],
-        ));
+        let untitled = create(normalize(&info(), &message, None, &Names::default(), &[]));
         assert_eq!(untitled.chat_title, None);
     }
 
     fn ephemeral_setting_message(seconds: u32, setting_timestamp: Option<i64>) -> wa::Message {
-        wa::Message {
-            protocol_message: MessageField::some(wa::message::ProtocolMessage {
-                r#type: Some(wa::message::protocol_message::Type::EPHEMERAL_SETTING),
-                ephemeral_expiration: Some(seconds),
-                ephemeral_setting_timestamp: setting_timestamp,
-                ..Default::default()
-            }),
-            ..Default::default()
+        {
+            let mut built = wa::Message::default();
+            built.protocol_message = MessageField::some({
+                let mut built = wa::message::ProtocolMessage::default();
+                built.r#type = Some(wa::message::protocol_message::Type::EPHEMERAL_SETTING);
+                built.ephemeral_expiration = Some(seconds);
+                built.ephemeral_setting_timestamp = setting_timestamp;
+                built
+            });
+            built
         }
     }
 
@@ -780,7 +770,7 @@ mod tests {
     fn a_timer_setting_updates_the_chat() {
         for seconds in [604_800, 0] {
             let event = chat_update(normalize(
-                &info(None),
+                &info(),
                 &ephemeral_setting_message(seconds, Some(1_700_000_000)),
                 None,
                 &Names::default(),
@@ -800,7 +790,7 @@ mod tests {
         }
         // Without its own timestamp, the setting dates from the message.
         let event = chat_update(normalize(
-            &info(None),
+            &info(),
             &ephemeral_setting_message(86_400, None),
             None,
             &Names::default(),
@@ -892,20 +882,18 @@ mod tests {
         };
         let message = protocol(
             wa::message::protocol_message::Type::MESSAGE_EDIT,
-            Some(wa::Message::text_with_context(
-                "now @1777",
-                wa::ContextInfo {
-                    mentioned_jid: vec!["1777@s.whatsapp.net".into()],
-                    ..Default::default()
-                },
-            )),
+            Some(wa::Message::text_with_context("now @1777", {
+                let mut built = wa::ContextInfo::default();
+                built.mentioned_jid = vec!["1777@s.whatsapp.net".into()];
+                built
+            })),
         );
         // The edit's mentions are its new body's.
         assert_eq!(
             mention_context(&message).map(|context| context.mentioned_jid.clone()),
             Some(vec!["1777@s.whatsapp.net".to_owned()])
         );
-        match normalize(&info(None), &message, None, &names, &[]).and_then(|f| f.body) {
+        match normalize(&info(), &message, None, &names, &[]).and_then(|f| f.body) {
             Some(pb::client_frame::Body::MessageEdit(event)) => {
                 let text = event.text.expect("the edit has text");
                 assert_eq!(text, "now @Bob");
@@ -931,7 +919,7 @@ mod tests {
             ..Names::default()
         };
         let event = create(normalize(
-            &info(None),
+            &info(),
             &wa::Message::text("hi"),
             None,
             &names,
@@ -940,15 +928,17 @@ mod tests {
         assert_eq!(event.chat_id, "9@lid");
         assert_eq!(event.sender, "9@lid");
         assert_eq!(event.participant.as_deref(), Some("9@lid"));
-        let reaction = wa::Message {
-            reaction_message: MessageField::some(wa::message::ReactionMessage {
-                key: key("wa-0"),
-                text: Some("👍".into()),
-                ..Default::default()
-            }),
-            ..Default::default()
+        let reaction = {
+            let mut built = wa::Message::default();
+            built.reaction_message = MessageField::some({
+                let mut built = wa::message::ReactionMessage::default();
+                built.key = key("wa-0");
+                built.text = Some("👍".into());
+                built
+            });
+            built
         };
-        match normalize(&info(None), &reaction, None, &names, &[]).and_then(|f| f.body) {
+        match normalize(&info(), &reaction, None, &names, &[]).and_then(|f| f.body) {
             Some(pb::client_frame::Body::Reaction(event)) => {
                 assert_eq!(
                     (event.chat_id.as_str(), event.sender.as_str()),
@@ -961,15 +951,13 @@ mod tests {
 
     #[test]
     fn a_create_carries_the_resolved_names() {
-        let mut info = info(None);
+        let mut info = info();
         info.source.chat = "123@g.us".parse().unwrap();
-        let message = wa::Message::text_with_context(
-            "ping @1777",
-            wa::ContextInfo {
-                mentioned_jid: vec!["1777@s.whatsapp.net".into()],
-                ..Default::default()
-            },
-        );
+        let message = wa::Message::text_with_context("ping @1777", {
+            let mut built = wa::ContextInfo::default();
+            built.mentioned_jid = vec!["1777@s.whatsapp.net".into()];
+            built
+        });
         let names = Names {
             sender: Some("Alice Smith".into()),
             mentions: vec![mention("1777", Some("Bob (1777)"))],
@@ -989,18 +977,22 @@ mod tests {
     /// `inner` inside a disappearing-messages wrapper, as WhatsApp sends nearly
     /// every message in a chat with a timer on.
     fn ephemeral(inner: wa::Message) -> wa::Message {
-        wa::Message {
-            ephemeral_message: MessageField::some(wa::message::FutureProofMessage {
-                message: MessageField::some(inner),
-            }),
-            ..Default::default()
+        {
+            let mut built = wa::Message::default();
+            built.ephemeral_message = MessageField::some({
+                let mut built = wa::message::FutureProofMessage::default();
+                built.message = MessageField::some(inner);
+                built
+            });
+            built
         }
     }
 
     fn key(id: &str) -> MessageField<wa::MessageKey> {
-        MessageField::some(wa::MessageKey {
-            id: Some(id.into()),
-            ..Default::default()
+        MessageField::some({
+            let mut built = wa::MessageKey::default();
+            built.id = Some(id.into());
+            built
         })
     }
 
@@ -1008,28 +1000,32 @@ mod tests {
         kind: wa::message::protocol_message::Type,
         edited: Option<wa::Message>,
     ) -> wa::Message {
-        wa::Message {
-            protocol_message: MessageField::some(wa::message::ProtocolMessage {
-                r#type: Some(kind),
-                key: key("wa-0"),
-                edited_message: edited.map(MessageField::some).unwrap_or_default(),
-                ..Default::default()
-            }),
-            ..Default::default()
+        {
+            let mut built = wa::Message::default();
+            built.protocol_message = MessageField::some({
+                let mut built = wa::message::ProtocolMessage::default();
+                built.r#type = Some(kind);
+                built.key = key("wa-0");
+                built.edited_message = edited.map(MessageField::some).unwrap_or_default();
+                built
+            });
+            built
         }
     }
 
     #[test]
     fn a_wrapped_reaction_is_bridged() {
-        let message = ephemeral(wa::Message {
-            reaction_message: MessageField::some(wa::message::ReactionMessage {
-                key: key("wa-0"),
-                text: Some("👍".into()),
-                ..Default::default()
-            }),
-            ..Default::default()
+        let message = ephemeral({
+            let mut built = wa::Message::default();
+            built.reaction_message = MessageField::some({
+                let mut built = wa::message::ReactionMessage::default();
+                built.key = key("wa-0");
+                built.text = Some("👍".into());
+                built
+            });
+            built
         });
-        match normalize(&info(None), &message, None, &Names::default(), &[]).and_then(|f| f.body) {
+        match normalize(&info(), &message, None, &Names::default(), &[]).and_then(|f| f.body) {
             Some(pb::client_frame::Body::Reaction(event)) => {
                 assert_eq!(event.platform_message_id, "wa-0");
                 assert_eq!(event.emoji, "👍");
@@ -1044,7 +1040,7 @@ mod tests {
             wa::message::protocol_message::Type::MESSAGE_EDIT,
             Some(wa::Message::text("new")),
         ));
-        match normalize(&info(None), &message, None, &Names::default(), &[]).and_then(|f| f.body) {
+        match normalize(&info(), &message, None, &Names::default(), &[]).and_then(|f| f.body) {
             Some(pb::client_frame::Body::MessageEdit(event)) => {
                 assert_eq!(event.platform_message_id, "wa-0");
                 assert_eq!(event.text.as_deref(), Some("new"));
@@ -1056,7 +1052,7 @@ mod tests {
     #[test]
     fn a_wrapped_revoke_is_bridged() {
         let message = ephemeral(protocol(wa::message::protocol_message::Type::REVOKE, None));
-        match normalize(&info(None), &message, None, &Names::default(), &[]).and_then(|f| f.body) {
+        match normalize(&info(), &message, None, &Names::default(), &[]).and_then(|f| f.body) {
             Some(pb::client_frame::Body::MessageDelete(event)) => {
                 assert_eq!(event.platform_message_id, "wa-0");
             }
@@ -1066,27 +1062,19 @@ mod tests {
 
     #[test]
     fn a_wrapped_reply_keeps_its_parent() {
-        let message = ephemeral(wa::Message::text_with_context(
-            "sure",
-            wa::ContextInfo {
-                stanza_id: Some("wa-0".into()),
-                ..Default::default()
-            },
-        ));
-        let event = create(normalize(
-            &info(None),
-            &message,
-            None,
-            &Names::default(),
-            &[],
-        ));
+        let message = ephemeral(wa::Message::text_with_context("sure", {
+            let mut built = wa::ContextInfo::default();
+            built.stanza_id = Some("wa-0".into());
+            built
+        }));
+        let event = create(normalize(&info(), &message, None, &Names::default(), &[]));
         assert_eq!(event.reply_to_platform_message_id.as_deref(), Some("wa-0"));
     }
 
     #[test]
     fn a_wrapped_message_carries_its_timer_timestamp() {
         let event = create(normalize(
-            &info(Some(86_400)),
+            &info(),
             &ephemeral(timed_text()),
             None,
             &Names::default(),
@@ -1111,7 +1099,7 @@ mod tests {
     /// `message` normalized with a stored attachment and no names.
     fn with_media(message: &wa::Message) -> pb::MessageCreateEvent {
         create(normalize(
-            &info(None),
+            &info(),
             message,
             None,
             &Names::default(),
@@ -1120,13 +1108,15 @@ mod tests {
     }
 
     fn photo(caption: Option<&str>, view_once: Option<bool>) -> wa::Message {
-        wa::Message {
-            image_message: MessageField::some(wa::message::ImageMessage {
-                caption: caption.map(str::to_owned),
-                view_once,
-                ..Default::default()
-            }),
-            ..Default::default()
+        {
+            let mut built = wa::Message::default();
+            built.image_message = MessageField::some({
+                let mut built = wa::message::ImageMessage::default();
+                built.caption = caption.map(str::to_owned);
+                built.view_once = view_once;
+                built
+            });
+            built
         }
     }
 
@@ -1147,7 +1137,7 @@ mod tests {
     #[test]
     fn media_that_was_not_fetched_is_dropped() {
         let dropped = normalize(
-            &info(None),
+            &info(),
             &photo(Some("look"), None),
             None,
             &Names::default(),
@@ -1158,18 +1148,23 @@ mod tests {
 
     #[test]
     fn a_document_caption_is_read() {
-        let document = wa::Message {
-            document_message: MessageField::some(wa::message::DocumentMessage {
-                caption: Some("the report".into()),
-                ..Default::default()
-            }),
-            ..Default::default()
+        let document = {
+            let mut built = wa::Message::default();
+            built.document_message = MessageField::some({
+                let mut built = wa::message::DocumentMessage::default();
+                built.caption = Some("the report".into());
+                built
+            });
+            built
         };
-        let wrapped = wa::Message {
-            document_with_caption_message: MessageField::some(wa::message::FutureProofMessage {
-                message: MessageField::some(document.clone()),
-            }),
-            ..Default::default()
+        let wrapped = {
+            let mut built = wa::Message::default();
+            built.document_with_caption_message = MessageField::some({
+                let mut built = wa::message::FutureProofMessage::default();
+                built.message = MessageField::some(document.clone());
+                built
+            });
+            built
         };
         for message in [document, wrapped] {
             assert_eq!(with_media(&message).text.as_deref(), Some("the report"));
@@ -1182,8 +1177,10 @@ mod tests {
             |field: fn(&mut wa::Message) -> &mut MessageField<wa::message::FutureProofMessage>,
              inner: wa::Message| {
                 let mut message = wa::Message::default();
-                *field(&mut message) = MessageField::some(wa::message::FutureProofMessage {
-                    message: MessageField::some(inner),
+                *field(&mut message) = MessageField::some({
+                    let mut built = wa::message::FutureProofMessage::default();
+                    built.message = MessageField::some(inner);
+                    built
                 });
                 message
             };
@@ -1197,19 +1194,22 @@ mod tests {
             let event = with_media(&wrap(field, photo(Some("hi"), Some(true))));
             assert_eq!(event.text.as_deref(), Some("👁️ View once\nhi"));
         }
-        let video = wa::Message {
-            video_message: MessageField::some(wa::message::VideoMessage::default()),
-            ..Default::default()
+        let video = {
+            let mut built = wa::Message::default();
+            built.video_message = MessageField::some(wa::message::VideoMessage::default());
+            built
         };
         let event = with_media(&wrap(wrappers[1], video));
         assert_eq!(event.text.as_deref(), Some("👁️ View once"));
-        let voice = wa::Message {
-            audio_message: MessageField::some(wa::message::AudioMessage {
-                view_once: Some(true),
-                ptt: Some(true),
-                ..Default::default()
-            }),
-            ..Default::default()
+        let voice = {
+            let mut built = wa::Message::default();
+            built.audio_message = MessageField::some({
+                let mut built = wa::message::AudioMessage::default();
+                built.view_once = Some(true);
+                built.ptt = Some(true);
+                built
+            });
+            built
         };
         assert_eq!(with_media(&voice).text.as_deref(), Some("👁️ View once"));
         let event = with_media(&photo(Some("hi"), None));
@@ -1223,7 +1223,7 @@ mod tests {
             ..Names::default()
         };
         let event = create(normalize(
-            &info(None),
+            &info(),
             &photo(Some("hey @1666"), None),
             None,
             &names,
@@ -1237,7 +1237,7 @@ mod tests {
         let error = media::InboundMediaError::Download(anyhow::anyhow!("media expired"));
         let detail = media_failure_detail(
             &photo(Some("look"), None),
-            &info(None),
+            &info(),
             "[P] Alice (1555)",
             &error,
         );
@@ -1245,11 +1245,12 @@ mod tests {
             detail,
             "a photo from Alice in [P] Alice (1555): download from WhatsApp: media expired"
         );
-        let mut own = info(None);
+        let mut own = info();
         own.source.is_from_me = true;
-        let voice = wa::Message {
-            audio_message: MessageField::some(wa::message::AudioMessage::default()),
-            ..Default::default()
+        let voice = {
+            let mut built = wa::Message::default();
+            built.audio_message = MessageField::some(wa::message::AudioMessage::default());
+            built
         };
         assert_eq!(
             media_failure_detail(&voice, &own, "1555@s.whatsapp.net", &error),
@@ -1258,7 +1259,7 @@ mod tests {
     }
 
     fn broadcast_info(from_me: bool, recipients: &[&str]) -> MessageInfo {
-        let mut info = info(None);
+        let mut info = info();
         info.source.chat = "1700000000@broadcast".parse().unwrap();
         info.source.sender = "8888:3@lid".parse().unwrap();
         info.source.is_from_me = from_me;
@@ -1294,7 +1295,7 @@ mod tests {
 
     #[test]
     fn anything_else_is_itself() {
-        let (copies, broadcast) = broadcast_copies(&info(None));
+        let (copies, broadcast) = broadcast_copies(&info());
         assert!(!broadcast);
         assert_eq!(chats(&copies), ["1555@s.whatsapp.net"]);
     }

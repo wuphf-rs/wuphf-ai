@@ -187,7 +187,7 @@ async fn resync(client: &Arc<Client>, collection: WAPatchName) -> bool {
         })
         .await;
     match backend.get_version(name).await {
-        Ok(state) if state.version > 0 => {
+        Ok(Some(state)) if state.version > 0 => {
             info!(
                 collection = name,
                 version = state.version,

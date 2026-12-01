@@ -11,7 +11,7 @@ use std::sync::Mutex;
 
 use tokio::sync::mpsc;
 use tracing::warn;
-use whatsapp_rust::chrono::{DateTime, Utc};
+use whatsapp_rust::Timestamp;
 use whatsapp_rust::types::message::MessageInfo;
 use whatsapp_rust::wacore::proto_helpers::MessageExt;
 use whatsapp_rust::wacore::stanza::groups::GroupNotificationAction;
@@ -29,8 +29,11 @@ pub const CHAT_UPDATE_BATCH: usize = 500;
 /// The timer an inbound message carried: WhatsApp's `ContextInfo.expiration`
 /// when greater than 0, with its setting timestamp when the message has one.
 /// A message without a timer reports none (absence never turns a timer off).
-pub fn message_timer(info: &MessageInfo, message: &wa::Message) -> Option<pb::DisappearingTimer> {
-    let seconds = info.ephemeral_expiration.filter(|seconds| *seconds > 0)?;
+pub fn message_timer(message: &wa::Message) -> Option<pb::DisappearingTimer> {
+    let seconds = message
+        .get_base_message()
+        .get_ephemeral_expiration()
+        .filter(|seconds| *seconds > 0)?;
     let setting_timestamp = context_info(message)
         .and_then(|context| context.ephemeral_setting_timestamp)
         .filter(|timestamp| *timestamp > 0);
@@ -51,7 +54,7 @@ pub fn ephemeral_setting(
     let setting_timestamp = protocol
         .ephemeral_setting_timestamp
         .filter(|timestamp| *timestamp > 0)
-        .unwrap_or_else(|| info.timestamp.timestamp());
+        .unwrap_or_else(|| info.timestamp.as_secs());
     pb::ChatUpdate {
         chat_id,
         disappearing: Some(pb::DisappearingTimer {
@@ -67,7 +70,7 @@ pub fn ephemeral_setting(
 /// parts, so it is tested without building a `GroupUpdate`.
 pub fn group_action_update(
     group: &Jid,
-    at: DateTime<Utc>,
+    at: Timestamp,
     action: &GroupNotificationAction,
 ) -> Option<pb::ChatUpdate> {
     let GroupNotificationAction::Ephemeral { expiration, .. } = action else {
@@ -77,7 +80,7 @@ pub fn group_action_update(
         chat_id: bare_id(group),
         disappearing: Some(pb::DisappearingTimer {
             seconds: *expiration,
-            setting_timestamp: Some(at.timestamp()),
+            setting_timestamp: Some(at.as_secs()),
         }),
         ..Default::default()
     })
@@ -327,10 +330,11 @@ mod tests {
 
     #[test]
     fn stamp_merges_into_a_reply_context() {
-        let reply = wa::ContextInfo {
-            stanza_id: Some("quoted".into()),
-            participant: Some("1@s.whatsapp.net".into()),
-            ..Default::default()
+        let reply = {
+            let mut built = wa::ContextInfo::default();
+            built.stanza_id = Some("quoted".into());
+            built.participant = Some("1@s.whatsapp.net".into());
+            built
         };
         let mut message = wa::Message::text_with_context("re", reply);
         stamp(&mut message, Some(&timer(604_800, None)));
@@ -352,34 +356,31 @@ mod tests {
 
     #[test]
     fn the_message_timer_needs_a_running_timer() {
-        let message = wa::Message::text_with_context(
-            "hi",
-            wa::ContextInfo {
-                expiration: Some(86_400),
-                ephemeral_setting_timestamp: Some(1_700_000_000),
-                ..Default::default()
-            },
+        let with = |context: wa::ContextInfo| wa::Message::text_with_context("hi", context);
+        let message = with(
+            wa::ContextInfo::default()
+                .with_expiration(86_400u32)
+                .with_ephemeral_setting_timestamp(1_700_000_000i64),
         );
-        let info = |seconds| MessageInfo {
-            ephemeral_expiration: seconds,
-            ..Default::default()
-        };
         assert_eq!(
-            message_timer(&info(Some(86_400)), &message),
+            message_timer(&message),
             Some(timer(86_400, Some(1_700_000_000)))
         );
-        assert_eq!(message_timer(&info(Some(0)), &message), None);
-        assert_eq!(message_timer(&info(None), &message), None);
         assert_eq!(
-            message_timer(&info(Some(86_400)), &wa::Message::text("hi")),
+            message_timer(&with(wa::ContextInfo::default().with_expiration(86_400u32))),
             Some(timer(86_400, None))
         );
+        assert_eq!(
+            message_timer(&with(wa::ContextInfo::default().with_expiration(0u32))),
+            None
+        );
+        assert_eq!(message_timer(&wa::Message::text("hi")), None);
     }
 
     fn group_notification(action: GroupNotificationAction) -> Option<pb::ChatUpdate> {
         group_action_update(
             &"123@g.us".parse().unwrap(),
-            DateTime::from_timestamp(1_700_000_000, 0).unwrap(),
+            Timestamp::from_secs(1_700_000_000).unwrap(),
             &action,
         )
     }
@@ -387,10 +388,11 @@ mod tests {
     #[test]
     fn group_notifications_report_the_timer() {
         for seconds in [604_800, 0] {
-            let update = group_notification(GroupNotificationAction::Ephemeral {
-                expiration: seconds,
-                trigger: None,
-            });
+            let update = group_notification(
+                GroupNotificationAction::ephemeral()
+                    .expiration(seconds)
+                    .build(),
+            );
             assert_eq!(
                 update,
                 Some(pb::ChatUpdate {
@@ -404,27 +406,30 @@ mod tests {
     }
 
     fn conversation(id: &str, expiration: Option<u32>) -> wa::Conversation {
-        wa::Conversation {
-            id: id.into(),
-            ephemeral_expiration: expiration,
-            ..Default::default()
+        {
+            let mut built = wa::Conversation::default();
+            built.id = id.into();
+            built.ephemeral_expiration = expiration;
+            built
         }
     }
 
     #[test]
     fn history_sync_reports_every_chat_once_under_its_own_id() {
-        let sync = wa::HistorySync {
-            conversations: vec![
+        let sync = {
+            let mut built = wa::HistorySync::default();
+            built.conversations = vec![
                 conversation("1@g.us", Some(86_400)),
-                wa::Conversation {
-                    ephemeral_setting_timestamp: Some(1_700_000_000),
-                    pn_jid: Some("15550001111@s.whatsapp.net".into()),
-                    ..conversation("88887777@lid", Some(604_800))
+                {
+                    let mut built = conversation("88887777@lid", Some(604_800));
+                    built.ephemeral_setting_timestamp = Some(1_700_000_000);
+                    built.pn_jid = Some("15550001111@s.whatsapp.net".into());
+                    built
                 },
                 conversation("2@s.whatsapp.net", None),
                 conversation("status@broadcast", Some(86_400)),
-            ],
-            ..Default::default()
+            ];
+            built
         };
         assert_eq!(
             history_updates(&sync, |_, _| pb::ChatUpdate::default()),
@@ -450,11 +455,12 @@ mod tests {
 
     #[test]
     fn chat_updates_go_out_in_batches() {
-        let sync = wa::HistorySync {
-            conversations: (0..1201)
+        let sync = {
+            let mut built = wa::HistorySync::default();
+            built.conversations = (0..1201)
                 .map(|n| conversation(&format!("{n}@s.whatsapp.net"), None))
-                .collect(),
-            ..Default::default()
+                .collect();
+            built
         };
         let sizes = chat_update_frames(
             history_updates(&sync, |_, _| pb::ChatUpdate::default()),

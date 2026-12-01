@@ -9,11 +9,41 @@ use std::sync::Mutex;
 use std::time::{Duration, Instant};
 
 use tracing::debug;
-use whatsapp_rust::Jid;
 use whatsapp_rust::client::Client;
+use whatsapp_rust::wacore::iq::groups::GroupParticipatingIq;
+use whatsapp_rust::{GroupError, GroupMetadata, Jid};
 use wuphf_proto::connector as pb;
 
 use crate::community;
+
+/// A group's full metadata, with the members' phone numbers filled in where
+/// the account knows them (what 0.6's `get_metadata` did in one call).
+pub async fn group_metadata(client: &Client, group: &Jid) -> Result<GroupMetadata, GroupError> {
+    let mut metadata = client.groups().fetch_metadata(group).await?;
+    client
+        .groups()
+        .resolve_participant_addresses(&mut metadata)
+        .await;
+    Ok(metadata)
+}
+
+/// Every group the account is in, with full metadata, in one query (0.8's
+/// `list_participating` returns overviews without members or settings).
+pub async fn participating_groups(
+    client: &Client,
+) -> Result<HashMap<Jid, GroupMetadata>, GroupError> {
+    let response = client.execute(GroupParticipatingIq::new()).await?;
+    let mut groups = HashMap::with_capacity(response.groups.len());
+    for group in response.groups {
+        let mut metadata = GroupMetadata::from(group);
+        client
+            .groups()
+            .resolve_participant_addresses(&mut metadata)
+            .await;
+        groups.insert(metadata.id.clone(), metadata);
+    }
+    Ok(groups)
+}
 
 /// How long a group's facts are trusted before they are fetched again. Like
 /// the Go connector's `titleTTL`: long enough that a busy group is not looked
@@ -55,7 +85,7 @@ impl GroupDirectory {
         if let Some(facts) = self.cached(&key) {
             return Some(facts);
         }
-        let metadata = match client.groups().get_metadata(jid).await {
+        let metadata = match crate::groups::group_metadata(client, jid).await {
             Ok(metadata) => metadata,
             Err(error) => {
                 debug!(group = %key, %error, "WhatsApp group lookup failed");
@@ -63,15 +93,18 @@ impl GroupDirectory {
             }
         };
         let participant_count = match metadata.participants.len() {
-            0 => metadata.size.unwrap_or(0),
+            0 => metadata.participant_count.unwrap_or(0),
             listed => u32::try_from(listed).unwrap_or(u32::MAX),
         };
         let community = community::parent_of(&metadata).cloned();
         let facts = GroupFacts {
-            subject: metadata.subject,
+            subject: metadata.subject.unwrap_or_default(),
             description: metadata.description.unwrap_or_default(),
             participant_count,
-            disappearing_seconds: metadata.ephemeral_expiration,
+            disappearing_seconds: metadata
+                .ephemeral
+                .and_then(|ephemeral| ephemeral.expiration)
+                .unwrap_or(0),
             community,
         };
         self.entries

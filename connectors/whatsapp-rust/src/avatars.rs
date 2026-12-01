@@ -3,9 +3,12 @@
 //! the bytes and posts a picture only when they changed.
 
 use tracing::warn;
-use whatsapp_rust::Jid;
 use whatsapp_rust::client::Client;
+use whatsapp_rust::features::{
+    ProfilePictureLookup, ProfilePictureRequest, ProfilePictureTarget, ProfilePictureType,
+};
 use whatsapp_rust::http::HttpRequest;
+use whatsapp_rust::{Jid, Server};
 use wuphf_connector::MediaClient;
 use wuphf_proto::connector as pb;
 
@@ -24,16 +27,29 @@ impl Avatars {
     /// lookup, the download or the upload failed: the update then goes out
     /// without an avatar.
     pub async fn fetch(&self, client: &Client, jid: &Jid) -> Option<pb::ChatAvatar> {
-        let picture = match client.contacts().get_profile_picture(jid, false).await {
-            Ok(Some(picture)) => picture,
-            Ok(None) => return Some(removed()),
+        let target = if jid.server == Server::Group {
+            ProfilePictureTarget::Group(jid)
+        } else {
+            ProfilePictureTarget::Contact(jid)
+        };
+        let request = ProfilePictureRequest::new(target, ProfilePictureType::Full);
+        let picture = match client.pictures().lookup(request).await {
+            Ok(ProfilePictureLookup::Found(picture)) => picture,
+            // None set, or hidden from this account: no picture to show.
+            Ok(ProfilePictureLookup::NotFound | ProfilePictureLookup::NotAuthorized) => {
+                return Some(removed());
+            }
+            Ok(other) => {
+                warn!(chat = %jid, ?other, "unexpected WhatsApp chat picture answer");
+                return None;
+            }
             Err(error) => {
                 warn!(chat = %jid, %error, "could not look up a WhatsApp chat picture");
                 return None;
             }
         };
         let bytes = match client
-            .http_client
+            .http_client()
             .execute(HttpRequest::get(&picture.url))
             .await
         {

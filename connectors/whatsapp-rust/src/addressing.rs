@@ -28,11 +28,11 @@ pub trait Account: Send + Sync {
 
 impl Account for Client {
     fn own_pn(&self) -> Option<Jid> {
-        self.get_pn()
+        self.pn()
     }
 
     fn own_lid(&self) -> Option<Jid> {
-        self.get_lid()
+        self.lid()
     }
 
     async fn lid_migrated(&self) -> bool {
@@ -40,7 +40,7 @@ impl Account for Client {
     }
 
     async fn group_mode(&self, group: &Jid) -> Option<AddressingMode> {
-        let metadata = self.groups().get_metadata(group).await.ok()?;
+        let metadata = crate::groups::group_metadata(self, group).await.ok()?;
         Some(metadata.addressing_mode)
     }
 }

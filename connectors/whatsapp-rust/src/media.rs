@@ -91,11 +91,8 @@ pub trait MediaFetch: Send + Sync {
 }
 
 impl MediaFetch for Client {
-    fn download(
-        &self,
-        source: &dyn Downloadable,
-    ) -> impl Future<Output = anyhow::Result<Vec<u8>>> + Send {
-        Client::download(self, source)
+    async fn download(&self, source: &dyn Downloadable) -> anyhow::Result<Vec<u8>> {
+        Ok(Client::download(self, source, Default::default()).await?)
     }
 }
 
@@ -161,19 +158,21 @@ pub async fn fetch(
 mod tests {
     use std::sync::Mutex;
 
-    use whatsapp_rust::waproto::buffa::MessageField;
+    use whatsapp_rust::waproto::protobuf::MessageField;
 
     use super::*;
     use whatsapp_rust::wacore::proto_helpers::MessageBuilderExt;
 
     fn image(mime: &str, length: Option<u64>) -> wa::Message {
-        wa::Message {
-            image_message: MessageField::some(wa::message::ImageMessage {
-                mimetype: Some(mime.into()),
-                file_length: length,
-                ..Default::default()
-            }),
-            ..Default::default()
+        {
+            let mut built = wa::Message::default();
+            built.image_message = MessageField::some({
+                let mut built = wa::message::ImageMessage::default();
+                built.mimetype = Some(mime.into());
+                built.file_length = length;
+                built
+            });
+            built
         }
     }
 
@@ -193,40 +192,48 @@ mod tests {
                 size_bytes: Some(10),
                 animated,
             };
-        let video = |gif: Option<bool>| wa::Message {
-            video_message: MessageField::some(wa::message::VideoMessage {
-                mimetype: Some("video/mp4".into()),
-                file_length: Some(10),
-                gif_playback: gif,
-                ..Default::default()
-            }),
-            ..Default::default()
+        let video = |gif: Option<bool>| {
+            let mut built = wa::Message::default();
+            built.video_message = MessageField::some({
+                let mut built = wa::message::VideoMessage::default();
+                built.mimetype = Some("video/mp4".into());
+                built.file_length = Some(10);
+                built.gif_playback = gif;
+                built
+            });
+            built
         };
-        let sticker = |animated: Option<bool>| wa::Message {
-            sticker_message: MessageField::some(wa::message::StickerMessage {
-                mimetype: Some("image/webp".into()),
-                file_length: Some(10),
-                is_animated: animated,
-                ..Default::default()
-            }),
-            ..Default::default()
+        let sticker = |animated: Option<bool>| {
+            let mut built = wa::Message::default();
+            built.sticker_message = MessageField::some({
+                let mut built = wa::message::StickerMessage::default();
+                built.mimetype = Some("image/webp".into());
+                built.file_length = Some(10);
+                built.is_animated = animated;
+                built
+            });
+            built
         };
-        let document = wa::Message {
-            document_message: MessageField::some(wa::message::DocumentMessage {
-                mimetype: Some("application/pdf".into()),
-                file_name: Some("a.pdf".into()),
-                file_length: Some(10),
-                ..Default::default()
-            }),
-            ..Default::default()
+        let document = {
+            let mut built = wa::Message::default();
+            built.document_message = MessageField::some({
+                let mut built = wa::message::DocumentMessage::default();
+                built.mimetype = Some("application/pdf".into());
+                built.file_name = Some("a.pdf".into());
+                built.file_length = Some(10);
+                built
+            });
+            built
         };
-        let audio = wa::Message {
-            audio_message: MessageField::some(wa::message::AudioMessage {
-                mimetype: Some("audio/ogg".into()),
-                file_length: Some(10),
-                ..Default::default()
-            }),
-            ..Default::default()
+        let audio = {
+            let mut built = wa::Message::default();
+            built.audio_message = MessageField::some({
+                let mut built = wa::message::AudioMessage::default();
+                built.mimetype = Some("audio/ogg".into());
+                built.file_length = Some(10);
+                built
+            });
+            built
         };
         let cases = [
             (

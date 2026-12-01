@@ -102,7 +102,9 @@ pub fn run(
             })
         },
     );
-    runtime.block_on(handle.shutdown());
+    if let Err(error) = runtime.block_on(handle.shutdown()).into_result() {
+        tracing::warn!(%error, "the WhatsApp session did not shut down cleanly");
+    }
     result
 }
 
@@ -174,7 +176,7 @@ fn drive(
         if !paired {
             screen.say("This session is linked already.");
         }
-        match client.get_pn() {
+        match client.pn() {
             Some(pn) => format!("Linked as +{}", pn.user),
             None => "Linked".to_owned(),
         }
@@ -242,7 +244,7 @@ async fn start(
     config: &Config,
     steps: mpsc::Sender<Step>,
 ) -> anyhow::Result<(BotHandle, Arc<Contacts>)> {
-    let store = SqliteStore::new(&config.session_database)
+    let store = SqliteStore::open(&config.session_database)
         .await
         .context("open the WhatsApp session store")?;
     let contacts = Arc::new(
@@ -285,8 +287,9 @@ async fn start(
                     // Off the event path: asking waits on WhatsApp.
                     tokio::spawn(async move {
                         let options = PairCodeOptions {
+                            phone_number: phone,
                             show_push_notification: true,
-                            ..PairCodeOptions::for_phone(phone)
+                            ..Default::default()
                         };
                         let _ = steps.send(match client.pair_with_code(options).await {
                             Ok(code) => Step::PairCode(code),
@@ -363,7 +366,7 @@ fn directory_groups<'a>(
             };
             (
                 bare_id(&group.id),
-                community::community_name(community, &group.subject),
+                community::community_name(community, group.subject.as_deref().unwrap_or_default()),
                 kind,
             )
         })
@@ -390,9 +393,7 @@ pub(crate) async fn account_chats(
     contacts: &Contacts,
     identity: &Identity,
 ) -> anyhow::Result<(Vec<DirectoryChat>, Option<String>)> {
-    let groups = client
-        .groups()
-        .get_participating()
+    let groups = crate::groups::participating_groups(client)
         .await
         .context("fetch the groups")?;
     let mut chats = directory_groups(groups.values());
@@ -534,14 +535,13 @@ mod tests {
 
     #[test]
     fn the_directory_lists_communities_and_titles_their_groups_under_them() {
-        let group =
-            |jid: &str, subject: &str, parent: Option<&str>, is_parent: bool| GroupMetadata {
-                id: jid.parse().unwrap(),
-                subject: subject.into(),
-                parent_group_jid: parent.map(|jid| jid.parse().unwrap()),
-                is_parent_group: is_parent,
-                ..GroupMetadata::default()
-            };
+        let group = |jid: &str, subject: &str, parent: Option<&str>, is_parent: bool| {
+            let mut group = GroupMetadata::new(jid.parse().unwrap());
+            group.subject = Some(subject.into());
+            group.parent_group_jid = parent.map(|jid| jid.parse().unwrap());
+            group.is_parent_group = is_parent;
+            group
+        };
         let groups = [
             group("9@g.us", "Neighbours", None, true),
             group("1@g.us", "Garden", Some("9@g.us"), false),

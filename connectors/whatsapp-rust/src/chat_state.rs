@@ -164,7 +164,7 @@ pub fn mute_call(until: i64, now_ms: i64) -> MuteCall {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use whatsapp_rust::chrono::DateTime;
+    use whatsapp_rust::Timestamp;
     use whatsapp_rust::types::events::{ArchiveUpdate, MuteUpdate, PinUpdate};
 
     const NOW_MS: i64 = 1_700_000_000_000;
@@ -177,8 +177,12 @@ mod tests {
         Event::PinUpdate(
             PinUpdate::builder()
                 .jid(jid(id))
-                .timestamp(DateTime::from_timestamp(1_700_000_000, 0).unwrap())
-                .action(Box::new(wa::sync_action_value::PinAction { pinned }))
+                .timestamp(Timestamp::from_secs(1_700_000_000).unwrap())
+                .action(Box::new({
+                    let mut built = wa::sync_action_value::PinAction::default();
+                    built.pinned = pinned;
+                    built
+                }))
                 .from_full_sync(from_full_sync)
                 .build(),
         )
@@ -188,11 +192,12 @@ mod tests {
         Event::MuteUpdate(
             MuteUpdate::builder()
                 .jid(jid("1555@s.whatsapp.net"))
-                .timestamp(DateTime::from_timestamp(1_700_000_000, 0).unwrap())
-                .action(Box::new(wa::sync_action_value::MuteAction {
-                    muted,
-                    mute_end_timestamp: end_ms,
-                    ..Default::default()
+                .timestamp(Timestamp::from_secs(1_700_000_000).unwrap())
+                .action(Box::new({
+                    let mut built = wa::sync_action_value::MuteAction::default();
+                    built.muted = muted;
+                    built.mute_end_timestamp = end_ms;
+                    built
                 }))
                 .from_full_sync(from_full_sync)
                 .build(),
@@ -203,10 +208,11 @@ mod tests {
         Event::ArchiveUpdate(
             ArchiveUpdate::builder()
                 .jid(jid("123@g.us"))
-                .timestamp(DateTime::from_timestamp(1_700_000_000, 0).unwrap())
-                .action(Box::new(wa::sync_action_value::ArchiveChatAction {
-                    archived,
-                    ..Default::default()
+                .timestamp(Timestamp::from_secs(1_700_000_000).unwrap())
+                .action(Box::new({
+                    let mut built = wa::sync_action_value::ArchiveChatAction::default();
+                    built.archived = archived;
+                    built
                 }))
                 .from_full_sync(from_full_sync)
                 .build(),
@@ -296,12 +302,13 @@ mod tests {
 
     #[test]
     fn history_sync_state_reads_either_mute_unit() {
-        let conversation = |pinned, archived, mute_end_time| wa::Conversation {
-            id: "1555@s.whatsapp.net".into(),
-            pinned,
-            archived,
-            mute_end_time,
-            ..Default::default()
+        let conversation = |pinned, archived, mute_end_time| {
+            let mut built = wa::Conversation::default();
+            built.id = "1555@s.whatsapp.net".into();
+            built.pinned = pinned;
+            built.archived = archived;
+            built.mute_end_time = mute_end_time;
+            built
         };
         let state = history_state(
             &conversation(Some(3), Some(true), Some(1_900_000_000_000)),

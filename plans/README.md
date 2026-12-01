@@ -2495,3 +2495,20 @@ From the 2026-10-22 remote-functions design:
     channel's `[C]` name in the connect snapshot: a channel's rename sends no
     event, so its topic was renamed only by a post's title, and `/resync`
     had no newer name to apply.
+- **whatsapp-rust 0.6 → 0.8.0 (2026-12-01).** Channel names never reached
+  the core: 0.6's newsletter queries leave declared variables out and
+  WhatsApp answers 400 (oxidezap/whatsapp-rust#1372, fixed by #1378 in
+  0.8.0), so `list_subscribed` and `get_metadata` always failed and both
+  live channel conversations had no title. Upgraded to v0.8.0 (`f326af66`;
+  diesel pin 2.3.11 → 2.4.0 with it). API moves: `client.pn()/lid()`;
+  `groups().fetch_metadata` + `resolve_participant_addresses` (our
+  `groups::group_metadata`), the full participating list through
+  `client.execute(GroupParticipatingIq)` (`groups::participating_groups`:
+  0.8's `list_participating` has no members); `pictures().lookup`;
+  `Timestamp` instead of chrono; `edit_message_raw` / `revoke_message_raw`
+  / `send_reaction_raw`; presence as one `ChatActivity`; the message timer
+  read with `get_ephemeral_expiration()` (it left `MessageInfo`); boxed
+  `LoggedOut` / `TemporaryBan` / group actions; non-exhaustive protobuf
+  and library structs built default-then-assign. 12 session-store
+  migrations run on first start (one rewrites data): back up the
+  `whatsapp-*` state directories before deploying.

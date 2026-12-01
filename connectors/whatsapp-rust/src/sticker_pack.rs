@@ -95,7 +95,7 @@ pub fn pack_zip(
             StickerInput::new(&sticker.webp).with_emojis(emojis)
         })
         .collect();
-    create_sticker_pack_zip(pack_id, &inputs, &prepared.cover)
+    Ok(create_sticker_pack_zip(pack_id, &inputs, &prepared.cover)?)
 }
 
 /// The pack message of an uploaded part.
@@ -107,12 +107,12 @@ pub fn pack_message(
     publisher: String,
 ) -> anyhow::Result<wa::Message> {
     let (zip_upload, thumbnail_upload) = uploads;
-    build_sticker_pack_message(
+    Ok(build_sticker_pack_message(
         zip,
         &zip_upload,
         &thumbnail_upload,
         StickerPackMetadata::new(pack_id, name, publisher),
-    )
+    )?)
 }
 
 /// Puts the chat's disappearing timer on a pack message, as on every part
@@ -192,11 +192,12 @@ mod tests {
 
     #[test]
     fn a_pack_in_a_disappearing_chat_disappears() {
-        let mut message = wa::Message {
-            sticker_pack_message: whatsapp_rust::waproto::buffa::MessageField::some(
+        let mut message = {
+            let mut built = wa::Message::default();
+            built.sticker_pack_message = whatsapp_rust::waproto::protobuf::MessageField::some(
                 wa::message::StickerPackMessage::default(),
-            ),
-            ..Default::default()
+            );
+            built
         };
         let timer = pb::DisappearingTimer {
             seconds: 86_400,

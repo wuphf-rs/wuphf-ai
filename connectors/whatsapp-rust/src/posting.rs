@@ -83,12 +83,14 @@ pub(crate) fn newsletter_posting(_role: Option<&NewsletterRole>) -> pb::ChatPost
 pub(crate) fn affects_posting(action: &GroupNotificationAction, own: &[String]) -> bool {
     match action {
         GroupNotificationAction::Announce | GroupNotificationAction::NotAnnounce => true,
-        GroupNotificationAction::Promote { participants }
-        | GroupNotificationAction::Demote { participants } => participants.iter().any(|member| {
-            std::iter::once(&member.jid)
-                .chain(member.phone_number.as_ref())
-                .any(|jid| own.iter().any(|user| *user == jid.user.as_str()))
-        }),
+        GroupNotificationAction::Promote { participants, .. }
+        | GroupNotificationAction::Demote { participants, .. } => {
+            participants.iter().any(|member| {
+                std::iter::once(&member.jid)
+                    .chain(member.phone_number.as_ref())
+                    .any(|jid| own.iter().any(|user| *user == jid.user.as_str()))
+            })
+        }
         _ => false,
     }
 }
@@ -103,7 +105,7 @@ pub(crate) async fn snapshot(client: &Client) -> Vec<pb::ChatUpdate> {
         ..Default::default()
     }];
     let own = own_users(client);
-    match client.groups().get_participating().await {
+    match crate::groups::participating_groups(client).await {
         Ok(groups) => {
             let names = group_names(groups.values());
             updates.extend(groups.values().map(|group| {
@@ -115,7 +117,10 @@ pub(crate) async fn snapshot(client: &Client) -> Vec<pb::ChatUpdate> {
                 });
                 pb::ChatUpdate {
                     chat_id: bare_id(&group.id),
-                    title: community::group_title(&group.subject, community.map(|(_, name)| name)),
+                    title: community::group_title(
+                        group.subject.as_deref().unwrap_or_default(),
+                        community.map(|(_, name)| name),
+                    ),
                     posting: Some(group_posting(group, &own)),
                     community: Some(community::reported(community)),
                     ..Default::default()
@@ -148,13 +153,18 @@ pub(crate) fn group_names<'a>(
     groups: impl Iterator<Item = &'a GroupMetadata>,
 ) -> HashMap<String, String> {
     groups
-        .map(|group| (bare_id(&group.id), group.subject.clone()))
+        .map(|group| {
+            (
+                bare_id(&group.id),
+                group.subject.clone().unwrap_or_default(),
+            )
+        })
         .collect()
 }
 
 /// A group's posting, read again after a notification that affects it.
 pub(crate) async fn group(client: &Client, group: &Jid) -> Option<pb::ChatUpdate> {
-    match client.groups().get_metadata(group).await {
+    match crate::groups::group_metadata(client, group).await {
         Ok(metadata) => Some(pb::ChatUpdate {
             chat_id: bare_id(group),
             posting: Some(group_posting(&metadata, &own_users(client))),
@@ -175,19 +185,14 @@ mod tests {
     };
 
     fn channel(name: &str) -> NewsletterMetadata {
-        NewsletterMetadata {
-            jid: "3@newsletter".parse().unwrap(),
-            name: name.into(),
-            description: None,
-            subscriber_count: 0,
-            verification: NewsletterVerification::Unverified,
-            state: NewsletterState::Active,
-            picture_url: None,
-            preview_url: None,
-            invite_code: None,
-            role: Some(NewsletterRole::Subscriber),
-            creation_time: None,
-        }
+        NewsletterMetadata::builder()
+            .jid("3@newsletter".parse().unwrap())
+            .name(name.into())
+            .subscriber_count(0)
+            .verification(NewsletterVerification::Unverified)
+            .state(NewsletterState::Active)
+            .role(NewsletterRole::Subscriber)
+            .build()
     }
 
     #[test]
@@ -200,20 +205,14 @@ mod tests {
     }
 
     fn metadata(announce: bool, me_admin: Option<bool>) -> GroupMetadata {
-        let mut metadata = GroupMetadata {
-            is_announcement: announce,
-            ..GroupMetadata::default()
-        };
+        let mut metadata = GroupMetadata::new("1@g.us".parse().unwrap());
+        metadata.is_announcement = announce;
         if let Some(admin) = me_admin {
-            metadata.participants.push(GroupParticipant {
-                jid: "55@lid".parse().unwrap(),
-                phone_number: None,
-                participant_type: if admin {
-                    ParticipantType::Admin
-                } else {
-                    Default::default()
-                },
-            });
+            let mut me = GroupParticipant::new("55@lid".parse().unwrap());
+            if admin {
+                me.participant_type = ParticipantType::Admin;
+            }
+            metadata.participants.push(me);
         }
         metadata
     }

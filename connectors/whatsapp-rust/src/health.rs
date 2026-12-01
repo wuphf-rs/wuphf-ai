@@ -63,7 +63,7 @@ fn connect_failure_text(reason: ConnectFailureReason) -> String {
 
 /// whatsmeow's `TemporaryBan.String()`.
 fn temporary_ban_text(ban: &TemporaryBan) -> String {
-    let seconds = ban.expire.num_seconds();
+    let seconds = i64::try_from(ban.expire.as_secs()).unwrap_or(i64::MAX);
     if seconds == 0 {
         return format!("You've been temporarily banned: {}", ban.code);
     }
@@ -106,7 +106,7 @@ impl Health {
 
 #[cfg(test)]
 mod tests {
-    use whatsapp_rust::chrono::Duration;
+    use std::time::Duration;
     use whatsapp_rust::types::events::{
         ClientOutdated, Connected, LoggedOut, StreamReplaced, TempBanReason,
     };
@@ -114,16 +114,18 @@ mod tests {
     use super::*;
 
     fn logged_out(on_connect: bool, reason: ConnectFailureReason) -> Event {
-        Event::LoggedOut(
+        Event::LoggedOut(Box::new(
             LoggedOut::builder()
                 .on_connect(on_connect)
                 .reason(reason)
                 .build(),
-        )
+        ))
     }
 
     fn ban(code: TempBanReason, expire: Duration) -> Event {
-        Event::TemporaryBan(TemporaryBan::builder().code(code).expire(expire).build())
+        Event::TemporaryBan(Box::new(
+            TemporaryBan::builder().code(code).expire(expire).build(),
+        ))
     }
 
     fn kind_of(event: &Event) -> Option<pb::NoticeKind> {
@@ -147,7 +149,7 @@ mod tests {
                 Some(AuthRequired),
             ),
             (
-                ban(TempBanReason::BlockedByUsers, Duration::hours(1)),
+                ban(TempBanReason::BlockedByUsers, Duration::from_secs(3600)),
                 Some(Degraded),
             ),
             (
@@ -186,7 +188,7 @@ mod tests {
     fn a_ban_reads_like_whatsmeow() {
         let (_, detail) = session_notice(&ban(
             TempBanReason::SentToTooManyPeople,
-            Duration::hours(24),
+            Duration::from_secs(24 * 3600),
         ))
         .unwrap();
         assert_eq!(
@@ -195,7 +197,7 @@ mod tests {
              don't have you in their address books. The ban expires in 24h0m0s"
         );
         let (_, detail) =
-            session_notice(&ban(TempBanReason::BlockedByUsers, Duration::zero())).unwrap();
+            session_notice(&ban(TempBanReason::BlockedByUsers, Duration::ZERO)).unwrap();
         assert_eq!(
             detail,
             "You've been temporarily banned: 102: too many people blocked you"
