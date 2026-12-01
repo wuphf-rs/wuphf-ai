@@ -397,7 +397,7 @@ pub(crate) async fn account_chats(
         .await
         .context("fetch the groups")?;
     let mut chats = directory_groups(groups.values());
-    let channels_failed = match client.newsletter().list_subscribed().await {
+    let channels_failed = match crate::channels::subscribed(client).await {
         Ok(channels) => {
             chats.extend(channels.into_iter().map(|channel| {
                 (
@@ -408,7 +408,7 @@ pub(crate) async fn account_chats(
             }));
             None
         }
-        Err(error) => Some(crate::errors::full(&error)),
+        Err(error) => Some(error.to_string()),
     };
     let saved = contacts
         .run(contacts::saved)

@@ -78,32 +78,31 @@ impl ChatTitles {
         }
     }
 
-    /// A channel's `[C] <name>`, from WhatsApp, reused for [`CHANNEL_TTL`]. A
-    /// failed lookup names nothing (logged); only a non-empty title is
-    /// cached.
+    /// A channel's `[C] <name>`, from WhatsApp, reused for [`CHANNEL_TTL`].
+    /// A miss reads every followed channel (the one query an Android client
+    /// can read, [`crate::channels`]) and keeps each one's title. A failed
+    /// lookup names nothing (logged); only a non-empty title is cached.
     async fn channel_title(&self, client: &Client, channel: &Jid) -> Option<String> {
         let key = channel.to_string();
         if let Some(title) = fresh(self.channels.lock().unwrap().get(&key), Instant::now()) {
             return Some(title);
         }
-        let metadata = match client.newsletter().get_metadata(channel).await {
-            Ok(metadata) => metadata,
+        let followed = match crate::channels::subscribed(client).await {
+            Ok(followed) => followed,
             Err(error) => {
                 // Logged in full: a failure here names the topic by its id.
-                warn!(
-                    error = crate::errors::full(&error),
-                    %channel,
-                    "could not look a WhatsApp channel's name up"
-                );
+                warn!(%error, %channel, "could not look a WhatsApp channel's name up");
                 return None;
             }
         };
-        let title = tagged("C", &metadata.name)?;
-        self.channels
-            .lock()
-            .unwrap()
-            .insert(key, (title.clone(), Instant::now()));
-        Some(title)
+        let now = Instant::now();
+        let mut cached = self.channels.lock().unwrap();
+        for followed in &followed {
+            if let Some(title) = tagged("C", &followed.name) {
+                cached.insert(followed.jid.to_string(), (title, now));
+            }
+        }
+        cached.get(&key).map(|(title, _)| title.clone())
     }
 
     /// A DM's title from the contacts table. `is_from_me` says the owner's

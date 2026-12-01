@@ -2512,3 +2512,14 @@ From the 2026-10-22 remote-functions design:
   and library structs built default-then-assign. 12 session-store
   migrations run on first start (one rewrites data): back up the
   `whatsapp-*` state directories before deploying.
+- **Channel names on the Android client: Argo (2026-12-01).** 0.8.0 still
+  named no channel: WhatsApp answers an Android client's MEX queries in
+  Argo (`<result format="argo">`, a binary GraphQL encoding), and
+  whatsapp-rust reads only JSON. The connector now sends the followed-channel
+  query itself (`mex.rs`) and reads either format (`channels.rs`); `argo.rs`
+  decodes Argo against a wire schema read off a captured answer (no field
+  names travel; WhatsApp sets the SelfDescribing header bit yet writes a
+  typed core). The snapshot, the chat list and the per-channel name lookup
+  all use that one query. Two fields were null in the sample (`picture`,
+  `handle`) and sit at their likely places; a channel that disagrees fails
+  with its bytes logged as hex, so the schema is corrected from one log line.

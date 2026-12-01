@@ -9,9 +9,10 @@ use std::collections::HashMap;
 use tracing::warn;
 use whatsapp_rust::client::Client;
 use whatsapp_rust::wacore::stanza::groups::GroupNotificationAction;
-use whatsapp_rust::{GroupMetadata, Jid, NewsletterMetadata, NewsletterRole, Server};
+use whatsapp_rust::{GroupMetadata, Jid, NewsletterRole, Server};
 use wuphf_proto::connector as pb;
 
+use crate::channels::Channel;
 use crate::community;
 use crate::names::tagged;
 use crate::normalize::bare_id;
@@ -132,16 +133,9 @@ pub(crate) async fn snapshot(client: &Client) -> Vec<pb::ChatUpdate> {
             "could not list WhatsApp groups for their posting rights"
         ),
     }
-    match client.newsletter().list_subscribed().await {
+    match crate::channels::subscribed(client).await {
         Ok(channels) => updates.extend(channels.iter().map(channel_update)),
-        Err(error) => {
-            warn!(
-                error = crate::errors::full(&error),
-                "could not list WhatsApp channels for their posting rights"
-            );
-            let answer = crate::mex_probe::subscribed_channels(client).await;
-            warn!(answer, "WhatsApp's raw answer to the channel list");
-        }
+        Err(error) => warn!(%error, "could not list WhatsApp channels for their posting rights"),
     }
     updates
 }
@@ -149,7 +143,7 @@ pub(crate) async fn snapshot(client: &Client) -> Vec<pb::ChatUpdate> {
 /// A followed channel as the connect snapshot reports it: what this account
 /// may do there and its name. A channel's rename sends no event, so the name
 /// riding here is what renames a renamed channel's topic, on each connect.
-fn channel_update(channel: &NewsletterMetadata) -> pb::ChatUpdate {
+fn channel_update(channel: &Channel) -> pb::ChatUpdate {
     pb::ChatUpdate {
         chat_id: bare_id(&channel.jid),
         title: tagged("C", &channel.name),
@@ -190,19 +184,14 @@ pub(crate) async fn group(client: &Client, group: &Jid) -> Option<pb::ChatUpdate
 #[cfg(test)]
 mod tests {
     use super::*;
-    use whatsapp_rust::{
-        GroupParticipant, NewsletterState, NewsletterVerification, ParticipantType,
-    };
+    use whatsapp_rust::{GroupParticipant, ParticipantType};
 
-    fn channel(name: &str) -> NewsletterMetadata {
-        NewsletterMetadata::builder()
-            .jid("3@newsletter".parse().unwrap())
-            .name(name.into())
-            .subscriber_count(0)
-            .verification(NewsletterVerification::Unverified)
-            .state(NewsletterState::Active)
-            .role(NewsletterRole::Subscriber)
-            .build()
+    fn channel(name: &str) -> Channel {
+        Channel {
+            jid: "3@newsletter".parse().unwrap(),
+            name: name.into(),
+            role: Some(NewsletterRole::Subscriber),
+        }
     }
 
     #[test]

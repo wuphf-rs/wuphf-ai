@@ -5,7 +5,9 @@
 
 mod active_window;
 mod addressing;
+mod argo;
 mod avatars;
+mod channels;
 mod chat_list;
 mod chat_state;
 mod chats;
@@ -22,7 +24,7 @@ mod identity;
 mod link;
 mod linking;
 mod media;
-mod mex_probe;
+mod mex;
 mod names;
 mod normalize;
 mod outbound;
