@@ -922,3 +922,22 @@ func TestHandleHistorySyncBatches(t *testing.T) {
 		}
 	}
 }
+
+func TestNormalizeChannelPostCarriesNoParticipant(t *testing.T) {
+	t.Parallel()
+	normalizer := NewNormalizer(make(chan *wuphfpb.ClientFrame), MediaCodec{}, stubNamer{}, nil, nil, nil)
+	channel := types.NewJID("120363181769002755", types.NewsletterServer)
+	event, ok, err := normalizer.normalize(context.Background(), &events.Message{
+		Info: types.MessageInfo{
+			MessageSource: types.MessageSource{Chat: channel, Sender: channel},
+			ID:            "wa-post",
+		},
+		Message: &waE2E.Message{Conversation: proto.String("news")},
+	})
+	if err != nil || !ok {
+		t.Fatalf("normalize() ok=%v err=%v", ok, err)
+	}
+	if event.Participant != nil {
+		t.Fatalf("participant = %q, want none on a channel post", event.GetParticipant())
+	}
+}

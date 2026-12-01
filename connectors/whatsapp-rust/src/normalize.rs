@@ -544,9 +544,11 @@ fn normalize(
             // title, and renames one still named with the raw id.
             chat_title,
             platform_message_id: info.id.to_string(),
-            // The participant labels every chat kind, not only groups: without
-            // it, a direct chat's two sides are indistinguishable on a mirror.
-            participant: Some(sender.clone()),
+            // The participant labels every chat kind but a channel: without it,
+            // a direct chat's two sides are indistinguishable on a mirror. A
+            // channel post's only author is the channel, already the thread's
+            // title, and a mirror labels nothing without a participant.
+            participant: (info.source.chat.server != Server::Newsletter).then(|| sender.clone()),
             sender,
             text: (!text.is_empty()).then_some(text),
             attachments: attachments.to_vec(),
@@ -947,6 +949,22 @@ mod tests {
             }
             other => panic!("expected a reaction, got {other:?}"),
         }
+    }
+
+    #[test]
+    fn a_channel_post_carries_no_participant() {
+        let mut info = info();
+        info.source.chat = "120363181769002755@newsletter".parse().unwrap();
+        info.source.sender = info.source.chat.clone();
+        let event = create(normalize(
+            &info,
+            &wa::Message::text("news"),
+            None,
+            &Names::default(),
+            &[],
+        ));
+        assert_eq!(event.participant, None);
+        assert_eq!(event.sender, "120363181769002755@newsletter");
     }
 
     #[test]

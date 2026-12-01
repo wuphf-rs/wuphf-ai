@@ -511,13 +511,16 @@ func (n Normalizer) normalize(ctx context.Context, message *events.Message) (*wu
 			event.ChatTitle = &title
 		}
 	}
-	// The participant is set for every chat kind, not only groups: mirror
+	// The participant is set for every chat kind but a channel: mirror
 	// targets label a message with its author only when a participant is
 	// present, and a direct chat shows both sides of the conversation, so
 	// without the label the account owner's messages and the peer's are
-	// indistinguishable on the mirror.
-	participant := sender
-	event.Participant = &participant
+	// indistinguishable on the mirror. A channel post's only author is the
+	// channel, already the thread's title.
+	if !isChannel(message.Info.Chat) {
+		participant := sender
+		event.Participant = &participant
+	}
 	if name := n.senderName(ctx, message); name != "" {
 		event.SenderName = &name
 	}
