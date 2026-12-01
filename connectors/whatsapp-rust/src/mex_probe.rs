@@ -14,6 +14,8 @@ use whatsapp_rust::{Jid, NodeBuilder, Server};
 
 /// How many payload bytes a description shows.
 const SHOWN_BYTES: usize = 160;
+/// How many payload bytes a description gives in full, as hex.
+const HEX_BYTES: usize = 64 * 1024;
 
 /// One MEX query, sent raw: the persisted query's id and its JSON variables.
 pub struct RawMexQuery {
@@ -68,7 +70,13 @@ pub fn describe(node: &NodeRef<'_>, depth: usize) -> String {
             );
         }
         Some(NodeContentRef::Bytes(bytes)) => {
-            let _ = write!(text, "> bytes len={}: {}", bytes.len(), shown(bytes));
+            let _ = write!(
+                text,
+                "> bytes len={}: {} hex={}",
+                bytes.len(),
+                shown(bytes),
+                hex(bytes)
+            );
         }
         Some(NodeContentRef::Nodes(children)) => {
             text.push('>');
@@ -77,6 +85,18 @@ pub fn describe(node: &NodeRef<'_>, depth: usize) -> String {
                 text.push_str(&describe(child, depth + 1));
             }
         }
+    }
+    text
+}
+
+/// Every byte, for decoding a binary answer offline, up to [`HEX_BYTES`].
+fn hex(bytes: &[u8]) -> String {
+    let mut text = String::with_capacity(bytes.len().min(HEX_BYTES) * 2);
+    for byte in bytes.iter().take(HEX_BYTES) {
+        let _ = write!(text, "{byte:02x}");
+    }
+    if bytes.len() > HEX_BYTES {
+        text.push('…');
     }
     text
 }
@@ -124,5 +144,6 @@ mod tests {
     fn bytes_are_escaped_and_cut() {
         assert_eq!(shown(b"{\"a\"\x00"), "{\\\"a\\\"\\x00");
         assert!(shown(&[b'x'; SHOWN_BYTES + 1]).ends_with('…'));
+        assert_eq!(hex(b"\x04\x9a\x01"), "049a01");
     }
 }
