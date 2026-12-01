@@ -11,7 +11,7 @@ use std::collections::HashMap;
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
-use tracing::debug;
+use tracing::warn;
 use whatsapp_rust::client::Client;
 use whatsapp_rust::types::message::MessageInfo;
 use whatsapp_rust::{Jid, Server};
@@ -79,7 +79,7 @@ impl ChatTitles {
     }
 
     /// A channel's `[C] <name>`, from WhatsApp, reused for [`CHANNEL_TTL`]. A
-    /// failed lookup names nothing (logged at debug); only a non-empty title is
+    /// failed lookup names nothing (logged); only a non-empty title is
     /// cached.
     async fn channel_title(&self, client: &Client, channel: &Jid) -> Option<String> {
         let key = channel.to_string();
@@ -89,7 +89,12 @@ impl ChatTitles {
         let metadata = match client.newsletter().get_metadata(channel).await {
             Ok(metadata) => metadata,
             Err(error) => {
-                debug!(%error, %channel, "could not look a WhatsApp channel's name up");
+                // Logged in full: a failure here names the topic by its id.
+                warn!(
+                    error = crate::errors::full(&error),
+                    %channel,
+                    "could not look a WhatsApp channel's name up"
+                );
                 return None;
             }
         };

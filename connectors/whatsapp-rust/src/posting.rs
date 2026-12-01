@@ -127,11 +127,17 @@ pub(crate) async fn snapshot(client: &Client) -> Vec<pb::ChatUpdate> {
                 }
             }));
         }
-        Err(error) => warn!(%error, "could not list WhatsApp groups for their posting rights"),
+        Err(error) => warn!(
+            error = crate::errors::full(&error),
+            "could not list WhatsApp groups for their posting rights"
+        ),
     }
     match client.newsletter().list_subscribed().await {
         Ok(channels) => updates.extend(channels.iter().map(channel_update)),
-        Err(error) => warn!(%error, "could not list WhatsApp channels for their posting rights"),
+        Err(error) => warn!(
+            error = crate::errors::full(&error),
+            "could not list WhatsApp channels for their posting rights"
+        ),
     }
     updates
 }

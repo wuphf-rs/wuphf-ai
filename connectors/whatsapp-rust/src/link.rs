@@ -408,7 +408,7 @@ pub(crate) async fn account_chats(
             }));
             None
         }
-        Err(error) => Some(error.to_string()),
+        Err(error) => Some(crate::errors::full(&error)),
     };
     let saved = contacts
         .run(contacts::saved)

@@ -15,6 +15,7 @@ mod config;
 mod contacts;
 mod device;
 mod disappearing;
+mod errors;
 mod groups;
 mod health;
 mod identity;
