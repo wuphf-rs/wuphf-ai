@@ -134,10 +134,14 @@ pub(crate) async fn snapshot(client: &Client) -> Vec<pb::ChatUpdate> {
     }
     match client.newsletter().list_subscribed().await {
         Ok(channels) => updates.extend(channels.iter().map(channel_update)),
-        Err(error) => warn!(
-            error = crate::errors::full(&error),
-            "could not list WhatsApp channels for their posting rights"
-        ),
+        Err(error) => {
+            warn!(
+                error = crate::errors::full(&error),
+                "could not list WhatsApp channels for their posting rights"
+            );
+            let answer = crate::mex_probe::subscribed_channels(client).await;
+            warn!(answer, "WhatsApp's raw answer to the channel list");
+        }
     }
     updates
 }
