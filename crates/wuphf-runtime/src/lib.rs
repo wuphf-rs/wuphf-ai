@@ -26,6 +26,7 @@ pub mod owner_send;
 pub mod plugin_settings;
 pub mod post_pages;
 pub mod settings_auth;
+pub mod startups;
 
 pub use observation::Observer;
 pub use owner_send::{OwnerMessageSender, OwnerSendError};

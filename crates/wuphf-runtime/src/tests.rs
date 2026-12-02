@@ -1668,3 +1668,35 @@ async fn a_reported_timer_reaches_the_whatsapp_send_over_grpc() {
     hub_task.abort();
     runtime_task.abort();
 }
+
+/// Each connector session that registers is reported for a startup notice,
+/// a reconnect included; a refused one is not.
+#[tokio::test]
+async fn hub_reports_each_registered_session() {
+    let (inbound, _inbound_rx) = mpsc::channel(8);
+    let (acknowledgements, _acknowledgements) = mpsc::channel(8);
+    let (failures, _failures) = mpsc::channel(8);
+    let (_dispatch_tx, dispatches) = mpsc::channel(8);
+    let channels = RuntimeChannels {
+        inbound,
+        acknowledgements,
+        failures,
+        dispatches,
+    };
+    let (startups, mut reported) = crate::startups::StartupNotices::recording();
+    let (hub, handle) = ConnectorHub::new(channels, registrations());
+    let hub_task = tokio::spawn(hub.with_startup_notices(startups).run());
+
+    let whatsapp = handle.connect(registrations()[0].clone()).await.unwrap();
+    // Refused while the first session is live.
+    assert!(handle.connect(registrations()[0].clone()).await.is_err());
+    drop(whatsapp);
+    let _again = handle.connect(registrations()[0].clone()).await.unwrap();
+
+    let started = crate::startups::Started::Connector(ConnectorId(WA.into()));
+    assert_eq!(reported.recv().await, Some(started.clone()));
+    assert_eq!(reported.recv().await, Some(started));
+    assert!(reported.try_recv().is_err());
+
+    hub_task.abort();
+}

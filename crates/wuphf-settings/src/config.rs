@@ -253,6 +253,10 @@ pub struct Configuration {
     /// the footer line under each mirrored post.
     #[serde(default)]
     pub channels: ChannelsConfig,
+    /// What the owner is told through the notice targets (`notify`), besides
+    /// trouble.
+    #[serde(default)]
+    pub notices: NoticesConfig,
     #[serde(default)]
     pub functions: FunctionsConfig,
     #[serde(default)]
@@ -312,6 +316,23 @@ impl Default for StoriesConfig {
 
 fn default_true() -> bool {
     true
+}
+
+/// `[notices]`: the owner's notices that are not about trouble.
+#[derive(Debug, Clone, Deserialize, Serialize, Describe)]
+pub struct NoticesConfig {
+    /// Tell the owner each time the core starts, and each time a connector or
+    /// function provider connects to it (every reconnect included), so a
+    /// restart or a deploy is seen to have come up.
+    #[serde(default = "default_true")]
+    #[botconf(runtime, title = "Startup notices")]
+    pub startups: bool,
+}
+
+impl Default for NoticesConfig {
+    fn default() -> Self {
+        Self { startups: true }
+    }
 }
 
 /// `[channels]` (plan 085): the reaction counts of a WhatsApp channel's posts

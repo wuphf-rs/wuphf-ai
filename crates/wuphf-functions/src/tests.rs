@@ -55,6 +55,14 @@ async fn start(config: FunctionsConfig) -> String {
 
 /// As [`start`], also returning the hub's handle.
 async fn start_with_handle(config: FunctionsConfig) -> (String, crate::FunctionHubHandle) {
+    start_with(config, |hub| hub).await
+}
+
+/// As [`start_with_handle`], with the hub changed by `configure` first.
+async fn start_with(
+    config: FunctionsConfig,
+    configure: impl FnOnce(FunctionHub) -> FunctionHub,
+) -> (String, crate::FunctionHubHandle) {
     let tokens: Vec<(String, String)> = config
         .providers
         .iter()
@@ -66,6 +74,7 @@ async fn start_with_handle(config: FunctionsConfig) -> (String, crate::FunctionH
         .collect();
     let functions = Arc::new(Functions::for_tests(config, &tokens));
     let (hub, handle) = FunctionHub::new(Arc::clone(&functions));
+    let hub = configure(hub);
     tokio::spawn(hub.run());
     let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
     let address = listener.local_addr().unwrap();
@@ -969,4 +978,31 @@ async fn a_withheld_function_fails_at_once_and_is_reported() {
             .unavailable_functions(Duration::from_secs(3600))
             .is_empty()
     );
+}
+
+#[tokio::test]
+async fn each_registered_provider_session_is_reported() {
+    let registered = Arc::new(std::sync::Mutex::new(Vec::<String>::new()));
+    let seen = Arc::clone(&registered);
+    let (uri, _) = start_with(
+        config(&[("first", &["test.*"]), ("second", &["test.*"])]),
+        move |hub| hub.with_on_register(move |id| seen.lock().unwrap().push(id.to_owned())),
+    )
+    .await;
+
+    let _first = Provider::connect(&uri, "first", &token("first"), vec![declare("test.echo")])
+        .await
+        .unwrap();
+    // Refused: not reported.
+    assert!(
+        Provider::connect(&uri, "second", &token("second"), vec![declare("test.echo")])
+            .await
+            .is_err()
+    );
+    // A reconnect is reported again.
+    let _again = Provider::connect(&uri, "first", &token("first"), vec![declare("test.echo")])
+        .await
+        .unwrap();
+
+    assert_eq!(*registered.lock().unwrap(), ["first", "first"]);
 }

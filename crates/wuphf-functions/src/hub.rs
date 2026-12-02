@@ -245,7 +245,12 @@ pub struct FunctionHub {
     running: HashMap<CallId, Running>,
     stats: HashMap<FunctionKey, Stats>,
     next_seq: u64,
+    /// Called with the provider id of each session that registers.
+    on_register: Option<OnRegister>,
 }
+
+/// What the hub calls when a provider session registers.
+pub type OnRegister = Box<dyn Fn(&str) + Send + Sync>;
 
 struct Session {
     seq: u64,
@@ -309,6 +314,7 @@ impl FunctionHub {
                 running: HashMap::new(),
                 stats: HashMap::new(),
                 next_seq: 0,
+                on_register: None,
             },
             FunctionHubHandle {
                 commands: commands_tx,
@@ -316,6 +322,13 @@ impl FunctionHub {
                 abandons: abandons_tx,
             },
         )
+    }
+
+    /// Call `on_register` with the provider id of each session that registers
+    /// (every reconnect included), e.g. to tell the owner.
+    pub fn with_on_register(mut self, on_register: impl Fn(&str) + Send + Sync + 'static) -> Self {
+        self.on_register = Some(Box::new(on_register));
+        self
     }
 
     /// Serve commands until every handle is dropped.
@@ -342,7 +355,13 @@ impl FunctionHub {
                 output,
                 reply,
             } => {
-                let _ = reply.send(self.register(provider_id, functions, tools, output));
+                let registered = self.register(provider_id.clone(), functions, tools, output);
+                if registered.is_ok()
+                    && let Some(on_register) = &self.on_register
+                {
+                    on_register(&provider_id);
+                }
+                let _ = reply.send(registered);
                 self.refresh_wiring();
             }
             Command::Invoke { call, reply } => {

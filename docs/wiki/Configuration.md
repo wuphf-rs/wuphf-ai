@@ -61,6 +61,16 @@ notify = ["telegram-main:telegram:user:704338780"]  # where notices go
 Keep `listen` on `127.0.0.1` unless connectors run on other hosts. In that
 case put it behind TLS or a VPN, and set `observer_token`.
 
+Besides trouble, the `notify` chats are told each time the core starts
+("🟢 wuphf core 0.3.0 started") and each time a connector or function provider
+connects ("🔌 telegram-main connected"), reconnects included. Turn that off
+with:
+
+```toml
+[notices]
+startups = false
+```
+
 Some chats take nothing from the bridge (plan 083). The connectors report
 them: WhatsApp Status (anything posted there would be a story to every
 contact), channels you don't own or admin, and admin-only groups where
@@ -395,8 +405,8 @@ chats = ["whatsapp-main:120363012345678901@g.us"]
 
 These change while everything runs, without a restart:
 
-- the core's `rules`, `notify`, `chats`, `chat_state`, `stories` and
-  `channels`;
+- the core's `rules`, `notify`, `chats`, `chat_state`, `stories`,
+  `channels` and `notices`;
 - each connector's runtime keys (`log_level`, `[rendering]`,
   `[sticker_metadata]`, `media_convert_timeout_ms`), under
   `connector_settings.<connector id>`;

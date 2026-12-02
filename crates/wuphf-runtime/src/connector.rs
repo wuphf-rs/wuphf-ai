@@ -1,4 +1,5 @@
 use crate::RuntimeChannels;
+use crate::startups::{Started, StartupNotices};
 use std::collections::HashMap;
 use thiserror::Error;
 use tokio::sync::{mpsc, oneshot};
@@ -70,6 +71,8 @@ pub struct ConnectorHub {
     assigned: HashMap<DispatchId, (ConnectorId, Dispatch)>,
     held: Vec<Dispatch>,
     next_session: u64,
+    /// Told of each session that registers; `None` tells no one.
+    startups: Option<StartupNotices>,
 }
 
 struct Session {
@@ -102,9 +105,17 @@ impl ConnectorHub {
                 assigned: HashMap::new(),
                 held: Vec::new(),
                 next_session: 0,
+                startups: None,
             },
             ConnectorHubHandle { connect_tx },
         )
+    }
+
+    /// Report each connector session that registers (every reconnect
+    /// included) to `startups`.
+    pub fn with_startup_notices(mut self, startups: StartupNotices) -> Self {
+        self.startups = Some(startups);
+        self
     }
 
     pub async fn run(mut self) {
@@ -168,6 +179,9 @@ impl ConnectorHub {
             }
         });
         let _ = request.result_tx.send(Ok(()));
+        if let Some(startups) = &self.startups {
+            startups.report(Started::Connector(connector_id.clone()));
+        }
 
         let unacknowledged: Vec<_> = self
             .assigned

@@ -726,6 +726,15 @@ keep_mirror_deletes = true
 # Default: 30.
 # counts_max_age_days = 30
 
+# What the owner is told through the notice targets (`notify`), besides trouble.
+[notices]
+
+# Tell the owner each time the core starts, and each time a connector or
+# function provider connects to it (every reconnect included), so a restart or a
+# deploy is seen to have come up.
+# Default: true.
+# startups = true
+
 # Remote functions (see docs/connector-protocol.md, "Remote functions").
 # Providers dial the core and serve named functions; connectors call them. A
 # call to a name no provider below may serve fails at once; a call to a servable

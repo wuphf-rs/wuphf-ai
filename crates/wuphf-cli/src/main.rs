@@ -3,6 +3,7 @@ use clap::{Parser, Subcommand};
 use std::collections::BTreeMap;
 use std::{path::PathBuf, sync::Arc, time::Duration};
 use tonic::transport::Server;
+use tonic::transport::server::TcpIncoming;
 use wuphf_core::Core;
 use wuphf_functions::{FunctionHub, GrpcFunctionService, GrpcProviderService};
 use wuphf_proto::connector as pb;
@@ -29,6 +30,7 @@ use wuphf_runtime::{
     plugin_settings::{GrpcPluginService, PluginSettings},
     post_pages::{DataPages, PostPages},
     settings_auth::settings_server,
+    startups::{Started, StartupNotices},
 };
 use wuphf_settings::{LiveRouting, WuphfSchema};
 
@@ -268,6 +270,12 @@ async fn serve(path: PathBuf) -> Result<()> {
     );
     // New releases are told to the owner through the notice targets.
     update::spawn_check(&configuration.updates, &path, runtime.owner_sender());
+    // So are the core's start and each connector or provider connecting,
+    // while notices.startups is on.
+    let startup_settings = Arc::clone(&settings);
+    let (startups, startup_task) = StartupNotices::spawn(runtime.owner_sender(), move || {
+        startup_settings.current().config.notices.startups
+    });
     // Plugins declare their settings with the observer token, which the
     // settings service treats as the owner; with none set, nothing is
     // accepted (as settings access is refused).
@@ -303,6 +311,10 @@ async fn serve(path: PathBuf) -> Result<()> {
         .map(str::to_owned)
         .collect();
     let (function_hub, function_handle) = FunctionHub::new(Arc::clone(&functions));
+    let provider_startups = startups.clone();
+    let function_hub = function_hub.with_on_register(move |provider| {
+        provider_startups.report(Started::Provider(provider.to_owned()));
+    });
     // The health checks (plan 079): what the stored problems pause is held
     // before anything is routed.
     let health = HealthMonitor::new(
@@ -341,6 +353,7 @@ async fn serve(path: PathBuf) -> Result<()> {
         ),
     );
     let (hub, handle) = ConnectorHub::new(channels, connectors);
+    let hub = hub.with_startup_notices(startups.clone());
     // Story copies expire 24 hours after the story was posted (plan 084),
     // when the owner turns stories.expire_copies on.
     let story_sender = runtime.owner_sender();
@@ -355,7 +368,15 @@ async fn serve(path: PathBuf) -> Result<()> {
     let resync_task = story_sender.spawn_title_resyncs(std::time::Duration::from_secs(3));
     let hub_task = tokio::spawn(hub.run());
     let function_task = tokio::spawn(function_hub.run());
+    // Bound before the core says it started, so a taken port fails the start
+    // instead of announcing it.
+    let incoming = TcpIncoming::new(configuration.listen, false, None)
+        .map_err(|error| anyhow::anyhow!(error))
+        .with_context(|| format!("listen on {}", configuration.listen))?;
     tracing::info!(listen = %configuration.listen, "wuphf connector gRPC server listening");
+    startups.report(Started::Core {
+        version: env!("CARGO_PKG_VERSION").to_owned(),
+    });
     let server = Server::builder()
         // Server-wide: also lets the core notice dead connector connections.
         .http2_keepalive_interval(Some(functions.keepalive_interval()))
@@ -383,7 +404,7 @@ async fn serve(path: PathBuf) -> Result<()> {
             function_handle,
             Arc::clone(&functions),
         )))
-        .serve(configuration.listen);
+        .serve_with_incoming(incoming);
     tokio::select! {
         result = server => result?,
         result = runtime_task => result??,
@@ -394,6 +415,7 @@ async fn serve(path: PathBuf) -> Result<()> {
     reaction_task.abort();
     resync_task.abort();
     function_task.abort();
+    startup_task.abort();
     Ok(())
 }
 

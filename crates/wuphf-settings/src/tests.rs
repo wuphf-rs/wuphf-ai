@@ -1811,6 +1811,7 @@ fn the_runtime_settings_are_the_described_ones() {
                 &crate::schema::DAYS,
                 false
             ),
+            ("notices.startups", Some("Startup notices"), &yes_no, false),
         ]
     );
     assert_eq!(
