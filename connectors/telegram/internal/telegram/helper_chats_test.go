@@ -102,6 +102,8 @@ func TestStrangerGetsNoReplyFromTheHelper(t *testing.T) {
 	f := newHelperChatsFixture(t, server)
 
 	f.handle(t, 1234, privateToHelper(10, 1234, "/wuphf"))
+	f.handle(t, 1234, privateToHelper(11, 1234, "/help"))
+	f.handle(t, 1234, privateToHelper(12, 1234, "/start"))
 
 	if len(server.Acts()) != 0 {
 		t.Fatal("a stranger's command reached Act")
