@@ -416,6 +416,52 @@ async fn fail_dispatch_removes_from_pending<S: Storage>(storage: S) {
 }
 
 #[tokio::test]
+async fn memory_has_conversations_once_one_is_stored() {
+    has_conversations_once_one_is_stored(InMemoryStorage::default()).await;
+}
+
+#[tokio::test]
+async fn sqlite_has_conversations_once_one_is_stored() {
+    let path = std::env::temp_dir().join(format!("wuphf-has-{}.sqlite", DispatchId::new()));
+    let url = format!("sqlite://{}", path.display());
+    has_conversations_once_one_is_stored(SqliteStorage::connect(&url).await.unwrap()).await;
+}
+
+/// Plan 093: the copy a backup writes opens as the database it was taken of.
+#[tokio::test]
+async fn sqlite_backup_copies_the_whole_database() {
+    let dir = std::env::temp_dir();
+    let path = dir.join(format!("wuphf-backup-{}.sqlite", DispatchId::new()));
+    let storage = SqliteStorage::connect(&format!("sqlite://{}", path.display()))
+        .await
+        .unwrap();
+    let stored = conversation(vec![EndpointId::new()]);
+    storage.put_conversation(stored.clone()).await.unwrap();
+
+    let copy = dir.join(format!("wuphf-backup-copy-{}.sqlite", DispatchId::new()));
+    storage.backup_to(&copy).await.unwrap();
+    let reopened = SqliteStorage::connect(&format!("sqlite://{}", copy.display()))
+        .await
+        .unwrap();
+    assert_eq!(
+        reopened.conversation(stored.id).await.unwrap(),
+        Some(stored)
+    );
+    // An existing file is never overwritten.
+    assert!(storage.backup_to(&copy).await.is_err());
+}
+
+/// Plan 093: an empty store has none; one stored conversation is enough.
+async fn has_conversations_once_one_is_stored<S: Storage>(storage: S) {
+    assert!(!storage.has_conversations().await.unwrap());
+    storage
+        .put_conversation(conversation(vec![EndpointId::new()]))
+        .await
+        .unwrap();
+    assert!(storage.has_conversations().await.unwrap());
+}
+
+#[tokio::test]
 async fn memory_conversation_endpoints_are_indexed_and_added_idempotently() {
     conversation_endpoints_are_indexed_and_added_idempotently(InMemoryStorage::default()).await;
 }

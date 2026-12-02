@@ -26,6 +26,7 @@ wuphf-runtime.workspace = true
 wuphf-settings.workspace = true
 wuphf-storage.workspace = true
 wuphf-update.workspace = true
+wuphf-watgbridge.workspace = true
 
 [dev-dependencies]
 tokio-stream.workspace = true

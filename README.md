@@ -13,7 +13,9 @@ pipes.
 
 New here? The [wiki](docs/wiki/Home.md) walks through setup, configuration,
 every component and operations. For a human-friendly tour, open
-[`docs/index.html`](docs/index.html).
+[`docs/index.html`](docs/index.html). Coming from watgbridge? `wuphf-server
+migrate-watgbridge` keeps your topics and message history
+([guide](docs/wiki/Migrating-from-watgbridge.md)).
 
 ## What works
 

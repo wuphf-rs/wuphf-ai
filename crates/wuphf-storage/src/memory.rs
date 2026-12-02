@@ -204,6 +204,10 @@ impl TopologyStore for InMemoryStorage {
         Ok(())
     }
 
+    async fn has_conversations(&self) -> StorageResult<bool> {
+        Ok(!self.state.read().await.conversations.is_empty())
+    }
+
     async fn conversation(
         &self,
         conversation_id: ConversationId,

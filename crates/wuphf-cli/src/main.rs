@@ -37,6 +37,7 @@ mod health;
 mod settings;
 mod setup;
 mod update;
+mod watgbridge;
 
 #[derive(Parser)]
 #[command(
@@ -132,6 +133,12 @@ enum Command {
     /// checksums, then restart the units that run them. Run it as the user
     /// that owns the binaries (root, for /usr/local/bin).
     Update(update::UpdateArguments),
+    /// Import a watgbridge database into a fresh wuphf database (plan 093):
+    /// its topics become conversations (kept, not opened again) and its
+    /// message pairs messages, so replies, edits and deletes of old messages
+    /// keep working. Backs the database up first; refused while a core runs
+    /// or when the database already bridges chats.
+    MigrateWatgbridge(watgbridge::MigrateArguments),
 }
 
 #[derive(Subcommand)]
@@ -200,6 +207,7 @@ async fn main() -> Result<()> {
             Ok(())
         }
         Command::Update(arguments) => update::run(arguments).await,
+        Command::MigrateWatgbridge(arguments) => watgbridge::run(arguments).await,
     }
 }
 

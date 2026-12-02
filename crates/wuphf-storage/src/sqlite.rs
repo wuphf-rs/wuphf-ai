@@ -40,6 +40,20 @@ impl SqliteStorage {
         Ok(Self { pool })
     }
 
+    /// Write a consistent copy of the whole database to `path`, which must not
+    /// exist yet (SQLite's `VACUUM INTO`). Taken before an import writes, so
+    /// a failed one can be undone by putting the copy back (plan 093).
+    pub async fn backup_to(&self, path: &std::path::Path) -> StorageResult<()> {
+        let path = path
+            .to_str()
+            .ok_or_else(|| StorageError::Identifier(format!("{} is not UTF-8", path.display())))?;
+        sqlx::query("VACUUM INTO ?")
+            .bind(path)
+            .execute(&self.pool)
+            .await?;
+        Ok(())
+    }
+
     /// The file a database URL names (`sqlite://wuphf.sqlite` is
     /// `wuphf.sqlite`); `None` for an in-memory database or a URL that does
     /// not parse.
@@ -223,6 +237,13 @@ impl TopologyStore for SqliteStorage {
         }
         transaction.commit().await?;
         Ok(())
+    }
+
+    async fn has_conversations(&self) -> StorageResult<bool> {
+        let any: Option<i64> = sqlx::query_scalar("SELECT 1 FROM conversations LIMIT 1")
+            .fetch_optional(&self.pool)
+            .await?;
+        Ok(any.is_some())
     }
 
     async fn conversation(

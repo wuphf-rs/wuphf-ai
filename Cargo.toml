@@ -12,6 +12,7 @@ members = [
   "crates/wuphf-tui",
   "crates/wuphf-connector",
   "crates/wuphf-update",
+  "crates/wuphf-watgbridge",
 ]
 # The whatsapp-rust connector is its own workspace (like the Go connectors are
 # separate Go modules): its session store links libsqlite3-sys 0.37 via diesel,
@@ -45,6 +46,8 @@ ratatui = "0.30"
 prost = "0.13"
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
+# Reads a watgbridge config.yaml (plan 093).
+serde_yaml = "0.9"
 sha2 = "0.11"
 sqlx = { version = "0.9", default-features = false, features = ["runtime-tokio", "sqlite", "migrate", "macros"] }
 thiserror = "2"
@@ -66,3 +69,4 @@ wuphf-runtime = { path = "crates/wuphf-runtime" }
 wuphf-settings = { path = "crates/wuphf-settings" }
 wuphf-storage = { path = "crates/wuphf-storage" }
 wuphf-update = { path = "crates/wuphf-update" }
+wuphf-watgbridge = { path = "crates/wuphf-watgbridge" }

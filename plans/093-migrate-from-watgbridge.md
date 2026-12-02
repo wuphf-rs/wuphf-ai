@@ -212,3 +212,32 @@ for the two keys it needs). The new crate has no dependency on the CLI.
 - Importing into a wuphf database that already has conversations.
 - Topic names from Telegram (watgbridge never stored them; the first title
   report renames anyway).
+
+## Notes (as built, 2026-12-02)
+
+- **Writes in place, after a backup**, not into a temporary file renamed
+  over the target. A "fresh" database may already hold settings (a setup or
+  panel run before the import), and a rename would lose them. The CLI takes
+  `SqliteStorage::backup_to` (`VACUUM INTO`, next to the database as
+  `<database>.before-watgbridge`) and on a failure says to put it back.
+  `TopologyStore::has_conversations` is the "fresh" check (both backends,
+  parity tests).
+- **No timestamps**: `message_receipts.receipt_time` is a different type in
+  each of watgbridge's three backends, and the Any driver reads none of them
+  portably. Every imported message has `timestamp_ms = 0`.
+- **One reader for three backends**: sqlx's Any driver (`any`, `postgres`,
+  `mysql` features on this crate only). `serde_yaml` reads the watgbridge
+  config. A YAML number (`port: 5432`) is taken as text.
+- watgbridge's Telegram group comes from `telegram.target_chat_id`, else the
+  group most topics are in. With `--db` and no config, the login database is
+  only read when `--wa-store` names it.
+- The guide is a wiki page (`docs/wiki/Migrating-from-watgbridge.md`),
+  linked from the sidebar and the README.
+- On the owner's database (28 topics, 690 pairs): 28 conversations (9
+  groups, 17 direct chats all under their LIDs, Status, Calls), 687
+  messages (3 stories skipped), 3,584 links. It took 0.6 s. A second run is
+  refused.
+- Both STOP conditions are covered by `crates/wuphf-watgbridge/tests/core.rs`
+  (through the real core) and pass: a phone-keyed DM moved to its LID keeps
+  its topic, and a Telegram reply to an imported message quotes its
+  WhatsApp copy.

@@ -120,6 +120,9 @@ pub trait TopologyStore: Send + Sync + 'static {
         &self,
         conversation_id: ConversationId,
     ) -> StorageResult<()>;
+    /// Whether any conversation is stored: an import refuses a database that
+    /// already bridges something (plan 093).
+    async fn has_conversations(&self) -> StorageResult<bool>;
 }
 
 /// Logical messages and their per-endpoint copies, plus inbound dedup and the
