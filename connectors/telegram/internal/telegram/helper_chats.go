@@ -12,26 +12,40 @@ import (
 	"github.com/rs/zerolog"
 )
 
-// HelperChats serves the settings panel in the helper bot's own private
-// chats. A user session's panel only obeys that account, so an owner who
-// bridges through another account opens the panel by messaging the helper
-// bot instead: there it is an ordinary bot panel with an inline keyboard, and
-// the core checks the sender against the connector's owner_ids like any
-// other panel actor.
+// HelperChats serves the bridge's commands through the helper bot, in its
+// private chats and in the groups it is in. A user session's panel only
+// obeys that account, so an owner who bridges through another account opens
+// the panel by messaging the helper bot, or by typing the command in a
+// bridged group the helper is in: there it is an ordinary bot panel with an
+// inline keyboard, in the forum topic the command was typed in, and the core
+// checks the sender against the connector's owner_ids like any other panel
+// actor. /help and /start answer the same owners.
 //
-// Only private chats count. The helper bot is not the bridge account: nothing
-// it receives is mirrored, and groups it happens to be in get no answer.
+// The helper bot is not the bridge account: nothing it receives is mirrored.
+// In a group it leaves the bridge account's own commands to the user session,
+// which takes them itself (see Panel), so a command is answered once.
 type HelperChats struct {
 	command string
 	logger  zerolog.Logger
 
 	mu     sync.RWMutex
 	client *botconf.Client
+	api    *tg.Client
 	panel  *render.BotPanel
 	names  map[string]bool
-	// hashes are the access hashes of the users who wrote to the helper, from
-	// their messages' entities, so replies and redraws address them properly.
-	hashes map[int64]int64
+	// bridge is the user session's account, whose commands in groups are the
+	// session's to answer; 0 until known.
+	bridge int64
+	// hashes are the access hashes of the users and channels that wrote to
+	// the helper, from their messages' entities, so replies and redraws
+	// address them properly.
+	hashes map[peerKey]int64
+}
+
+// peerKey names a user or a channel in hashes.
+type peerKey struct {
+	channel bool
+	id      int64
 }
 
 // NewHelperChats takes the panel command (without the slash).
@@ -39,7 +53,7 @@ func NewHelperChats(command string, logger zerolog.Logger) *HelperChats {
 	return &HelperChats{
 		command: command,
 		logger:  logger.With().Str("component", "helper-panel").Logger(),
-		hashes:  map[int64]int64{},
+		hashes:  map[peerKey]int64{},
 	}
 }
 
@@ -48,110 +62,172 @@ func NewHelperChats(command string, logger zerolog.Logger) *HelperChats {
 // a command may be addressed to (/wuphf@<username>). Until then messages and
 // presses are not taken.
 func (h *HelperChats) start(client *botconf.Client, api *tg.Client, username string) {
-	panel := render.NewBotPanel(client, api, render.WithPeerResolver(h.resolvePeer))
+	panel := render.NewBotPanel(client, api, render.WithPeerResolver(h.resolvePeer), render.WithContext(helperContext))
 	h.mu.Lock()
 	defer h.mu.Unlock()
-	h.client, h.panel = client, panel
+	h.client, h.api, h.panel = client, api, panel
 	h.names = map[string]bool{}
 	if username != "" {
 		h.names[strings.ToLower(username)] = true
 	}
 }
 
-func (h *HelperChats) state() (*botconf.Client, *render.BotPanel, map[string]bool) {
-	h.mu.RLock()
-	defer h.mu.RUnlock()
-	return h.client, h.panel, h.names
+// setBridge names the user session's account, whose own commands in groups
+// the helper leaves to that session.
+func (h *HelperChats) setBridge(account int64) {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	h.bridge = account
 }
 
-// HandleMessage takes a private message to the helper bot: the panel command,
-// or an answer to a question the panel asked. It returns false for anything
-// else, which the helper then ignores.
+type helperState struct {
+	client *botconf.Client
+	api    *tg.Client
+	panel  *render.BotPanel
+	names  map[string]bool
+	bridge int64
+}
+
+func (h *HelperChats) state() helperState {
+	h.mu.RLock()
+	defer h.mu.RUnlock()
+	return helperState{client: h.client, api: h.api, panel: h.panel, names: h.names, bridge: h.bridge}
+}
+
+// helperContext names a group command's chat and topic for the core, as the
+// bridge session reports them, so the panel opens on a page about a mirror
+// topic. A private chat with the helper is no chat of the bridge's: no
+// context.
+func helperContext(peer tg.InputPeerClass, topic int) *botconf.Context {
+	if _, private := peer.(*tg.InputPeerUser); private {
+		return nil
+	}
+	return panelContext(peer, topic)
+}
+
+// HandleMessage takes a message to the helper bot: a command (the panel's,
+// /help or /start), or an answer to a question the panel asked. It returns
+// false for anything else, which the helper then ignores.
 func (h *HelperChats) HandleMessage(ctx context.Context, entities tg.Entities, class tg.MessageClass) (bool, error) {
 	message, ok := class.(*tg.Message)
 	if !ok || message.Out {
 		return false, nil
 	}
-	chat, private := message.PeerID.(*tg.PeerUser)
-	if !private {
+	state := h.state()
+	if state.panel == nil {
 		return false, nil
 	}
-	client, panel, names := h.state()
-	if panel == nil {
+	sender, private, ok := helperSender(message)
+	if !ok || (!private && sender == state.bridge) {
 		return false, nil
 	}
-	h.remember(entities, chat.UserID)
-	peer, err := h.resolvePeer(chat)
+	h.remember(entities, message.PeerID)
+	h.remember(entities, &tg.PeerUser{UserID: sender})
+	peer, err := h.resolvePeer(message.PeerID)
 	if err != nil {
 		return false, err
 	}
 	ctx, cancel := context.WithTimeout(ctx, panelCallTimeout)
 	defer cancel()
 
-	args, isCommand := matchCommand(message.Message, h.command, names)
-	if !isCommand {
-		return panel.HandleMessage(ctx, peer, message)
+	args, isCommand := matchCommand(message.Message, h.command, state.names)
+	info, isInfo := infoText(message.Message, h.command, state.names)
+	if !isCommand && !isInfo {
+		return state.panel.HandleMessage(ctx, peer, message)
 	}
 	// Ask the core first, so someone who is not an owner gets no reply at
 	// all rather than an error message from the bot.
-	if err := probe(ctx, client, chat.UserID); err != nil {
+	if err := probe(ctx, state.client, sender); err != nil {
 		if errors.Is(err, botconf.ErrPermissionDenied) {
-			h.logger.Info().Int64("user", chat.UserID).Msg("panel command to the helper bot from someone not in owner_ids; ignored")
+			h.logger.Info().Int64("user", sender).Msg("command to the helper bot from someone not in owner_ids; ignored")
 			return true, nil
 		}
 		return true, err
 	}
-	return true, panel.Command(ctx, peer, chat.UserID, message.ID, args)
+	if isInfo {
+		return true, sendInfo(ctx, state.api, peer, message, info)
+	}
+	if private {
+		return true, state.panel.Command(ctx, peer, sender, message.ID, args)
+	}
+	// In a group the panel answers the command's topic (General: none), and
+	// the command goes, as the bridge session's own panel does.
+	topic, _ := topicRootID(message)
+	if err := state.panel.Command(ctx, peer, sender, topic, args); err != nil {
+		return true, err
+	}
+	deleteMessages(ctx, state.api, peer, message.ID)
+	return true, nil
 }
 
-// HandleCallback takes a press of a button on a panel in the helper bot's
-// private chats. It returns false for presses it does not own, which the
-// helper answers silently.
-func (h *HelperChats) HandleCallback(ctx context.Context, entities tg.Entities, update *tg.UpdateBotCallbackQuery) (bool, error) {
-	chat, private := update.Peer.(*tg.PeerUser)
-	if !private {
-		return false, nil
+// helperSender is who sent a message to the helper and whether it is a
+// private chat; false for a message from no user (a channel post, an
+// anonymous admin).
+func helperSender(message *tg.Message) (int64, bool, bool) {
+	if chat, private := message.PeerID.(*tg.PeerUser); private {
+		return chat.UserID, true, true
 	}
-	_, panel, _ := h.state()
+	if from, ok := message.FromID.(*tg.PeerUser); ok {
+		return from.UserID, false, true
+	}
+	return 0, false, false
+}
+
+// HandleCallback takes a press of a button on a panel the helper bot drew,
+// in a private chat or a group. It returns false for presses it does not
+// own, which the helper answers silently.
+func (h *HelperChats) HandleCallback(ctx context.Context, entities tg.Entities, update *tg.UpdateBotCallbackQuery) (bool, error) {
+	panel := h.state().panel
 	if panel == nil {
 		return false, nil
 	}
-	h.remember(entities, chat.UserID)
+	h.remember(entities, update.Peer)
+	h.remember(entities, &tg.PeerUser{UserID: update.UserID})
 	ctx, cancel := context.WithTimeout(ctx, panelCallTimeout)
 	defer cancel()
 	return panel.HandleCallback(ctx, update)
 }
 
-// remember records user's access hash when the update's entities carry it.
-func (h *HelperChats) remember(entities tg.Entities, user int64) {
-	found, ok := entities.Users[user]
-	if !ok || found.AccessHash == 0 {
+// remember records peer's access hash when the update's entities carry it.
+func (h *HelperChats) remember(entities tg.Entities, peer tg.PeerClass) {
+	var key peerKey
+	var hash int64
+	switch peer := peer.(type) {
+	case *tg.PeerUser:
+		found, ok := entities.Users[peer.UserID]
+		if !ok {
+			return
+		}
+		key, hash = peerKey{id: peer.UserID}, found.AccessHash
+	case *tg.PeerChannel:
+		found, ok := entities.Channels[peer.ChannelID]
+		if !ok {
+			return
+		}
+		key, hash = peerKey{channel: true, id: peer.ChannelID}, found.AccessHash
+	default:
+		return
+	}
+	if hash == 0 {
 		return
 	}
 	h.mu.Lock()
 	defer h.mu.Unlock()
-	h.hashes[user] = found.AccessHash
+	h.hashes[key] = hash
 }
 
-// resolvePeer addresses a private chat with the access hash its user's
-// messages carried, else a zero hash, which Telegram accepts from a bot for a
-// user who has written to it.
+// resolvePeer addresses a chat with the access hash its messages carried,
+// else a zero hash, which Telegram accepts from a bot for a user who has
+// written to it.
 func (h *HelperChats) resolvePeer(peer tg.PeerClass) (tg.InputPeerClass, error) {
-	user, ok := peer.(*tg.PeerUser)
-	if !ok {
-		return render.ZeroHashPeer(peer)
-	}
 	h.mu.RLock()
 	defer h.mu.RUnlock()
-	return &tg.InputPeerUser{UserID: user.UserID, AccessHash: h.hashes[user.UserID]}, nil
-}
-
-// helperCommands advertises the panel command in the helper bot's command
-// menu for private chats.
-func helperCommands(command string) *tg.BotsSetBotCommandsRequest {
-	return &tg.BotsSetBotCommandsRequest{
-		Scope:    &tg.BotCommandScopeUsers{},
-		LangCode: "",
-		Commands: []tg.BotCommand{{Command: command, Description: "Open the wuphf settings"}},
+	switch peer := peer.(type) {
+	case *tg.PeerUser:
+		return &tg.InputPeerUser{UserID: peer.UserID, AccessHash: h.hashes[peerKey{id: peer.UserID}]}, nil
+	case *tg.PeerChannel:
+		return &tg.InputPeerChannel{ChannelID: peer.ChannelID, AccessHash: h.hashes[peerKey{channel: true, id: peer.ChannelID}]}, nil
+	default:
+		return render.ZeroHashPeer(peer)
 	}
 }

@@ -115,13 +115,35 @@ Without a helper bot, or when the trip through it fails (inline bots
 forbidden in a group, a timeout), the panel is sent as text with numbered
 options; replying with a number presses one.
 
-**Messaging the helper bot.** When the bridge runs on an account that is not
-yours, open the panel by sending `/wuphf` to the helper bot in a private chat
-from your own account. There it is an ordinary bot panel with an inline
-keyboard, and the core obeys you if your Telegram user id is in `owner_ids`;
-anyone else gets no reply. The helper lists the command in its menu for
-private chats. It ignores groups it is in, and nothing it receives is
+**Through the helper bot.** When the bridge runs on an account that is not
+yours, send `/wuphf` from your own account to the helper bot in a private
+chat, or type it in a bridged group the helper bot is in (its General topic
+or any other). There it is an ordinary bot panel with an inline keyboard, in
+the topic you typed in, and the core obeys you if your Telegram user id is in
+`owner_ids`; anyone else gets no reply. In a group the helper needs privacy
+mode off (@BotFather → `/setprivacy` → Disable) or to be an admin to see a
+plain `/wuphf`; `/wuphf@<helper bot>` reaches it either way. It leaves the
+bridge account's own commands to the user session, and nothing it receives is
 mirrored: it is not the bridge account.
+
+## Commands
+
+Every command answers owners only (`owner_ids`) and is never mirrored:
+
+- `/wuphf` — the settings panel (above).
+- `/help` — the list of commands.
+- `/start` — that wuphf is up, with the connector's version and uptime, then
+  the list.
+- In a mirror topic: `/status`, `/post`, `/resync` (read by the core) and
+  `/pack` (a reply to a sticker).
+
+The bot that serves them (the session itself when it is a bot, else the
+helper bot) registers them in its command menu, so they show up when you type
+`/`: `/wuphf`, `/help` and `/start` in private chats, and the topic commands
+as well for group admins. A user session answers its own account's `/help`
+and `/start` in groups, or addressed to the helper bot (`/help@<helper bot>`);
+a plain `/start` in a private chat is left alone, as it is likely meant for
+that chat's bot.
 
 ## Sticker labels
 

@@ -47,6 +47,8 @@ type panelFront interface {
 	open(ctx context.Context, peer tg.InputPeerClass, actor int64, replyTo int, args string) error
 	// message takes msg as an answer to a pending question.
 	message(ctx context.Context, peer tg.InputPeerClass, msg *tg.Message) (bool, error)
+	// info answers message, a /help or /start from actor in peer, with text.
+	info(ctx context.Context, peer tg.InputPeerClass, actor int64, message *tg.Message, text string) error
 	// api is the session's API, to delete the command once handled.
 	api() *tg.Client
 }
@@ -122,12 +124,13 @@ func (p *Panel) state() (panelFront, int64, map[string]bool) {
 	return p.front, p.self, p.names
 }
 
-// Take implements PanelRouter: it takes the panel command, whoever sends it,
-// and answers to the panel's pending questions.
+// Take implements PanelRouter: it takes the panel command and /help and
+// /start, whoever sends them, and answers to the panel's pending questions.
 func (p *Panel) Take(ctx context.Context, _ tg.Entities, message *tg.Message) bool {
 	front, self, names := p.state()
 	args, isCommand := matchCommand(message.Message, p.command, names)
-	if !isCommand && front == nil {
+	info, isInfo := p.matchInfo(front, message, names)
+	if !isCommand && !isInfo && front == nil {
 		return false
 	}
 	ctx, cancel := context.WithTimeout(ctx, panelCallTimeout)
@@ -135,12 +138,12 @@ func (p *Panel) Take(ctx context.Context, _ tg.Entities, message *tg.Message) bo
 
 	peer, err := p.peers.InputPeer(ctx, formatPeer(message.PeerID))
 	if err != nil {
-		if isCommand {
+		if isCommand || isInfo {
 			p.logger.Warn().Err(err).Msg("cannot address the chat of a panel command")
 		}
-		return isCommand
+		return isCommand || isInfo
 	}
-	if !isCommand {
+	if !isCommand && !isInfo {
 		taken, err := front.message(ctx, peer, message)
 		if err != nil {
 			p.logger.Warn().Err(err).Msg("settings panel answer failed")
@@ -154,6 +157,12 @@ func (p *Panel) Take(ctx context.Context, _ tg.Entities, message *tg.Message) bo
 		// command is still never mirrored.
 		return true
 	}
+	if isInfo {
+		if err := front.info(ctx, peer, actor, message, info); err != nil && !errors.Is(err, botconf.ErrPermissionDenied) {
+			p.logger.Warn().Err(err).Msg("could not answer /help or /start")
+		}
+		return true
+	}
 	replyTo, _ := topicRootID(message)
 	if err := front.open(ctx, peer, actor, replyTo, args); err != nil {
 		if errors.Is(err, botconf.ErrPermissionDenied) {
@@ -165,6 +174,28 @@ func (p *Panel) Take(ctx context.Context, _ tg.Entities, message *tg.Message) bo
 	}
 	deleteMessages(ctx, front.api(), peer, message.ID)
 	return true
+}
+
+// matchInfo is the answer to message when it is a /help or /start the
+// session takes. A bot's are all its own. A user account takes them only
+// addressed to one of its names (/help@<helper bot>) or typed in a group: in
+// a private chat a plain /start is likely meant for that chat's bot, and the
+// account must still be able to talk to bots.
+func (p *Panel) matchInfo(front panelFront, message *tg.Message, names map[string]bool) (string, bool) {
+	text, ok := infoText(message.Message, p.command, names)
+	if !ok {
+		return "", false
+	}
+	if _, bot := front.(*botFront); bot {
+		return text, true
+	}
+	if _, private := message.PeerID.(*tg.PeerUser); !private {
+		return text, true
+	}
+	if _, plain := infoText(message.Message, p.command, nil); plain {
+		return "", false
+	}
+	return text, true
 }
 
 // HandleCallback handles a press of a bot session's panel button. It returns
@@ -276,6 +307,13 @@ func (f *botFront) message(ctx context.Context, peer tg.InputPeerClass, msg *tg.
 	return f.panel.HandleMessage(ctx, peer, msg)
 }
 
+func (f *botFront) info(ctx context.Context, peer tg.InputPeerClass, actor int64, message *tg.Message, text string) error {
+	if err := probe(ctx, f.client, actor); err != nil {
+		return err
+	}
+	return sendInfo(ctx, f.tgAPI, peer, message, text)
+}
+
 // userFront draws the panel through a user session, which only its own
 // account drives.
 type userFront struct {
@@ -300,6 +338,18 @@ func (f *userFront) open(ctx context.Context, peer tg.InputPeerClass, actor int6
 
 func (f *userFront) message(ctx context.Context, peer tg.InputPeerClass, msg *tg.Message) (bool, error) {
 	return f.inline.HandleMessage(ctx, peer, msg)
+}
+
+// info answers the account's own /help or /start, as the account; anyone
+// else's is the helper bot's to answer (see HelperChats).
+func (f *userFront) info(ctx context.Context, peer tg.InputPeerClass, actor int64, message *tg.Message, text string) error {
+	if actor != f.self {
+		return botconf.ErrPermissionDenied
+	}
+	if err := probe(ctx, f.client, actor); err != nil {
+		return err
+	}
+	return sendInfo(ctx, f.tgAPI, peer, message, text)
 }
 
 // deleteMessages removes messages in peer, best effort: an account cannot

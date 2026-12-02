@@ -141,8 +141,11 @@ func (c Connector) Run(ctx context.Context) error {
 	group, ctx := errgroup.WithContext(ctx)
 	helperReady := make(chan *gotd.Client, 1)
 	var helperOnce sync.Once
-	startHelper := func() {
+	startHelper := func(bridge int64) {
 		helperOnce.Do(func() {
+			// Before the helper reads anything: the bridge account's own
+			// commands in groups are the user session's to answer.
+			chats.setBridge(bridge)
 			group.Go(func() error { return c.runHelper(ctx, panel, stickers, buttons, chats, panelClient, helperReady) })
 		})
 	}
@@ -186,7 +189,7 @@ func (c Connector) serve(
 	stickers *InlineStickers,
 	panelClient *botconf.Client,
 	helperReady <-chan *gotd.Client,
-	startHelper func(),
+	startHelper func(bridge int64),
 	bridge func(ctx context.Context, self *tg.User) error,
 ) error {
 	if err := c.authenticate(ctx, client); err != nil {
@@ -209,6 +212,10 @@ func (c Connector) serve(
 	session := panelSession{self: self.ID, names: []string{self.Username}}
 	if self.Bot {
 		panel.startBot(panelClient, client.API(), session)
+		// Best effort: the commands still work when the menu cannot be set.
+		if err := setCommandMenus(ctx, client.API(), c.cfg.Panel.CommandName()); err != nil {
+			c.logger.Debug().Err(err).Msg("could not set the bot's command menu")
+		}
 		if c.credentials.PanelBotToken != "" {
 			c.logger.Info().Msg("the session is a bot, so it shows the settings panel itself; the panel bot token is not used")
 		}
@@ -220,7 +227,7 @@ func (c Connector) serve(
 		case c.cfg.Panel.SessionFile == "":
 			c.logger.Warn().Msg("a panel bot token is set but panel.session_file is not; the settings panel stays text")
 		default:
-			startHelper()
+			startHelper(self.ID)
 			go c.attachHelper(ctx, client.API(), panel, stickers, panelClient, session, helperReady)
 		}
 	}
@@ -320,8 +327,8 @@ func resolveHelperBot(ctx context.Context, api *tg.Client, helper *tg.User) (tg.
 
 // runHelper runs the helper bot a user session shows the settings panel
 // through: it answers the panel's inline queries and its button presses, and
-// serves the panel to owners in its own private chats. Once logged in it
-// hands itself to the main session over ready.
+// serves the bridge commands to owners in its private chats and in groups.
+// Once logged in it hands itself to the main session over ready.
 func (c Connector) runHelper(ctx context.Context, panel *Panel, stickers *InlineStickers, buttons *ReadButtons, chats *HelperChats, panelClient *botconf.Client, ready chan<- *gotd.Client) error {
 	var helper *gotd.Client
 	dispatcher := newHelperDispatcher(panel, stickers, buttons, chats, func() *tg.Client { return helper.API() })
@@ -339,11 +346,11 @@ func (c Connector) runHelper(ctx context.Context, panel *Panel, stickers *Inline
 		}
 		chats.start(panelClient, helper.API(), helperSelf.Username)
 		// Best effort: the command still works when the menu cannot be set.
-		if _, err := helper.API().BotsSetBotCommands(ctx, helperCommands(c.cfg.Panel.CommandName())); err != nil {
+		if err := setCommandMenus(ctx, helper.API(), c.cfg.Panel.CommandName()); err != nil {
 			c.logger.Debug().Err(err).Msg("could not set the helper bot's command menu")
 		}
 		c.logger.Info().Str("helper", helperSelf.Username).Str("command", "/"+c.cfg.Panel.CommandName()).
-			Msg("Telegram panel helper bot connected; owners can message it the command privately")
+			Msg("Telegram panel helper bot connected; owners can message it the command privately or in a group it is in")
 		ready <- helper
 		<-ctx.Done()
 		return ctx.Err()
@@ -354,13 +361,19 @@ func (c Connector) runHelper(ctx context.Context, panel *Panel, stickers *Inline
 // inline queries and presses first, then the inline stickers' queries.
 // Anything else typed after @<helper bot> gets nothing, and every other press
 // (a sticker's label button among them) is answered silently, since an
-// unanswered press leaves the client spinning. Private messages and presses
-// in the helper's own chats go to chats (when set); nothing the helper
-// receives is mirrored.
+// unanswered press leaves the client spinning. Messages and presses in the
+// helper's private chats and groups go to chats (when set); nothing the
+// helper receives is mirrored.
 func newHelperDispatcher(panel *Panel, stickers *InlineStickers, buttons *ReadButtons, chats *HelperChats, api func() *tg.Client) tg.UpdateDispatcher {
 	dispatcher := tg.NewUpdateDispatcher()
 	if chats != nil {
 		dispatcher.OnNewMessage(func(ctx context.Context, entities tg.Entities, update *tg.UpdateNewMessage) error {
+			_, err := chats.HandleMessage(ctx, entities, update.Message)
+			return err
+		})
+		// Supergroups (forums among them) deliver their messages as channel
+		// updates.
+		dispatcher.OnNewChannelMessage(func(ctx context.Context, entities tg.Entities, update *tg.UpdateNewChannelMessage) error {
 			_, err := chats.HandleMessage(ctx, entities, update.Message)
 			return err
 		})
