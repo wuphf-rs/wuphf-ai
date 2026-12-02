@@ -38,6 +38,14 @@ type Panel struct {
 	front panelFront
 	self  int64
 	names map[string]bool
+	// helper serves owners on other accounts than a user session's (see
+	// useHelper); nil when unset.
+	helper ownerPanels
+}
+
+// ownerPanels opens the panel for an owner the session cannot act as.
+type ownerPanels interface {
+	OpenFor(ctx context.Context, chat tg.PeerClass, topic int, owner int64) error
 }
 
 // panelFront is how a session kind shows the panel.
@@ -82,9 +90,31 @@ func (p *Panel) startBot(client *botconf.Client, api *tg.Client, session panelSe
 }
 
 // startUser draws the panel through a user session; inline is the renderer,
-// with or without a helper bot.
-func (p *Panel) startUser(client *botconf.Client, api *tg.Client, inline *render.InlinePanel, session panelSession) {
-	p.start(&userFront{client: client, tgAPI: api, inline: inline, self: session.self}, session)
+// through the helper bot when helper is set.
+func (p *Panel) startUser(client *botconf.Client, api *tg.Client, inline *render.InlinePanel, helper bool, session panelSession) {
+	p.start(&userFront{client: client, tgAPI: api, inline: inline, self: session.self, helper: helper}, session)
+}
+
+// useHelper lets owners on other accounts than a user session's use the
+// panel through the helper bot (HelperChats): a user session only acts as
+// its own account, which is not assumed to be the owner's.
+func (p *Panel) useHelper(helper ownerPanels) {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	p.helper = helper
+}
+
+// servedByHelper says whether actor's panel is the helper bot's to show: a
+// user session serves only its own account.
+func (p *Panel) servedByHelper(front panelFront, actor, self int64) bool {
+	_, user := front.(*userFront)
+	return user && actor != self && p.helperPanels() != nil
+}
+
+func (p *Panel) helperPanels() ownerPanels {
+	p.mu.RLock()
+	defer p.mu.RUnlock()
+	return p.helper
 }
 
 func (p *Panel) start(front panelFront, session panelSession) {
@@ -163,6 +193,17 @@ func (p *Panel) Take(ctx context.Context, _ tg.Entities, message *tg.Message) bo
 		}
 		return true
 	}
+	if p.servedByHelper(front, actor, self) {
+		// An owner on another account. In a group the helper bot answers
+		// the command from its own update; in a private chat with the bridge
+		// account it opens the panel in its own chat with them.
+		if _, private := message.PeerID.(*tg.PeerUser); private {
+			if err := p.helperPanels().OpenFor(ctx, message.PeerID, 0, actor); err != nil && !errors.Is(err, botconf.ErrPermissionDenied) {
+				p.logger.Warn().Err(err).Msg("could not open the settings panel through the helper bot")
+			}
+		}
+		return true
+	}
 	replyTo, _ := topicRootID(message)
 	if err := front.open(ctx, peer, actor, replyTo, args); err != nil {
 		if errors.Is(err, botconf.ErrPermissionDenied) {
@@ -177,10 +218,10 @@ func (p *Panel) Take(ctx context.Context, _ tg.Entities, message *tg.Message) bo
 }
 
 // matchInfo is the answer to message when it is a /help or /start the
-// session takes. A bot's are all its own. A user account takes them only
-// addressed to one of its names (/help@<helper bot>) or typed in a group: in
-// a private chat a plain /start is likely meant for that chat's bot, and the
-// account must still be able to talk to bots.
+// session takes. A bot's are all its own. A user account leaves its own plain
+// /start or /help in a private chat alone, as it is likely meant for that
+// chat's bot and the account must still be able to talk to bots; it takes the
+// rest (a group's, one written to it, one addressed to /help@<helper bot>).
 func (p *Panel) matchInfo(front panelFront, message *tg.Message, names map[string]bool) (string, bool) {
 	text, ok := infoText(message.Message, p.command, names)
 	if !ok {
@@ -189,7 +230,7 @@ func (p *Panel) matchInfo(front panelFront, message *tg.Message, names map[strin
 	if _, bot := front.(*botFront); bot {
 		return text, true
 	}
-	if _, private := message.PeerID.(*tg.PeerUser); !private {
+	if _, private := message.PeerID.(*tg.PeerUser); !private || !message.Out {
 		return text, true
 	}
 	if _, plain := infoText(message.Message, p.command, nil); plain {
@@ -321,6 +362,9 @@ type userFront struct {
 	tgAPI  *tg.Client
 	inline *render.InlinePanel
 	self   int64
+	// helper: panels go through the helper bot, which also serves owners on
+	// other accounts in groups.
+	helper bool
 }
 
 func (f *userFront) api() *tg.Client { return f.tgAPI }
@@ -340,10 +384,12 @@ func (f *userFront) message(ctx context.Context, peer tg.InputPeerClass, msg *tg
 	return f.inline.HandleMessage(ctx, peer, msg)
 }
 
-// info answers the account's own /help or /start, as the account; anyone
-// else's is the helper bot's to answer (see HelperChats).
+// info answers an owner's /help or /start, as the account. In a group the
+// helper bot answers owners on other accounts from its own update (see
+// HelperChats), so the account answers only its own there, unless there is
+// no helper bot.
 func (f *userFront) info(ctx context.Context, peer tg.InputPeerClass, actor int64, message *tg.Message, text string) error {
-	if actor != f.self {
+	if _, private := message.PeerID.(*tg.PeerUser); actor != f.self && f.helper && !private {
 		return botconf.ErrPermissionDenied
 	}
 	if err := probe(ctx, f.client, actor); err != nil {

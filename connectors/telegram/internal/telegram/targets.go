@@ -182,6 +182,25 @@ func parseChatID(chatID string) (kind string, id int64, err error) {
 	return parts[1], id, nil
 }
 
+// peerOf is the peer a chat id (telegram:<kind>:<id>) names, the inverse of
+// formatPeer.
+func peerOf(chatID string) (tg.PeerClass, error) {
+	kind, id, err := parseChatID(chatID)
+	if err != nil {
+		return nil, err
+	}
+	switch kind {
+	case "user":
+		return &tg.PeerUser{UserID: id}, nil
+	case "chat":
+		return &tg.PeerChat{ChatID: id}, nil
+	case "channel":
+		return &tg.PeerChannel{ChannelID: id}, nil
+	default:
+		return nil, fmt.Errorf("unknown Telegram chat kind in %q", chatID)
+	}
+}
+
 // accessHash returns the recorded hash for a user or channel. On a miss, a bot
 // session looks the hash up and records it, falling back to zero when it
 // cannot (see UseBotAddressing). For a user session the error is deliberately

@@ -36,9 +36,11 @@ func panelContext(peer tg.InputPeerClass, topic int) *botconf.Context {
 }
 
 // OpenFor opens the panel in the chat (and topic) the core names, for actor
-// (an owner id), as if they had typed the panel command there.
+// (an owner id), as if they had typed the panel command there. A user
+// session acts only as its own account, so another owner's panel goes
+// through the helper bot.
 func (p *Panel) OpenFor(ctx context.Context, chatID, thread, actor string) error {
-	front, _, _ := p.state()
+	front, self, _ := p.state()
 	if front == nil {
 		return errors.New("the settings panel has not started")
 	}
@@ -51,6 +53,13 @@ func (p *Panel) OpenFor(ctx context.Context, chatID, thread, actor string) error
 		if topic, err = strconv.Atoi(thread); err != nil {
 			return coreclient.Permanent(fmt.Errorf("invalid Telegram topic %q: %w", thread, err))
 		}
+	}
+	if p.servedByHelper(front, user, self) {
+		chat, err := peerOf(chatID)
+		if err != nil {
+			return coreclient.Permanent(err)
+		}
+		return p.helperPanels().OpenFor(ctx, chat, topic, user)
 	}
 	peer, err := p.peers.InputPeer(ctx, chatID)
 	if err != nil {

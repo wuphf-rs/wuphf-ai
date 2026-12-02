@@ -108,8 +108,10 @@ runs as a second client in the same process. To set it up:
 2. Give the connector its token in `panel_bot_token` or
    `WUPHF_TELEGRAM_PANEL_BOT_TOKEN`, and a `[panel] session_file` for its
    session.
-3. Add the user session's own account id to the core's `owner_ids` for this
-   connector: in a user session, only the account itself drives its panel.
+3. List your own Telegram account in the core's `owner_ids` for this
+   connector (and the bridge account too, if you want it to drive its own
+   panel). The user session is not assumed to be your account: it only acts
+   as itself, and every other owner is served by the helper bot.
 
 Without a helper bot, or when the trip through it fails (inline bots
 forbidden in a group, a timeout), the panel is sent as text with numbered
@@ -117,8 +119,11 @@ options; replying with a number presses one.
 
 **Through the helper bot.** When the bridge runs on an account that is not
 yours, send `/wuphf` from your own account to the helper bot in a private
-chat, or type it in a bridged group the helper bot is in (its General topic
-or any other). There it is an ordinary bot panel with an inline keyboard, in
+chat, type it in a bridged group the helper bot is in (its General topic
+or any other), or send it to the bridge account privately (the panel then
+opens in your chat with the helper bot, which you must have started). A panel
+the core opens for you, such as a `/status` post's preview, comes from the
+helper bot too. There it is an ordinary bot panel with an inline keyboard, in
 the topic you typed in, and the core obeys you if your Telegram user id is in
 `owner_ids`; anyone else gets no reply. In a group the helper needs privacy
 mode off (@BotFather → `/setprivacy` → Disable) or to be an admin to see a
@@ -140,10 +145,12 @@ Every command answers owners only (`owner_ids`) and is never mirrored:
 The bot that serves them (the session itself when it is a bot, else the
 helper bot) registers them in its command menu, so they show up when you type
 `/`: `/wuphf`, `/help` and `/start` in private chats, and the topic commands
-as well for group admins. A user session answers its own account's `/help`
-and `/start` in groups, or addressed to the helper bot (`/help@<helper bot>`);
-a plain `/start` in a private chat is left alone, as it is likely meant for
-that chat's bot.
+as well for group admins. In a group, the helper bot answers owners on other
+accounts and the user session answers the bridge account (or every owner, when
+there is no helper bot). An owner writing `/help` or `/start` to the bridge
+account privately gets the answer from it. The bridge account's own plain
+`/start` in a private chat is left alone, as it is likely meant for that
+chat's bot.
 
 ## Sticker labels
 

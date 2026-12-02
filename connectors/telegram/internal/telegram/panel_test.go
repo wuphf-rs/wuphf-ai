@@ -150,7 +150,7 @@ func userFixture(t *testing.T, server *settingstest.Server, helper *helperBot) p
 	} else {
 		inline = render.NewInlinePanel(client, api, *helper, &tg.InputUser{UserID: 7, AccessHash: 9}, testSelf)
 	}
-	f.panel.startUser(client, api, inline, panelSession{self: testSelf})
+	f.panel.startUser(client, api, inline, helper != nil, panelSession{self: testSelf})
 	return f
 }
 

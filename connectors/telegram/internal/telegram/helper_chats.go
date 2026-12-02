@@ -117,11 +117,13 @@ func (h *HelperChats) HandleMessage(ctx context.Context, entities tg.Entities, c
 	if state.panel == nil {
 		return false, nil
 	}
+	// Any message teaches the chat's access hash, for panels opened there
+	// later (OpenFor).
+	h.remember(entities, message.PeerID)
 	sender, private, ok := helperSender(message)
 	if !ok || (!private && sender == state.bridge) {
 		return false, nil
 	}
-	h.remember(entities, message.PeerID)
 	h.remember(entities, &tg.PeerUser{UserID: sender})
 	peer, err := h.resolvePeer(message.PeerID)
 	if err != nil {
@@ -158,6 +160,38 @@ func (h *HelperChats) HandleMessage(ctx context.Context, entities tg.Entities, c
 	}
 	deleteMessages(ctx, state.api, peer, message.ID)
 	return true, nil
+}
+
+// errHelperNotStarted is OpenFor before the helper bot has logged in, or
+// with no helper bot at all.
+var errHelperNotStarted = errors.New("the settings panel's helper bot has not started")
+
+// OpenFor opens the panel for owner on the user session's behalf, as the
+// helper's bot panel: in chat (a peer as the bridge session names it) and
+// topic, or, for a private chat with the bridge account, in the owner's
+// private chat with the helper (which they must have started). The user
+// session only acts as its own account, so an owner on another account is
+// served here: the core opening a panel for them (a post's preview), or
+// their panel command in a private chat with the bridge account. The core
+// is asked first, so someone not allowed gets nothing.
+func (h *HelperChats) OpenFor(ctx context.Context, chat tg.PeerClass, topic int, owner int64) error {
+	state := h.state()
+	if state.panel == nil {
+		return errHelperNotStarted
+	}
+	if _, private := chat.(*tg.PeerUser); private {
+		chat, topic = &tg.PeerUser{UserID: owner}, 0
+	}
+	peer, err := h.resolvePeer(chat)
+	if err != nil {
+		return err
+	}
+	ctx, cancel := context.WithTimeout(ctx, panelCallTimeout)
+	defer cancel()
+	if err := probe(ctx, state.client, owner); err != nil {
+		return err
+	}
+	return state.panel.Command(ctx, peer, owner, topic, "")
 }
 
 // helperSender is who sent a message to the helper and whether it is a

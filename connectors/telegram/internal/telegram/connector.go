@@ -106,6 +106,9 @@ func (c Connector) Run(ctx context.Context) error {
 	stickers.onInlineSent(buttons.inlineSent)
 	// Owners can also open the panel by messaging the helper bot privately.
 	chats := NewHelperChats(c.cfg.Panel.CommandName(), c.logger)
+	// The user session acts only as its own account, which is not assumed to
+	// be the owner's: the helper bot serves owners on other accounts.
+	panel.useHelper(chats)
 	reactions := NewReactions(peers, c.logger)
 	// `/pack` replies send a sticker's whole set (plan 090).
 	packs := NewStickerPacks(peers, codec, c.logger)
@@ -221,7 +224,7 @@ func (c Connector) serve(
 		}
 	} else {
 		// Text panels until the helper bot (if any) is up.
-		panel.startUser(panelClient, client.API(), render.NewInlinePanel(panelClient, client.API(), nil, nil, self.ID, render.WithInlineContext(panelContext)), session)
+		panel.startUser(panelClient, client.API(), render.NewInlinePanel(panelClient, client.API(), nil, nil, self.ID, render.WithInlineContext(panelContext)), false, session)
 		switch {
 		case c.credentials.PanelBotToken == "":
 		case c.cfg.Panel.SessionFile == "":
@@ -293,7 +296,7 @@ func (c Connector) attachHelper(ctx context.Context, api *tg.Client, panel *Pane
 		c.logger.Warn().Err(err).Msg("settings panel: the user session cannot reach the helper bot; panels stay text")
 		return
 	}
-	panel.startUser(panelClient, api, render.NewInlinePanel(panelClient, api, helper, botUser, session.self, render.WithInlineContext(panelContext)), session)
+	panel.startUser(panelClient, api, render.NewInlinePanel(panelClient, api, helper, botUser, session.self, render.WithInlineContext(panelContext)), true, session)
 	panel.addNames(helperSelf.Username)
 	stickers.attach(api, helper.API(), botUser, session.self)
 	stickers.attachDC(func(ctx context.Context, dc int, call func(*tg.Client) error) error {

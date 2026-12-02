@@ -92,9 +92,10 @@ log_level = "info"
 
 # The settings panel, opened with a command (/wuphf by default): the core's
 # settings with buttons. The core only obeys the Telegram user ids listed in its
-# [[connectors]].owner_ids for this connector; for a user session that is the
-# session's own account id. The command is never mirrored, whoever sends it.
-# Read once at startup.
+# [[connectors]].owner_ids for this connector: list your own account there. A
+# user session is not assumed to be it; owners on other accounts are served by
+# the helper bot. The command is never mirrored, whoever sends it. Read once at
+# startup.
 [panel]
 
 # The command that opens the panel, without the slash: 1 to 32 lowercase
