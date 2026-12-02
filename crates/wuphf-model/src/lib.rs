@@ -24,6 +24,7 @@
 //! [`connector`], [`message`], [`dispatch`], [`chat`], [`health`]) and re-exported
 //! flatly, so callers continue to refer to everything as `wuphf_model::Type`.
 
+mod call;
 mod chat;
 mod chat_directory;
 mod chat_settings;
@@ -36,6 +37,7 @@ mod observation;
 mod routing;
 mod token;
 
+pub use call::*;
 pub use chat::*;
 pub use chat_directory::*;
 pub use chat_settings::*;

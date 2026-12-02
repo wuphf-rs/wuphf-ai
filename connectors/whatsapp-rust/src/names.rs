@@ -49,6 +49,15 @@ pub struct ChatTitles {
 /// connector's title TTL: a renamed channel is picked up after that.
 const CHANNEL_TTL: Duration = Duration::from_secs(5 * 60);
 
+/// The story feed's title (plan 094), the same in the Go connector.
+pub const STATUS_TITLE: &str = "📢 Status";
+
+/// The title of a broadcast chat: the story feed's, and none for a broadcast
+/// list (its messages go to each person's direct chat).
+pub fn broadcast_title(chat: &Jid) -> Option<String> {
+    crate::posting::is_status_broadcast(chat).then(|| STATUS_TITLE.to_owned())
+}
+
 impl ChatTitles {
     pub fn new(groups: Arc<GroupDirectory>, contacts: Arc<Contacts>) -> Self {
         Self {
@@ -74,6 +83,7 @@ impl ChatTitles {
             Server::Group => self.groups.identity(client, &chat).await?.0,
             Server::Pn | Server::Lid => self.dm_title(client, &chat, info.source.is_from_me).await,
             Server::Newsletter => self.channel_title(client, &chat).await,
+            Server::Broadcast => broadcast_title(&chat),
             _ => None,
         }
     }
@@ -226,6 +236,14 @@ mod tests {
             ..Default::default()
         };
         assert_eq!(format_person_name("1555", &first_only), "1555");
+    }
+
+    #[test]
+    fn the_story_feed_is_titled_and_a_broadcast_list_is_not() {
+        let status: Jid = "status@broadcast".parse().unwrap();
+        assert_eq!(broadcast_title(&status).as_deref(), Some("📢 Status"));
+        let list: Jid = "1234567890@broadcast".parse().unwrap();
+        assert_eq!(broadcast_title(&list), None);
     }
 
     #[test]

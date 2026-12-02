@@ -17,7 +17,10 @@ use std::collections::HashMap;
 use std::collections::hash_map::Entry;
 use std::sync::Arc;
 
-use wuphf_model::{Action, Conversation, ConversationId, Dispatch, EndpointId, MessageId, Target};
+use wuphf_model::{
+    Action, CALLS_TITLE, Conversation, ConversationId, Dispatch, EndpointId, MessageId, Target,
+    is_core_chat,
+};
 use wuphf_storage::{MessageStore, Storage, StorageError, TopologyStore};
 
 use crate::{Core, CoreError, RoutingConfig};
@@ -60,6 +63,21 @@ where
         dispatch: Dispatch,
         policies: &mut HashMap<ConversationId, Option<(Conversation, SourcePolicy)>>,
     ) -> Result<Screened, CoreError> {
+        // A chat the core owns (plan 094's Calls chat) is not on the platform:
+        // nothing goes there, and a message the owner typed for it is refused.
+        if is_core_chat(&dispatch.to.address.chat_id) && dispatch.to.address.thread_id.is_none() {
+            return match &dispatch.action {
+                Action::Send { message, .. }
+                | Action::Edit { message, .. }
+                | Action::Post { message } => {
+                    let reason = format!("Not sent: {CALLS_TITLE} is receive-only.");
+                    Ok(Screened::Refused(
+                        self.refusal_for(message.id, &dispatch, reason).await?,
+                    ))
+                }
+                _ => Ok(Screened::Dropped),
+            };
+        }
         if !matches!(
             dispatch.action,
             Action::Send { .. }

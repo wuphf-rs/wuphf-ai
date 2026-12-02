@@ -11,6 +11,10 @@ import (
 	"google.golang.org/protobuf/proto"
 )
 
+// statusTitle names the story feed's mirror topic (plan 094), the same in the
+// Rust connector.
+const statusTitle = "📢 Status"
+
 // isStatusBroadcast reports whether chat is WhatsApp's story feed. A send to
 // it is posted as a story to every contact the status privacy allows, so the
 // sender never does that for a dispatch (plan 083): the core keeps the chat

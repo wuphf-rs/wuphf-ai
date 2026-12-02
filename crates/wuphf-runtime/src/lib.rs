@@ -325,6 +325,18 @@ where
             );
             Ok(Vec::new())
         }
+        InboundWork::Call { connector_id, call } => {
+            let (call_id, phase) = (call.call_id.clone(), call.phase);
+            let outcome = core.ingest_call(connector_id.clone(), call).await?;
+            debug!(
+                connector = %connector_id.0,
+                call_id,
+                ?phase,
+                ?outcome,
+                "call reported",
+            );
+            Ok(outcome.dispatches().to_vec())
+        }
     }
 }
 

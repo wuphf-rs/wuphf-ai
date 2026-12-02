@@ -80,6 +80,21 @@ fn keys(problems: &[Problem]) -> Vec<&str> {
 }
 
 #[test]
+fn the_calls_chat_named_as_a_source_is_not_probed() {
+    let named = mirror(ChatFilter::Only {
+        chats: vec![
+            ChatAddress::new(SOURCE, None),
+            ChatAddress::new(wuphf_model::CALLS_CHAT_ID, None),
+        ],
+    });
+    let targets = probe_targets(&[named]);
+    assert_eq!(
+        targets.get(&id(WA)).unwrap().iter().collect::<Vec<_>>(),
+        [SOURCE]
+    );
+}
+
+#[test]
 fn probe_targets_are_destinations_and_named_sources() {
     let everything = mirror(ChatFilter::All);
     let named = Rule {

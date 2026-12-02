@@ -360,6 +360,7 @@ mod tests {
     fn message() -> Message {
         Message {
             sticker_pack: None,
+            call: None,
             id: MessageId::new(),
             conversation_id: ConversationId::new(),
             author_id: "alice".into(),

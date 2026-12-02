@@ -156,6 +156,19 @@ connection dies silently; the SDKs keep retrying with backoff until then.
   it fails; a lister returns an error while the account cannot be read, since
   an empty list forgets every chat. A Telegram bot lists nothing (it cannot
   read its dialogs).
+- `CallEvent` (plan 094) — an incoming call to the account: `call_id` (the
+  same for every phase of one call), the caller's canonical `caller_id`,
+  optional `caller_name` (only a real name, never the bare number) and
+  `caller_phone` (E.164 digits), a group call's `group_chat_id`, `video`,
+  `timestamp_ms` and `phase`: `CALL_PHASE_RINGING` (an offer, or a group
+  call's offer notice), `_ENDED` (terminated: hung up or rang out),
+  `_MISSED` (never rang: replayed from the offline queue),
+  `_ANSWERED_ELSEWHERE` / `_DECLINED_ELSEWHERE` (another device of the
+  account settled it). Report what the platform said and keep no per-call
+  state: the core posts a note in the connector's Calls chat (`calls`,
+  titled `📞 Calls`, a core-owned chat that goes through the rules like any
+  other and is never sent to), edits it with the first outcome, and reads an
+  end with no outcome as missed. Leave out calls the account placed itself.
 - `Acknowledgement` — echoes the `dispatch_id`, supplies the resulting native
   `platform_message_id`, and sets `thread_id` only when the dispatch provisioned
   a new thread.

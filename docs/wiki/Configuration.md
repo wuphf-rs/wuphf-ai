@@ -87,6 +87,15 @@ expire_copies = false  # delete mirror copies 24 h after a story was posted
 To skip one person's stories, set `stories = false` in a `[chats]` block
 naming their direct chat.
 
+Calls (plan 094): an incoming WhatsApp call posts a note in a `📞 Calls`
+topic ("📞 Bob is calling", 📹 for video, "in [G] Family" for a group
+call), edited once the call settles: missed, answered on another device, or
+declined on another device. The caller's name links to their topic when
+there is one. The topic belongs to the `calls` chat of each WhatsApp
+connector, which a `many-to-one` rule mirrors like any chat; leave it out
+with `except_chats = ["whatsapp-main:calls"]`. It takes nothing from you.
+The Status topic is named `📢 Status`.
+
 Channels (plan 085): every followed channel mirrors into its own topic,
 which takes nothing from you. A channel you own or admin takes posts like
 Status does: `/post` or `/post!` in its topic (or "📢 Write a post" in

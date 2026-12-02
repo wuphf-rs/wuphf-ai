@@ -425,7 +425,43 @@ message ClientFrame {
     ChatListEvent chat_list = 16;
     ReadRequestEvent read_request = 17;
     ChatPresenceEvent chat_presence = 18;
+    CallEvent call = 19;
   }
+}
+
+// Where an incoming call is (plan 094). The connector only names what the
+// platform reported; the core decides what the owner reads (a ring ended
+// without an outcome is a missed call).
+enum CallPhase {
+  CALL_PHASE_UNSPECIFIED = 0;
+  // An offer is ringing (a group call's offer notice too).
+  CALL_PHASE_RINGING = 1;
+  // The call was terminated: the caller hung up, or it rang out.
+  CALL_PHASE_ENDED = 2;
+  // A call that never rang here: an offer replayed from the offline queue.
+  CALL_PHASE_MISSED = 3;
+  // Another device of this account answered it.
+  CALL_PHASE_ANSWERED_ELSEWHERE = 4;
+  // Another device of this account declined it.
+  CALL_PHASE_DECLINED_ELSEWHERE = 5;
+}
+
+// An incoming call to the connector's account (plan 094). The core posts it
+// in the connector's Calls topic and edits the note as the call settles.
+message CallEvent {
+  // The call's id (the offer's, not the stanza's): every phase of one call
+  // carries the same id.
+  string call_id = 1;
+  // The caller's canonical direct chat id.
+  string caller_id = 2;
+  optional string caller_name = 3;
+  // The caller's phone number (E.164 digits), when known, for a wa.me link.
+  optional string caller_phone = 4;
+  // A group call's group, canonical.
+  optional string group_chat_id = 5;
+  bool video = 6;
+  CallPhase phase = 7;
+  int64 timestamp_ms = 8;
 }
 
 // The answer to a ProbeChats: one ChatFacts per chat asked about, and the

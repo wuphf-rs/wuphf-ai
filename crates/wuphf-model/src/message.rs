@@ -154,6 +154,9 @@ pub struct Message {
     /// redundant and breaking the delete echo loop with mirror platforms.
     #[serde(default)]
     pub deleted: bool,
+    /// Set on a note in a Calls chat (plan 094): the call it is about.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub call: Option<Box<CallNote>>,
 }
 
 impl Message {
@@ -182,6 +185,7 @@ impl Message {
             reply_to,
             timestamp_ms: inbound.timestamp_ms,
             deleted: false,
+            call: None,
         }
     }
 }

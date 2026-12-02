@@ -141,6 +141,11 @@ pub enum InboundWork {
         chats: Vec<ListedChat>,
         page: Option<ChatListPage>,
     },
+    /// An incoming call (plan 094), posted in the connector's Calls chat.
+    Call {
+        connector_id: ConnectorId,
+        call: CallReport,
+    },
 }
 
 impl InboundWork {
@@ -152,6 +157,7 @@ impl InboundWork {
             InboundWork::Notice { connector_id, .. } => connector_id,
             InboundWork::ChatUpdate { connector_id, .. } => connector_id,
             InboundWork::ChatList { connector_id, .. } => connector_id,
+            InboundWork::Call { connector_id, .. } => connector_id,
         }
     }
 
@@ -164,7 +170,8 @@ impl InboundWork {
             InboundWork::Migration { connector_id, .. }
             | InboundWork::Notice { connector_id, .. }
             | InboundWork::ChatUpdate { connector_id, .. }
-            | InboundWork::ChatList { connector_id, .. } => *connector_id = id,
+            | InboundWork::ChatList { connector_id, .. }
+            | InboundWork::Call { connector_id, .. } => *connector_id = id,
         }
     }
 }

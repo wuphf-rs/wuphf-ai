@@ -22,7 +22,7 @@
 use std::collections::{BTreeMap, BTreeSet, HashMap};
 use wuphf_model::{
     ChatAddress, ChatFacts, ChatFilter, ChatRef, Connector, ConnectorId, Fact, FlowDirection,
-    HealthPause, Problem, Rule, RuleId, RuleKind, Severity, Subject, ToolStatus,
+    HealthPause, Problem, Rule, RuleId, RuleKind, Severity, Subject, ToolStatus, is_core_chat,
 };
 
 /// Facts or titles per connector and chat id.
@@ -132,9 +132,12 @@ fn rule_chats(rule: &Rule) -> Vec<(&ConnectorId, &ChatAddress, End)> {
                 End::Destination { threads: true },
             )];
             if let ChatFilter::Only { chats: sources } = source_chats_filter {
+                // A chat the core owns (the Calls chat) is not on the platform:
+                // there is nothing to probe.
                 chats.extend(
                     sources
                         .iter()
+                        .filter(|chat| !is_core_chat(&chat.chat_id))
                         .map(|chat| (source_connector, chat, End::Source)),
                 );
             }

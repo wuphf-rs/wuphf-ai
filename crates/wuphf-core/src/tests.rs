@@ -6613,3 +6613,236 @@ async fn resync_says_so_when_no_name_is_known() {
     );
     assert_eq!(deletes(&dispatches), ["tg-cmd"]);
 }
+
+// ---- Plan 094: the Calls topic ----
+
+const CALLS_THREAD: &str = "900";
+
+fn call_report(call_id: &str, phase: wuphf_model::CallPhase) -> wuphf_model::CallReport {
+    wuphf_model::CallReport {
+        call_id: call_id.into(),
+        caller_id: "15550001@lid".into(),
+        caller_name: Some("Bob".into()),
+        caller_phone: Some("15551234".into()),
+        group_chat_id: None,
+        video: false,
+        phase,
+        timestamp_ms: 1,
+    }
+}
+
+async fn report_call(
+    core: &Core<InMemoryStorage>,
+    call_id: &str,
+    phase: wuphf_model::CallPhase,
+) -> IngestOutcome {
+    core.ingest_call(ConnectorId(WHATSAPP.into()), call_report(call_id, phase))
+        .await
+        .unwrap()
+}
+
+/// The text of every message send or edit among `dispatches`.
+fn call_texts(dispatches: &[Dispatch]) -> Vec<String> {
+    dispatches
+        .iter()
+        .filter_map(|dispatch| match &dispatch.action {
+            Action::Send { message, .. } | Action::Edit { message, .. } => message.text.clone(),
+            _ => None,
+        })
+        .collect()
+}
+
+/// Ring `call_id` on a core whose Calls topic does not exist yet: the topic
+/// opens (thread 900), and the ringing note is delivered as `tg_native`.
+async fn ring_into_new_topic(core: &Core<InMemoryStorage>, call_id: &str, tg_native: &str) {
+    let (dispatches, _) = routed(report_call(core, call_id, wuphf_model::CallPhase::Ringing).await);
+    let card = &dispatches[0];
+    assert_eq!(
+        card.to.create_thread.as_deref(),
+        Some(wuphf_model::CALLS_TITLE)
+    );
+    let replayed = core
+        .acknowledge_dispatch(DispatchAck {
+            unchanged: false,
+            dispatch_id: card.id,
+            native_id: "tg-card".into(),
+            thread_id: Some(CALLS_THREAD.into()),
+        })
+        .await
+        .unwrap();
+    let ring = replayed
+        .iter()
+        .find(|dispatch| matches!(dispatch.action, Action::Send { .. }))
+        .expect("the ringing note is replayed into the new topic");
+    assert_eq!(ring.to.address.thread_id.as_deref(), Some(CALLS_THREAD));
+    assert_eq!(
+        call_texts(std::slice::from_ref(ring)),
+        ["📞 Bob is calling"]
+    );
+    core.acknowledge_dispatch(DispatchAck {
+        unchanged: false,
+        dispatch_id: ring.id,
+        native_id: tg_native.into(),
+        thread_id: None,
+    })
+    .await
+    .unwrap();
+}
+
+#[tokio::test]
+async fn a_ringing_call_opens_the_calls_topic_and_posts_once() {
+    let core = mirror_everything();
+    ring_into_new_topic(&core, "c1", "tg-c1").await;
+    assert_eq!(
+        report_call(&core, "c1", wuphf_model::CallPhase::Ringing).await,
+        IngestOutcome::Ignored(IgnoreReason::DuplicateEvent)
+    );
+}
+
+#[tokio::test]
+async fn a_ring_that_ends_without_an_outcome_reads_missed_and_stays_so() {
+    let core = mirror_everything();
+    ring_into_new_topic(&core, "c1", "tg-c1").await;
+    let (dispatches, _) = routed(report_call(&core, "c1", wuphf_model::CallPhase::Ended).await);
+    assert_eq!(call_texts(&dispatches), ["📞 Missed call from Bob"]);
+    assert!(matches!(
+        &dispatches[0].action,
+        Action::Edit { native_id, .. } if native_id == "tg-c1"
+    ));
+    assert_eq!(
+        report_call(&core, "c1", wuphf_model::CallPhase::AnsweredElsewhere).await,
+        IngestOutcome::Ignored(IgnoreReason::RedundantEdit)
+    );
+}
+
+#[tokio::test]
+async fn a_call_answered_elsewhere_keeps_saying_so_when_it_ends() {
+    let core = mirror_everything();
+    ring_into_new_topic(&core, "c1", "tg-c1").await;
+    let (dispatches, _) =
+        routed(report_call(&core, "c1", wuphf_model::CallPhase::AnsweredElsewhere).await);
+    assert_eq!(
+        call_texts(&dispatches),
+        ["📞 Bob called · answered on another device"]
+    );
+    assert_eq!(
+        report_call(&core, "c1", wuphf_model::CallPhase::Ended).await,
+        IngestOutcome::Ignored(IgnoreReason::RedundantEdit)
+    );
+    ring_into_existing(&core, "c2").await;
+    let (dispatches, _) =
+        routed(report_call(&core, "c2", wuphf_model::CallPhase::DeclinedElsewhere).await);
+    assert_eq!(
+        call_texts(&dispatches),
+        ["📞 Bob called · declined on another device"]
+    );
+}
+
+/// Ring `call_id` into the existing Calls topic, delivered as `tg-<call_id>`.
+async fn ring_into_existing(core: &Core<InMemoryStorage>, call_id: &str) {
+    let (dispatches, _) = routed(report_call(core, call_id, wuphf_model::CallPhase::Ringing).await);
+    assert_eq!(dispatches.len(), 1, "{dispatches:#?}");
+    assert_eq!(
+        dispatches[0].to.address.thread_id.as_deref(),
+        Some(CALLS_THREAD)
+    );
+    core.acknowledge_dispatch(DispatchAck {
+        unchanged: false,
+        dispatch_id: dispatches[0].id,
+        native_id: format!("tg-{call_id}"),
+        thread_id: None,
+    })
+    .await
+    .unwrap();
+}
+
+#[tokio::test]
+async fn a_call_missed_while_offline_posts_a_missed_note_and_a_stray_end_nothing() {
+    let core = mirror_everything();
+    ring_into_new_topic(&core, "c1", "tg-c1").await;
+    let (dispatches, _) = routed(report_call(&core, "c2", wuphf_model::CallPhase::Missed).await);
+    assert_eq!(call_texts(&dispatches), ["📞 Missed call from Bob"]);
+    assert!(matches!(dispatches[0].action, Action::Send { .. }));
+    for phase in [
+        wuphf_model::CallPhase::Ended,
+        wuphf_model::CallPhase::AnsweredElsewhere,
+    ] {
+        assert_eq!(
+            report_call(&core, "c3", phase).await,
+            IngestOutcome::Ignored(IgnoreReason::Unmatched)
+        );
+    }
+}
+
+#[tokio::test]
+async fn a_group_call_names_its_group() {
+    let core = mirror_everything();
+    ring_into_new_topic(&core, "c1", "tg-c1").await;
+    core.update_chats(
+        &ConnectorId(WHATSAPP.into()),
+        vec![ChatUpdate {
+            title: Some("[G] Family".into()),
+            ..ChatUpdate::new(GROUP)
+        }],
+        true,
+    )
+    .await
+    .unwrap();
+    let report = wuphf_model::CallReport {
+        group_chat_id: Some(GROUP.into()),
+        video: true,
+        ..call_report("c2", wuphf_model::CallPhase::Ringing)
+    };
+    let (dispatches, _) = routed(
+        core.ingest_call(ConnectorId(WHATSAPP.into()), report)
+            .await
+            .unwrap(),
+    );
+    assert_eq!(
+        call_texts(&dispatches),
+        ["📹 Bob is video calling in [G] Family"]
+    );
+}
+
+#[tokio::test]
+async fn a_message_typed_in_the_calls_topic_is_refused() {
+    let core = mirror_everything();
+    ring_into_new_topic(&core, "c1", "tg-c1").await;
+    let (dispatches, _) = routed(
+        core.ingest(event_in(
+            TELEGRAM,
+            MIRROR_CHAT,
+            Some(CALLS_THREAD),
+            "tg-9",
+            None,
+        ))
+        .await
+        .unwrap(),
+    );
+    assert_eq!(dispatches.len(), 1, "{dispatches:#?}");
+    assert!(matches!(
+        &dispatches[0].action,
+        Action::Refuse { native_id, reason, .. }
+            if native_id == "tg-9" && reason.contains("📞 Calls is receive-only")
+    ));
+}
+
+#[tokio::test]
+async fn a_rule_that_leaves_the_calls_chat_out_posts_no_call() {
+    let rule = Rule {
+        id: RuleId("wa-all".into()),
+        flow: RuleKind::ManyToOne {
+            source_connector: ConnectorId(WHATSAPP.into()),
+            source_chats_filter: ChatFilter::Not {
+                chats: vec![ChatAddress::new(wuphf_model::CALLS_CHAT_ID, None)],
+            },
+            destination_connector: ConnectorId(TELEGRAM.into()),
+            destination_chat: ChatAddress::new(MIRROR_CHAT, None),
+        },
+    };
+    let core = core(vec![rule]);
+    assert_eq!(
+        report_call(&core, "c1", wuphf_model::CallPhase::Ringing).await,
+        IngestOutcome::Ignored(IgnoreReason::Unmatched)
+    );
+}

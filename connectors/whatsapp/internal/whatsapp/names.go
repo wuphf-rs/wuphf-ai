@@ -85,6 +85,9 @@ func (n *chatNamer) ChatTitle(ctx context.Context, chat types.JID) string {
 // chat kind exposes its name through a different client call, so dispatching on
 // the JID server keeps adding a new kind to a single switch arm.
 func (n *chatNamer) resolve(ctx context.Context, chat types.JID) string {
+	if isStatusBroadcast(chat) {
+		return statusTitle
+	}
 	switch chat.Server {
 	case types.GroupServer:
 		return groupTitle(n.fetchGroup(ctx, chat), n.cachedGroupName(ctx))

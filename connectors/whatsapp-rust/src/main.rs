@@ -7,6 +7,7 @@ mod active_window;
 mod addressing;
 mod argo;
 mod avatars;
+mod calls;
 mod channels;
 mod chat_list;
 mod chat_state;

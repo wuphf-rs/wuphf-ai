@@ -820,6 +820,7 @@ fn attachment() -> Attachment {
 fn sample_message() -> Message {
     Message {
         sticker_pack: None,
+        call: None,
         spans: Default::default(),
         id: message_id(),
         conversation_id: conversation_id(),

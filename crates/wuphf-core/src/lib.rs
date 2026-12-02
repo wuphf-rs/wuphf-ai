@@ -8,6 +8,7 @@ use wuphf_model::{
 use wuphf_storage::{Storage, StorageError};
 
 mod acknowledge;
+mod calls;
 mod chat_settings;
 mod chat_state;
 mod commands;

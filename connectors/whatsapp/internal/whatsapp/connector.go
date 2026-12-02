@@ -204,11 +204,24 @@ func (c Connector) runSession(ctx context.Context, deps sessionDeps) error {
 			}
 		}()
 	}
+	// Incoming calls go to the core's Calls topic (plan 094).
+	calls := callReporter{normalizer: normalizer, own: func() []string {
+		var own []string
+		if id := client.Store.ID; id != nil {
+			own = append(own, id.User)
+		}
+		if lid := client.Store.GetLID(); !lid.IsEmpty() {
+			own = append(own, lid.User)
+		}
+		return own
+	}}
 	eventErrors := make(chan error, 1)
 	loggedOut := make(chan struct{}, 1)
 	client.AddEventHandler(func(raw any) {
 		var err error
 		switch evt := raw.(type) {
+		case *events.CallOffer, *events.CallOfferNotice, *events.CallTerminate:
+			err = calls.Handle(ctx, evt)
 		case *events.Message:
 			err = normalizer.Handle(ctx, evt)
 		case *events.Receipt:

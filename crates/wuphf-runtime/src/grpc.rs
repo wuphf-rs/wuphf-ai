@@ -11,13 +11,13 @@ use tokio_stream::{Stream, wrappers::ReceiverStream};
 use tonic::{Request, Response, Status};
 use uuid::Uuid;
 use wuphf_model::{
-    Action, Attachment, AttachmentKind, ChatActivity, ChatAddress, ChatCommunity, ChatListPage,
-    ChatPosting, ChatUpdate, Connector, ConnectorCapabilities, ConnectorId, ConnectorInput,
-    ConnectorOutput, DeleteMode, DirectoryChatKind, DisappearingTimer, DispatchAck, DispatchFailed,
-    EditMode, Event, EventKind, InboundWork, ListedChat, MediaId, MediaKind, MuteState, NewMessage,
-    NoticeKind, NumberChange, ParticipantChange, ParticipantChangeKind, Platform, PresenceHint,
-    ReactionCount, ReactorReaction, ReceiptKind, Rendering, ReplyContext, ReportedAvatar,
-    SourceAddress, SpanTarget, StickerPack, TextSpan,
+    Action, Attachment, AttachmentKind, CallPhase, CallReport, ChatActivity, ChatAddress,
+    ChatCommunity, ChatListPage, ChatPosting, ChatUpdate, Connector, ConnectorCapabilities,
+    ConnectorId, ConnectorInput, ConnectorOutput, DeleteMode, DirectoryChatKind, DisappearingTimer,
+    DispatchAck, DispatchFailed, EditMode, Event, EventKind, InboundWork, ListedChat, MediaId,
+    MediaKind, MuteState, NewMessage, NoticeKind, NumberChange, ParticipantChange,
+    ParticipantChangeKind, Platform, PresenceHint, ReactionCount, ReactorReaction, ReceiptKind,
+    Rendering, ReplyContext, ReportedAvatar, SourceAddress, SpanTarget, StickerPack, TextSpan,
 };
 use wuphf_proto::connector as pb;
 use wuphf_proto::connector::connector_transport_server::ConnectorTransport;
@@ -521,6 +521,21 @@ fn input_from_proto(
                 },
             }))
         }
+        Some(pb::client_frame::Body::Call(event)) => {
+            Ok(ConnectorInput::Work(Box::new(InboundWork::Call {
+                connector_id: connector_id.clone(),
+                call: CallReport {
+                    call_id: required_string(event.call_id, "call_id")?,
+                    caller_id: required_string(event.caller_id, "caller_id")?,
+                    caller_name: event.caller_name.filter(|name| !name.is_empty()),
+                    caller_phone: event.caller_phone.filter(|phone| !phone.is_empty()),
+                    group_chat_id: event.group_chat_id.filter(|group| !group.is_empty()),
+                    video: event.video,
+                    phase: call_phase_from_proto(event.phase)?,
+                    timestamp_ms: event.timestamp_ms,
+                },
+            })))
+        }
         None => Err(WireError("client frame body required".into())),
     }
 }
@@ -864,6 +879,19 @@ fn presence_to_proto(presence: PresenceHint) -> pb::PresenceHint {
 }
 
 /// What someone in a chat is doing (plan 087 phase 4c), from the wire.
+fn call_phase_from_proto(phase: i32) -> Result<CallPhase, WireError> {
+    match pb::CallPhase::try_from(phase) {
+        Ok(pb::CallPhase::Ringing) => Ok(CallPhase::Ringing),
+        Ok(pb::CallPhase::Ended) => Ok(CallPhase::Ended),
+        Ok(pb::CallPhase::Missed) => Ok(CallPhase::Missed),
+        Ok(pb::CallPhase::AnsweredElsewhere) => Ok(CallPhase::AnsweredElsewhere),
+        Ok(pb::CallPhase::DeclinedElsewhere) => Ok(CallPhase::DeclinedElsewhere),
+        Ok(pb::CallPhase::Unspecified) | Err(_) => {
+            Err(WireError(format!("unknown call phase {phase}")))
+        }
+    }
+}
+
 fn activity_from_proto(activity: i32) -> Result<ChatActivity, WireError> {
     match pb::ChatActivity::try_from(activity) {
         Ok(pb::ChatActivity::Typing) => Ok(ChatActivity::Typing),
@@ -1185,6 +1213,7 @@ mod tests {
             reply_to: None,
             timestamp_ms: 0,
             deleted: false,
+            call: None,
         };
         let send = Action::Send {
             message,
@@ -1306,6 +1335,7 @@ mod tests {
             reply_to: None,
             timestamp_ms: 0,
             deleted: false,
+            call: None,
         };
         let send = Action::Send {
             message,
@@ -1361,6 +1391,47 @@ mod tests {
             })),
         };
         assert!(input_from_proto(frame, &whatsapp()).is_err());
+    }
+
+    /// Plan 094: a call comes in as its own work, empty names dropped, and a
+    /// call without a phase is refused.
+    #[test]
+    fn a_call_frame_becomes_call_work() {
+        let frame = |phase: pb::CallPhase| pb::ClientFrame {
+            body: Some(pb::client_frame::Body::Call(pb::CallEvent {
+                call_id: "c1".into(),
+                caller_id: "77@lid".into(),
+                caller_name: Some(String::new()),
+                caller_phone: Some("1555".into()),
+                group_chat_id: None,
+                video: true,
+                phase: phase as i32,
+                timestamp_ms: 5,
+            })),
+        };
+        let Ok(ConnectorInput::Work(work)) =
+            input_from_proto(frame(pb::CallPhase::AnsweredElsewhere), &whatsapp())
+        else {
+            panic!("a call is work");
+        };
+        let InboundWork::Call { connector_id, call } = *work else {
+            panic!("a call is call work");
+        };
+        assert_eq!(connector_id, whatsapp());
+        assert_eq!(
+            call,
+            CallReport {
+                call_id: "c1".into(),
+                caller_id: "77@lid".into(),
+                caller_name: None,
+                caller_phone: Some("1555".into()),
+                group_chat_id: None,
+                video: true,
+                phase: CallPhase::AnsweredElsewhere,
+                timestamp_ms: 5,
+            }
+        );
+        assert!(input_from_proto(frame(pb::CallPhase::Unspecified), &whatsapp()).is_err());
     }
 
     /// Plan 087 phase 4c: a chat's typing comes in as an event and goes out

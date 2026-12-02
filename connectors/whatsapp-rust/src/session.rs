@@ -191,13 +191,18 @@ async fn run_once(shared: &Shared, cancel: &CancellationToken) -> anyhow::Result
     .with_unread(Arc::clone(&shared.unread));
     let chat_events = ChatEvents::new(
         inputs.clone(),
-        titles,
+        Arc::clone(&titles),
         Arc::clone(&shared.avatars),
         Arc::clone(&shared.identity),
     );
     let posting_events = chat_events.clone();
     let health = Health::new(inputs.clone());
     let receipts = Receipts::new(inputs.clone(), Arc::clone(&shared.identity));
+    let calls = crate::calls::Calls::new(
+        inputs.clone(),
+        Arc::clone(&titles),
+        Arc::clone(&shared.identity),
+    );
     let chat_typing = crate::typing_watch::ChatTyping::new(
         inputs.clone(),
         Arc::clone(&shared.identity),
@@ -328,6 +333,18 @@ async fn run_once(shared: &Shared, cancel: &CancellationToken) -> anyhow::Result
             let receipts = receipts.clone();
             async move { receipts.handle(event, &client).await }
         })
+        // Incoming calls go to the core's Calls topic (plan 094).
+        .on_event_for(
+            &[
+                EventKind::IncomingCall,
+                EventKind::MissedCall,
+                EventKind::CallEndedElsewhere,
+            ],
+            move |event, client| {
+                let calls = calls.clone();
+                async move { calls.handle(event, &client).await }
+            },
+        )
         // Typing in the chats a send asked to watch (plan 087 phase 4c).
         .on_event_for(&[EventKind::ChatPresence], move |event, client| {
             let chat_typing = chat_typing.clone();

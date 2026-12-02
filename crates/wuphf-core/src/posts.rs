@@ -306,6 +306,7 @@ where
         };
         let message = Message {
             sticker_pack: None,
+            call: None,
             id: MessageId::new(),
             conversation_id,
             author_id: wuphf_model::OWNER_AUTHOR.to_owned(),
