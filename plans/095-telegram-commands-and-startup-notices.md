@@ -54,3 +54,34 @@ The owner asked (2026-12-02):
 - Live test pending the owner: `/wuphf`, `/help`, `/start` in a bridged
   group's General topic and in a mirror topic from the owner's own account;
   the menus on typing `/`; restart the core and a connector.
+
+## Follow-up (2026-12-02): every command for every owner; Rust stories
+
+The owner could not post a status, and said: "all commands should work for
+owners as well. The user session of telegram should be assumed to not be
+the main account."
+
+- **Telegram.** A panel the core opens for an owner on another account (a
+  `/status` preview, `OpenPanelDispatch`) went to the user session, which
+  refused it silently. Now `Panel.OpenFor` hands such an owner to
+  `HelperChats.OpenFor`: a bot panel in that chat and topic, or the owner's
+  private chat with the helper for a private chat with the bridge account.
+  The same path serves an owner's `/wuphf` sent privately to the bridge
+  account. `/help` and `/start` from an owner in a private chat with the
+  bridge account are answered by the account; in groups the helper answers
+  other owners (the account answers everyone when there is no helper). The
+  helper learns a group's access hash from every message it sees.
+- **whatsapp-rust stories.** It now reports Status as taking posts, with
+  the audience label (`status_audience::label`), and posts through
+  `client.status().send_raw`. Recipients come from the phone's synced
+  status privacy and the saved contacts (`status_audience::audience`): all
+  contacts, contacts but a deny list, an allow list, or the selected custom
+  lists. People are compared by phone number and LID; with a deny list, a
+  contact that cannot be compared with a denied person is left out. No
+  synced privacy, "close friends" or an empty audience posts nothing
+  (permanent, with the reason). Text statuses use Go's look; each
+  attachment is a story. New `WaClient` methods: `status_privacy`,
+  `saved_contacts`, `post_status`.
+- Live test pending the owner: `/status <text>` from the owner's own
+  account in the Status topic (preview from the helper bot, ✅ posts),
+  with whatsapp-rust as the source.

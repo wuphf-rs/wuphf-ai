@@ -86,7 +86,13 @@ Your own stories (plan 084): reply `/status` to a message in a WhatsApp
 Status topic, or write `/status <text>`. The settings panel opens on a
 preview (who sees it, as your phone's status privacy says) with ✅ Post and
 ✖️ Cancel; `/status!` posts at once. `/wuphf` in the Status topic offers
-"📢 Write a post" too. Only `whatsapp-main` posts stories for now.
+"📢 Write a post" too. Any owner can post, from any Telegram account in
+`owner_ids`: when the bridge runs on another account, the preview comes
+from the panel's helper bot. Both WhatsApp connectors post stories. The Rust
+one sends a story to the people your status privacy names (synced from your
+phone): all saved contacts, all but a deny list, an allow list, or the
+selected custom lists. It posts nothing before that privacy has synced, or
+when it is "close friends".
 
 ```toml
 [stories]

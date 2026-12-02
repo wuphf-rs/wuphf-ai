@@ -15,6 +15,7 @@ use whatsapp_rust::types::message::AddressingMode;
 use whatsapp_rust::wacore::proto_helpers::{
     MessageBuilderExt, MessageExt, build_quote_context_with_info,
 };
+use whatsapp_rust::waproto::protobuf::MessageField;
 use whatsapp_rust::waproto::whatsapp as wa;
 use whatsapp_rust::{Jid, Server};
 use wuphf_connector::settings::Live;
@@ -32,6 +33,7 @@ use crate::rendering;
 // keeps it receive-only, and this is the backstop if it ever does not.
 use crate::active_window::ActiveWindow;
 use crate::posting::is_status_broadcast;
+use crate::status_audience;
 use crate::sticker_pack::{self, PackPreparer};
 use crate::stickermeta::apply_sticker_metadata;
 use crate::typing_watch::TypingWatch;
@@ -362,6 +364,44 @@ impl<C: WaClient, M: CoreMedia, S: StickerConverter> WhatsAppSender<C, M, S> {
         Ok(story_id)
     }
 
+    /// Post the dispatch as the owner's story (plan 084; Go `postStatus`): a
+    /// text status, or each attachment as one (the text the first one's
+    /// caption). It quotes nothing and carries no timer: a story keeps its own
+    /// 24 hours. It goes to the audience the phone's status privacy allows
+    /// (see [`status_audience`]); one that cannot be known posts nothing.
+    async fn post_status(
+        &self,
+        dispatch: &pb::MessageCreateDispatch,
+        runtime: &Runtime,
+    ) -> Result<String, Failure> {
+        let text = dispatch.text.as_deref().unwrap_or_default();
+        if dispatch.attachments.is_empty() && text.is_empty() {
+            return Err(Failure::permanent("an empty story cannot be posted"));
+        }
+        let contacts = self.client.saved_contacts().await;
+        let privacy = self.client.status_privacy();
+        let audience = status_audience::audience(&self.client, privacy.as_ref(), contacts)
+            .await
+            .map_err(|reason| Failure::permanent(format!("story not posted: {reason}")))?;
+        if dispatch.attachments.is_empty() {
+            return self.client.post_status(text_status(text), audience).await;
+        }
+        let mut first = None;
+        for (index, attachment) in dispatch.attachments.iter().enumerate() {
+            let caption = if index == 0 { text } else { "" };
+            let posted = async {
+                let message = self
+                    .attachment_message(attachment, caption, None, runtime)
+                    .await?;
+                self.client.post_status(message, audience.clone()).await
+            }
+            .await
+            .map_err(|error| group_failure(error, index))?;
+            first.get_or_insert(posted);
+        }
+        Ok(first.unwrap_or_default())
+    }
+
     /// The message for one attachment: downloaded from the core (a failure is
     /// transient: the core redelivers), then uploaded to WhatsApp.
     async fn attachment_message(
@@ -533,6 +573,23 @@ fn group_failure(error: Failure, index: usize) -> Failure {
     ))
 }
 
+/// Text statuses use WhatsApp's default look (plan 084; Go `textStatus`): a
+/// dark teal background, white text, the system font.
+const STATUS_BACKGROUND: u32 = 0xFF07_5E54;
+const STATUS_TEXT: u32 = 0xFFFF_FFFF;
+
+/// A text story in the default look.
+fn text_status(text: &str) -> wa::Message {
+    let mut status = wa::message::ExtendedTextMessage::default();
+    status.text = Some(text.to_owned());
+    status.background_argb = Some(STATUS_BACKGROUND);
+    status.text_argb = Some(STATUS_TEXT);
+    status.font = Some(wa::message::extended_text_message::FontType::SYSTEM);
+    let mut message = wa::Message::default();
+    message.extended_text_message = MessageField::some(status);
+    message
+}
+
 /// The permanent failure for a dispatch that would post to status@broadcast.
 fn refuse_status_post(operation: &str) -> Failure {
     Failure::permanent(format!(
@@ -554,14 +611,13 @@ impl<C: WaClient, M: CoreMedia, S: StickerConverter> Sender for WhatsAppSender<C
         let runtime = self.runtime.load();
         let (chat, mode) = self.target(&dispatch.target_chat_id).await?;
         if is_status_broadcast(&chat) {
-            // whatsapp-rust posts a story only to an explicit recipient list,
-            // and reads no status privacy to build one, so this connector
-            // reports no posts for Status (plan 084): an explicit post here is
-            // never routed, but say so if one ever is.
+            // Only an explicit post becomes a story (plan 084); anything else
+            // sent here would reach every contact.
             if dispatch.post {
-                return Err(Failure::permanent(
-                    "this connector cannot post stories yet: post from whatsapp-main",
-                ));
+                return Ok(Delivery {
+                    message_id: self.post_status(&dispatch, &runtime).await?,
+                    thread_id: None,
+                });
             }
             return Err(refuse_status_post("send to"));
         }
@@ -735,8 +791,11 @@ mod tests {
     use std::sync::Mutex;
 
     use tokio::sync::mpsc;
+    use whatsapp_rust::StatusPrivacySetting;
     use whatsapp_rust::wacore::sticker_pack::MediaUploadInfo;
     use whatsapp_rust::waproto::protobuf::MessageField;
+    use whatsapp_rust::waproto::whatsapp::sync_action_value::StatusPrivacyAction;
+    use whatsapp_rust::waproto::whatsapp::sync_action_value::status_privacy_action::StatusDistributionMode;
     use wuphf_connector::{PackSticker, PreparedPack, PreparedSticker};
 
     use super::*;
@@ -746,6 +805,7 @@ mod tests {
     use crate::groups::GroupFacts;
     use crate::identity::LidStore;
     use crate::normalize::context_info;
+    use crate::status_audience::Audience;
     use crate::testing::FakeAccount;
 
     const DM: &str = "1555@s.whatsapp.net";
@@ -774,6 +834,11 @@ mod tests {
         /// Runs once, after the first upload.
         after_upload: Mutex<Option<Box<dyn FnOnce() + Send>>>,
         groups: HashMap<String, GroupFacts>,
+        /// The phone's status privacy, and the saved contacts.
+        status_privacy: Option<StatusPrivacyAction>,
+        saved: Vec<Jid>,
+        /// Stories posted, with their audience.
+        stories: Mutex<Vec<(wa::Message, Audience)>>,
     }
 
     impl WaClient for FakeClient {
@@ -909,6 +974,24 @@ mod tests {
 
         async fn group_facts(&self, group: &Jid) -> Option<GroupFacts> {
             self.groups.get(&group.to_string()).cloned()
+        }
+
+        fn status_privacy(&self) -> Option<StatusPrivacyAction> {
+            self.status_privacy.clone()
+        }
+
+        async fn saved_contacts(&self) -> Vec<Jid> {
+            self.saved.clone()
+        }
+
+        async fn post_status(
+            &self,
+            message: wa::Message,
+            audience: Audience,
+        ) -> Result<String, Failure> {
+            let mut stories = self.stories.lock().unwrap();
+            stories.push((message, audience));
+            Ok(format!("story-{}", stories.len()))
         }
     }
 
@@ -1993,6 +2076,86 @@ mod tests {
         ));
         assert!(sender.client.sends.lock().unwrap().is_empty());
         assert!(sender.client.edits.lock().unwrap().is_empty());
+    }
+
+    /// A client whose status privacy is "My contacts", with two saved
+    /// contacts.
+    fn posting_client() -> FakeClient {
+        let mut privacy = StatusPrivacyAction::default();
+        privacy.mode = Some(StatusDistributionMode::CONTACTS.into());
+        FakeClient {
+            status_privacy: Some(privacy),
+            saved: vec![
+                "1555@s.whatsapp.net".parse().unwrap(),
+                "1666@s.whatsapp.net".parse().unwrap(),
+            ],
+            ..fake()
+        }
+    }
+
+    fn post(body: &str) -> pb::MessageCreateDispatch {
+        pb::MessageCreateDispatch {
+            target_chat_id: STATUS.into(),
+            post: true,
+            ..text(body)
+        }
+    }
+
+    /// The owner's explicit post (plan 084) goes out as a text story in the
+    /// default look, to the audience the status privacy names; nothing is
+    /// sent as a message.
+    #[tokio::test]
+    async fn a_post_becomes_a_text_story_to_the_audience() {
+        let sender = sender(posting_client(), FakeMedia::default());
+        let delivery = sender.send_message(post("hello world")).await.unwrap();
+        assert_eq!(delivery.message_id, "story-1");
+
+        let stories = sender.client.stories.lock().unwrap();
+        let (message, audience) = &stories[0];
+        let status = message.extended_text_message.as_option().unwrap();
+        assert_eq!(status.text.as_deref(), Some("hello world"));
+        assert_eq!(status.background_argb, Some(STATUS_BACKGROUND));
+        assert_eq!(audience.setting, StatusPrivacySetting::Contacts);
+        let recipients: Vec<String> = audience.recipients.iter().map(Jid::to_string).collect();
+        assert_eq!(recipients, ["1555@s.whatsapp.net", "1666@s.whatsapp.net"]);
+        assert!(sender.client.sends.lock().unwrap().is_empty());
+    }
+
+    /// Each attachment is a story of its own, the text the first one's
+    /// caption; the first story's id is the delivery's.
+    #[tokio::test]
+    async fn each_attachment_of_a_post_is_a_story() {
+        let sender = sender(posting_client(), media(&["m-1", "m-2"]));
+        let dispatch = pb::MessageCreateDispatch {
+            attachments: vec![image("m-1"), image("m-2")],
+            ..post("look")
+        };
+        let delivery = sender.send_message(dispatch).await.unwrap();
+        assert_eq!(delivery.message_id, "story-1");
+
+        let stories = sender.client.stories.lock().unwrap();
+        assert_eq!(stories.len(), 2);
+        let caption = |index: usize| {
+            stories[index]
+                .0
+                .image_message
+                .as_option()
+                .and_then(|image| image.caption.clone())
+        };
+        assert_eq!(caption(0).as_deref(), Some("look"));
+        assert_eq!(caption(1), None);
+    }
+
+    /// Without a synced status privacy nothing is posted, and the core is
+    /// told why (permanent: a retry would not know more by itself).
+    #[tokio::test]
+    async fn a_post_without_a_known_audience_is_refused() {
+        let sender = sender(fake(), FakeMedia::default());
+        let Err(Failure::Permanent(reason)) = sender.send_message(post("hi")).await else {
+            panic!("a post without a status privacy must be refused");
+        };
+        assert!(reason.to_string().contains("not synced"), "{reason}");
+        assert!(sender.client.stories.lock().unwrap().is_empty());
     }
 
     /// Revoking a story (the owner's own) still goes out.

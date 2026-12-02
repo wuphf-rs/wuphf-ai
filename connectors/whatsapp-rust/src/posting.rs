@@ -9,6 +9,7 @@ use std::collections::HashMap;
 use tracing::warn;
 use whatsapp_rust::client::Client;
 use whatsapp_rust::wacore::stanza::groups::GroupNotificationAction;
+use whatsapp_rust::waproto::whatsapp::sync_action_value::StatusPrivacyAction;
 use whatsapp_rust::{GroupMetadata, Jid, NewsletterRole, Server};
 use wuphf_proto::connector as pb;
 
@@ -17,6 +18,7 @@ use crate::community;
 use crate::names::tagged;
 use crate::normalize::bare_id;
 use crate::probe::{membership, own_users};
+use crate::status_audience;
 
 /// WhatsApp's story feed. A send to it is posted as a story to every contact
 /// the status privacy allows.
@@ -30,17 +32,17 @@ pub(crate) fn is_broadcast_list(jid: &Jid) -> bool {
     jid.server == Server::Broadcast && !is_status_broadcast(jid)
 }
 
-/// The story feed's posting: no messages (a story is posted only on
-/// purpose), reactions (sent to the poster's DM), and a story is quoted only
-/// in its poster's chat.
-pub(crate) fn status_posting() -> pb::ChatPosting {
+/// The story feed's posting (Go `statusPosting`): no messages, but posts (a
+/// story is posted only on purpose, plan 084) to the audience the phone's
+/// status privacy names; reactions (sent to the poster's DM); and a story is
+/// quoted only in its poster's chat.
+pub(crate) fn status_posting(privacy: Option<&StatusPrivacyAction>) -> pb::ChatPosting {
     pb::ChatPosting {
         messages: false,
         reactions: true,
         private_replies: true,
-        // No posts: see the sender (plan 084).
-        posts: false,
-        audience: None,
+        posts: true,
+        audience: status_audience::label(privacy),
         post_edits: false,
         summaries: false,
     }
@@ -102,7 +104,7 @@ pub(crate) fn affects_posting(action: &GroupNotificationAction, own: &[String]) 
 pub(crate) async fn snapshot(client: &Client) -> Vec<pb::ChatUpdate> {
     let mut updates = vec![pb::ChatUpdate {
         chat_id: "status@broadcast".to_owned(),
-        posting: Some(status_posting()),
+        posting: Some(status_posting(client.status().audience().as_deref())),
         ..Default::default()
     }];
     let own = own_users(client);
@@ -217,9 +219,18 @@ mod tests {
     }
 
     #[test]
-    fn status_takes_reactions_only_and_private_replies() {
-        let posting = status_posting();
-        assert!(!posting.messages && posting.reactions && posting.private_replies);
+    fn status_takes_posts_reactions_and_private_replies() {
+        let posting = status_posting(None);
+        assert!(!posting.messages && posting.posts && posting.reactions && posting.private_replies);
+        assert_eq!(posting.audience, None);
+        let mut privacy = StatusPrivacyAction::default();
+        privacy.mode = Some(
+            whatsapp_rust::waproto::whatsapp::sync_action_value::status_privacy_action::StatusDistributionMode::CONTACTS.into(),
+        );
+        assert_eq!(
+            status_posting(Some(&privacy)).audience.as_deref(),
+            Some("My contacts")
+        );
         assert!(is_status_broadcast(&"status@broadcast".parse().unwrap()));
         assert!(!is_status_broadcast(&"123@broadcast".parse().unwrap()));
     }

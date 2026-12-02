@@ -39,6 +39,7 @@ mod resync;
 mod sender;
 mod session;
 mod setup;
+mod status_audience;
 mod sticker_pack;
 mod stickermeta;
 mod supervise;
@@ -290,7 +291,7 @@ async fn main() -> anyhow::Result<()> {
     });
     let session = core_client.run(
         WhatsAppSender::new(
-            LiveClient::new(linked.clone(), Arc::clone(&groups)),
+            LiveClient::new(linked.clone(), Arc::clone(&groups), contacts.clone()),
             media.clone(),
             converter,
             Arc::clone(&settings.live),

@@ -20,7 +20,8 @@ use whatsapp_rust::send::RevokeType;
 use whatsapp_rust::types::message::AddressingMode;
 use whatsapp_rust::wacore::sticker_pack::MediaUploadInfo;
 use whatsapp_rust::waproto::whatsapp as wa;
-use whatsapp_rust::{AppStateError, EditOptions, Jid, SendError, UploadOptions};
+use whatsapp_rust::waproto::whatsapp::sync_action_value::StatusPrivacyAction;
+use whatsapp_rust::{AppStateError, EditOptions, Jid, SendError, StatusSendOptions, UploadOptions};
 use wuphf_connector::Failure;
 
 use crate::addressing::Account;
@@ -28,7 +29,8 @@ use crate::chat_state::MuteCall;
 use crate::groups::{GroupDirectory, GroupFacts};
 use crate::identity::LidStore;
 use crate::outbound::{UploadedMedia, sticker_message};
-use crate::session::LinkedClient;
+use crate::session::{CurrentContacts, LinkedClient};
+use crate::status_audience::Audience;
 
 /// What an upload becomes: the library builder that carries it, with its
 /// options.
@@ -140,6 +142,20 @@ pub trait WaClient: Account + LidStore + Send + Sync + 'static {
 
     /// A group's facts (subject, timer, …), cached.
     fn group_facts(&self, group: &Jid) -> impl Future<Output = Option<GroupFacts>> + Send;
+
+    /// The phone's status privacy, as last synced; `None` before the first
+    /// sync.
+    fn status_privacy(&self) -> Option<StatusPrivacyAction>;
+
+    /// Every saved contact, under each address a contact sync named.
+    fn saved_contacts(&self) -> impl Future<Output = Vec<Jid>> + Send;
+
+    /// Post `message` as our story to `audience` (plan 084), returning its id.
+    fn post_status(
+        &self,
+        message: wa::Message,
+        audience: Audience,
+    ) -> impl Future<Output = Result<String, Failure>> + Send;
 }
 
 /// The live client: the running session's client (a logout replaces it, and
@@ -148,11 +164,21 @@ pub trait WaClient: Account + LidStore + Send + Sync + 'static {
 pub struct LiveClient {
     linked: LinkedClient,
     groups: Arc<GroupDirectory>,
+    /// The current session's contact names, for a story's audience.
+    contacts: CurrentContacts,
 }
 
 impl LiveClient {
-    pub fn new(linked: LinkedClient, groups: Arc<GroupDirectory>) -> Self {
-        Self { linked, groups }
+    pub fn new(
+        linked: LinkedClient,
+        groups: Arc<GroupDirectory>,
+        contacts: CurrentContacts,
+    ) -> Self {
+        Self {
+            linked,
+            groups,
+            contacts,
+        }
     }
 }
 
@@ -311,6 +337,45 @@ impl WaClient for LiveClient {
     async fn group_facts(&self, group: &Jid) -> Option<GroupFacts> {
         let client = self.linked.get().ok()?;
         self.groups.facts(&client, group).await
+    }
+
+    fn status_privacy(&self) -> Option<StatusPrivacyAction> {
+        let audience = self.linked.get().ok()?.status().audience()?;
+        Some(StatusPrivacyAction::clone(&audience))
+    }
+
+    async fn saved_contacts(&self) -> Vec<Jid> {
+        let Some(contacts) = self.contacts.get() else {
+            return Vec::new();
+        };
+        match contacts.run(crate::contacts::saved).await {
+            Ok(saved) => saved
+                .into_iter()
+                .filter_map(|contact| contact.jid.parse().ok())
+                .collect(),
+            Err(error) => {
+                tracing::warn!(%error, "could not read the saved contacts");
+                Vec::new()
+            }
+        }
+    }
+
+    async fn post_status(
+        &self,
+        message: wa::Message,
+        audience: Audience,
+    ) -> Result<String, Failure> {
+        let options = StatusSendOptions::default().with_privacy(audience.setting);
+        self.linked
+            .get()?
+            .status()
+            .send_raw(message, &audience.recipients, options)
+            .await
+            .map(|result| result.message_id.into_string())
+            .map_err(|error| match error {
+                SendError::InvalidRequest(_) => Failure::permanent(error.to_string()),
+                other => transient(other),
+            })
     }
 }
 
