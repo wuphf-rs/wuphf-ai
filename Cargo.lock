@@ -4437,7 +4437,7 @@ checksum = "3ad82d2a33cdc9674dc7465672f271e096168fcdbe0f799d9e6db8c5892679dc"
 
 [[package]]
 name = "wuphf-cli"
-version = "0.3.0"
+version = "0.4.0"
 dependencies = [
  "anyhow",
  "botconf",
@@ -4466,7 +4466,7 @@ dependencies = [
 
 [[package]]
 name = "wuphf-connector"
-version = "0.3.0"
+version = "0.4.0"
 dependencies = [
  "anyhow",
  "botconf",
@@ -4490,7 +4490,7 @@ dependencies = [
 
 [[package]]
 name = "wuphf-core"
-version = "0.3.0"
+version = "0.4.0"
 dependencies = [
  "emojis",
  "sha2 0.11.1",
@@ -4502,7 +4502,7 @@ dependencies = [
 
 [[package]]
 name = "wuphf-functions"
-version = "0.3.0"
+version = "0.4.0"
 dependencies = [
  "botconf",
  "serde",
@@ -4519,14 +4519,14 @@ dependencies = [
 
 [[package]]
 name = "wuphf-health"
-version = "0.3.0"
+version = "0.4.0"
 dependencies = [
  "wuphf-model",
 ]
 
 [[package]]
 name = "wuphf-model"
-version = "0.3.0"
+version = "0.4.0"
 dependencies = [
  "botconf",
  "serde",
@@ -4537,7 +4537,7 @@ dependencies = [
 
 [[package]]
 name = "wuphf-proto"
-version = "0.3.0"
+version = "0.4.0"
 dependencies = [
  "prost",
  "tonic",
@@ -4546,7 +4546,7 @@ dependencies = [
 
 [[package]]
 name = "wuphf-runtime"
-version = "0.3.0"
+version = "0.4.0"
 dependencies = [
  "botconf",
  "botconf-grpc",
@@ -4570,7 +4570,7 @@ dependencies = [
 
 [[package]]
 name = "wuphf-settings"
-version = "0.3.0"
+version = "0.4.0"
 dependencies = [
  "botconf",
  "botconf-panel",
@@ -4588,7 +4588,7 @@ dependencies = [
 
 [[package]]
 name = "wuphf-storage"
-version = "0.3.0"
+version = "0.4.0"
 dependencies = [
  "async-trait",
  "serde",
@@ -4602,7 +4602,7 @@ dependencies = [
 
 [[package]]
 name = "wuphf-tui"
-version = "0.3.0"
+version = "0.4.0"
 dependencies = [
  "anyhow",
  "clap",
@@ -4616,7 +4616,7 @@ dependencies = [
 
 [[package]]
 name = "wuphf-update"
-version = "0.3.0"
+version = "0.4.0"
 dependencies = [
  "async-trait",
  "botconf",
@@ -4637,7 +4637,7 @@ dependencies = [
 
 [[package]]
 name = "wuphf-watgbridge"
-version = "0.3.0"
+version = "0.4.0"
 dependencies = [
  "serde",
  "serde_yaml",
