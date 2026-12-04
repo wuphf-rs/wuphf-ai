@@ -4,9 +4,9 @@
 use crate::shared::{acknowledged_copy, release_blocked, wall_clock_ms};
 use crate::{
     ChatProfileStore, DispatchStore, HealthStore, HeldDispatch, MediaStore, MessageStore,
-    ObservationStore, PanelTokens, ProvisioningStash, ReactionStore, SettingsDeclaration,
-    SettingsDeclarations, SettingsOverrides, StorageError, StorageResult, StoredProblem,
-    StoredReaction, StoredSetting, StoredSummary, TopologyStore,
+    ObservationStore, PanelTokens, ProvisioningStash, PurgeableMedia, ReactionStore,
+    SettingsDeclaration, SettingsDeclarations, SettingsOverrides, StorageError, StorageResult,
+    StoredMediaInfo, StoredProblem, StoredReaction, StoredSetting, StoredSummary, TopologyStore,
 };
 use async_trait::async_trait;
 use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
@@ -77,6 +77,8 @@ struct State {
 struct StoredMedia {
     blob: MediaBlob,
     stored_at_ms: i64,
+    /// Set once the bytes were purged (plan 096); `blob.bytes` is then empty.
+    purged_at_ms: Option<i64>,
 }
 
 #[async_trait]
@@ -438,6 +440,7 @@ impl MediaStore for InMemoryStorage {
             StoredMedia {
                 blob: media,
                 stored_at_ms,
+                purged_at_ms: None,
             },
         );
         Ok(())
@@ -450,6 +453,7 @@ impl MediaStore for InMemoryStorage {
             .await
             .media
             .get(&media_id)
+            .filter(|media| media.purged_at_ms.is_none())
             .map(|media| media.blob.clone()))
     }
 
@@ -473,6 +477,141 @@ impl MediaStore for InMemoryStorage {
             .media
             .retain(|id, media| media.stored_at_ms >= cutoff_ms || referenced.contains(id));
         Ok((before - state.media.len()) as u64)
+    }
+
+    async fn purgeable_media(&self, query: &PurgeableMedia) -> StorageResult<Vec<StoredMediaInfo>> {
+        let state = self.state.read().await;
+        let conversations = state.media_conversations();
+        let needed = state.needed_media();
+        let mut offered = state
+            .media
+            .iter()
+            .filter(|(id, media)| {
+                let Some(owners) = conversations.get(*id) else {
+                    return false;
+                };
+                media.purged_at_ms.is_none()
+                    && !needed.contains(*id)
+                    && query
+                        .stored_before_ms
+                        .is_none_or(|cutoff| media.stored_at_ms < cutoff)
+                    && query
+                        .conversation
+                        .is_none_or(|conversation| owners.contains(&conversation))
+                    && !owners
+                        .iter()
+                        .any(|owner| query.except_conversations.contains(owner))
+            })
+            .map(|(id, media)| StoredMediaInfo {
+                media_id: *id,
+                size_bytes: media.blob.bytes.len() as u64,
+                stored_at_ms: media.stored_at_ms,
+            })
+            .collect::<Vec<_>>();
+        offered.sort_by_key(|media| (media.stored_at_ms, media.media_id.to_string()));
+        offered.truncate(query.limit);
+        Ok(offered)
+    }
+
+    async fn purge_media(&self, media_ids: &[MediaId], purged_at_ms: i64) -> StorageResult<u64> {
+        let mut state = self.state.write().await;
+        let mut freed = 0;
+        for id in media_ids {
+            if let Some(media) = state.media.get_mut(id)
+                && media.purged_at_ms.is_none()
+            {
+                freed += media.blob.bytes.len() as u64;
+                media.blob.bytes = Vec::new();
+                media.purged_at_ms = Some(purged_at_ms);
+            }
+        }
+        Ok(freed)
+    }
+
+    async fn stored_media_bytes(&self) -> StorageResult<u64> {
+        Ok(self
+            .state
+            .read()
+            .await
+            .media
+            .values()
+            .filter(|media| media.purged_at_ms.is_none())
+            .map(|media| media.blob.bytes.len() as u64)
+            .sum())
+    }
+
+    async fn media_conversations(&self) -> StorageResult<Vec<ConversationId>> {
+        let state = self.state.read().await;
+        let mut conversations = state
+            .media_conversations()
+            .into_iter()
+            .filter(|(id, _)| {
+                state
+                    .media
+                    .get(id)
+                    .is_some_and(|media| media.purged_at_ms.is_none())
+            })
+            .flat_map(|(_, owners)| owners)
+            .collect::<Vec<_>>();
+        conversations.sort_by_key(ToString::to_string);
+        conversations.dedup();
+        Ok(conversations)
+    }
+
+    async fn reclaim_space(&self) -> StorageResult<()> {
+        Ok(())
+    }
+}
+
+impl State {
+    /// Each media a message refers to, with the conversations of those
+    /// messages (the SQLite `message_media` table).
+    fn media_conversations(&self) -> HashMap<MediaId, Vec<ConversationId>> {
+        let mut conversations: HashMap<MediaId, Vec<ConversationId>> = HashMap::new();
+        for message in self.messages.values() {
+            for attachment in &message.attachments {
+                let owners = conversations.entry(attachment.media_id).or_default();
+                if !owners.contains(&message.conversation_id) {
+                    owners.push(message.conversation_id);
+                }
+            }
+        }
+        conversations
+    }
+
+    /// The media a purge must leave (plan 096): that of messages with a
+    /// pending or blocked dispatch or in the provisioning stash, that a held
+    /// dispatch carries, and chat profiles' avatars.
+    fn needed_media(&self) -> HashSet<MediaId> {
+        let in_flight = self
+            .dispatches
+            .values()
+            .filter(|dispatch| {
+                matches!(
+                    dispatch.state,
+                    DispatchState::Pending | DispatchState::Blocked { .. }
+                )
+            })
+            .filter_map(Dispatch::message_id);
+        let stashed = self
+            .provisioning_stash
+            .values()
+            .flatten()
+            .map(|(message_id, _, _)| *message_id);
+        let stored = in_flight
+            .chain(stashed)
+            .filter_map(|id| self.messages.get(&id))
+            .flat_map(|message| message.attachments.iter().map(|a| a.media_id));
+        let held = self
+            .held
+            .iter()
+            .filter_map(|held| held.dispatch.carried_message())
+            .flat_map(|message| message.attachments.iter().map(|a| a.media_id));
+        let avatars = self
+            .chat_profiles
+            .values()
+            .filter_map(|profile| profile.avatar.as_ref()?.media_id);
+        stored.chain(held).chain(avatars).collect()
     }
 }
 

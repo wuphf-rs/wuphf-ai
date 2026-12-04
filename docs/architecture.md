@@ -397,9 +397,19 @@ The runtime exposes a bounded media broker. A source connector uploads bytes
 once; normalized attachments and dispatches refer only to a core-owned
 `MediaId`. The destination connector downloads by id while executing its
 dispatch, so platform-private file handles never become cross-platform message
-identity. Uploads not linked into a logical message or named by a chat
-profile's avatar are pruned after `orphan_media_retention_seconds`; linked
-media is retained. The Go connectors upload through
+identity. A media sweep runs every 15 minutes. It deletes uploads that no
+logical message links and no chat profile's avatar names, once they are older
+than `orphan_media_retention_seconds`. Linked media is kept under
+`[media_retention]` (plan 096): media older than `max_age_days`, and the
+oldest media while the total is over `max_total_mb` (default 5 GiB), have
+their bytes purged. The row and metadata stay, so attachments, replies and
+edits stay resolvable, and a download of purged media gets NOT_FOUND. A
+`[chats]` block overrides the age for one chat (`media_max_age_days`) or
+exempts it (`keep_media`). Media of a message with a pending or blocked
+dispatch, a held dispatch or a stashed message is never purged, nor is a
+chat's avatar. The database runs in incremental auto-vacuum mode (converted
+once at startup), and each sweep that removed anything gives the freed pages
+back to the OS. The Go connectors upload through
 `coreclient.MediaClient`, the Rust ones through `wuphf_connector::MediaClient`.
 
 ## Remote Functions

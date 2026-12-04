@@ -607,6 +607,51 @@ async fn migration_0023_adds_the_reactions_table() {
     assert!(sqlx::query(insert).execute(&pool).await.is_err());
 }
 
+/// 0028 (plan 096) backfills each message media row's conversation from its
+/// message, and leaves every stored blob unpurged.
+#[tokio::test]
+async fn migration_0028_backfills_media_conversations() {
+    let pool = database_before(28).await;
+    let (message, conversation, media) = (MessageId::new(), ConversationId::new(), MediaId::new());
+    sqlx::query("INSERT INTO messages (id, payload) VALUES (?, ?)")
+        .bind(message.to_string())
+        .bind(serde_json::json!({ "conversation_id": conversation }).to_string())
+        .execute(&pool)
+        .await
+        .unwrap();
+    sqlx::query("INSERT INTO message_media (message_id, media_id) VALUES (?, ?)")
+        .bind(message.to_string())
+        .bind(media.to_string())
+        .execute(&pool)
+        .await
+        .unwrap();
+    sqlx::query(
+        "INSERT INTO media_blobs (id, metadata, contents, stored_at_ms) VALUES (?, '{}', x'01', 1)",
+    )
+    .bind(media.to_string())
+    .execute(&pool)
+    .await
+    .unwrap();
+
+    MIGRATOR.run(&pool).await.unwrap();
+
+    let row = sqlx::query("SELECT conversation_id FROM message_media WHERE media_id = ?")
+        .bind(media.to_string())
+        .fetch_one(&pool)
+        .await
+        .unwrap();
+    assert_eq!(
+        row.get::<String, _>("conversation_id"),
+        conversation.to_string()
+    );
+    let row = sqlx::query("SELECT purged_at_ms FROM media_blobs WHERE id = ?")
+        .bind(media.to_string())
+        .fetch_one(&pool)
+        .await
+        .unwrap();
+    assert_eq!(row.get::<Option<i64>, _>("purged_at_ms"), None);
+}
+
 /// An observed row stored before `sent_by` existed decodes with no client, and
 /// today's model writes it back byte for byte: the key appears only when set.
 #[test]

@@ -2,7 +2,6 @@
 //! listener, behind the same token check the server applies.
 
 use std::sync::Arc;
-use std::time::Duration;
 
 use tokio::net::TcpListener;
 use tokio_stream::wrappers::TcpListenerStream;
@@ -23,7 +22,7 @@ async fn serve(storage: Arc<InMemoryStorage>) -> (String, tokio::task::JoinHandl
     let task = tokio::spawn(async move {
         Server::builder()
             .add_service(MediaTransportServer::with_interceptor(
-                GrpcMediaService::new(storage, 1024 * 1024, Duration::from_secs(3600)),
+                GrpcMediaService::new(storage, 1024 * 1024),
                 any_token_auth(vec![TOKEN.into()]),
             ))
             .serve_with_incoming(TcpListenerStream::new(listener))

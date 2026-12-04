@@ -25,7 +25,7 @@ use wuphf_runtime::{
     health_pages::{HEALTH_ENTRY, HealthPages},
     live_sessions::LiveSessions,
     live_sessions::tool_from_wire,
-    media::GrpcMediaService,
+    media::{GrpcMediaService, spawn_media_sweeps},
     observer_service::{GrpcObserverService, bearer_auth},
     plugin_settings::{GrpcPluginService, PluginSettings},
     post_pages::{DataPages, PostPages},
@@ -244,11 +244,20 @@ async fn serve(path: PathBuf) -> Result<()> {
     let connectors = derived.connectors.clone();
     let connector_tokens = Arc::new(ConnectorTokens::new(derived.connector_tokens.clone()));
 
-    let media_service = GrpcMediaService::new(
-        Arc::clone(&storage),
-        configuration.max_media_bytes,
-        Duration::from_secs(configuration.orphan_media_retention_seconds),
-    );
+    // Media retention (plan 096) gives purged space back to the OS, which an
+    // existing database only allows after a one-time VACUUM.
+    if !storage.incremental_vacuum_enabled().await? {
+        tracing::info!(
+            "converting the database to incremental auto-vacuum (a one-time VACUUM; \
+             it needs free disk space the size of the database)"
+        );
+        storage
+            .enable_incremental_vacuum()
+            .await
+            .context("convert the database to incremental auto-vacuum")?;
+        tracing::info!("the database now gives freed space back to the OS");
+    }
+    let media_service = GrpcMediaService::new(Arc::clone(&storage), configuration.max_media_bytes);
     let observer_token = configuration
         .observer_token
         .as_ref()
@@ -366,6 +375,13 @@ async fn serve(path: PathBuf) -> Result<()> {
         .spawn_reaction_polls(Arc::clone(&sessions), std::time::Duration::from_secs(60));
     // `/resync all` (plan 091): one topic rename every 3 s.
     let resync_task = story_sender.spawn_title_resyncs(std::time::Duration::from_secs(3));
+    // Media retention (plan 096): orphans and the media `media_retention` no
+    // longer keeps, swept every 15 minutes.
+    let media_task = spawn_media_sweeps(
+        Arc::clone(story_sender.core()),
+        Duration::from_secs(configuration.orphan_media_retention_seconds),
+        Duration::from_secs(15 * 60),
+    );
     let hub_task = tokio::spawn(hub.run());
     let function_task = tokio::spawn(function_hub.run());
     // Bound before the core says it started, so a taken port fails the start
@@ -414,6 +430,7 @@ async fn serve(path: PathBuf) -> Result<()> {
     story_task.abort();
     reaction_task.abort();
     resync_task.abort();
+    media_task.abort();
     function_task.abort();
     startup_task.abort();
     Ok(())

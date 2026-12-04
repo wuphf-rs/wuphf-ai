@@ -2133,3 +2133,236 @@ async fn thread_endpoints_list_a_chats_topics_once<S: Storage>(storage: S) {
         std::collections::HashSet::from([a, b])
     );
 }
+
+// Plan 096: media retention.
+
+#[tokio::test]
+async fn memory_offers_only_media_no_one_still_needs() {
+    offers_only_media_no_one_still_needs(InMemoryStorage::default()).await;
+}
+
+#[tokio::test]
+async fn sqlite_offers_only_media_no_one_still_needs() {
+    offers_only_media_no_one_still_needs(temp_sqlite().await).await;
+}
+
+/// A stored media of `size` bytes stored at `stored_at_ms`, attached to a new
+/// message of `conversation`. Returns the media and the message.
+async fn media_message<S: Storage>(
+    storage: &S,
+    conversation: ConversationId,
+    size: usize,
+    stored_at_ms: i64,
+) -> (Attachment, Message) {
+    let attachment = attachment();
+    storage
+        .put_media(
+            MediaBlob {
+                attachment: attachment.clone(),
+                bytes: vec![7; size],
+            },
+            stored_at_ms,
+        )
+        .await
+        .unwrap();
+    let message = Message {
+        conversation_id: conversation,
+        attachments: vec![attachment.clone()],
+        ..message(MessageId::new())
+    };
+    storage.put_message(message.clone()).await.unwrap();
+    (attachment, message)
+}
+
+fn send_of(message: &Message) -> Dispatch {
+    Dispatch::new(
+        target(EndpointId::new()),
+        message.conversation_id,
+        Action::Send {
+            message: message.clone(),
+            reply: None,
+            disappearing: None,
+        },
+        None,
+    )
+}
+
+fn offered_ids(offered: &[StoredMediaInfo]) -> Vec<MediaId> {
+    offered.iter().map(|media| media.media_id).collect()
+}
+
+/// Only media a message refers to and nothing still needs is offered: not
+/// that of a message with a pending dispatch, a held dispatch, a stashed
+/// message, nor an avatar, nor an orphan. A failed dispatch protects nothing.
+async fn offers_only_media_no_one_still_needs<S: Storage>(storage: S) {
+    let conversation = ConversationId::new();
+    let (free, _) = media_message(&storage, conversation, 3, 10).await;
+    let (pending, pending_message) = media_message(&storage, conversation, 3, 11).await;
+    let (_, held_message) = media_message(&storage, conversation, 3, 12).await;
+    let (_, stashed_message) = media_message(&storage, conversation, 3, 13).await;
+    let (avatar, _) = media_message(&storage, conversation, 3, 14).await;
+    let orphan = attachment();
+    storage
+        .put_media(
+            MediaBlob {
+                attachment: orphan.clone(),
+                bytes: b"old".to_vec(),
+            },
+            9,
+        )
+        .await
+        .unwrap();
+    let pending_send = send_of(&pending_message);
+    storage.enqueue_dispatch(&pending_send).await.unwrap();
+    storage
+        .hold_dispatch(&send_of(&held_message), &pause("-100"))
+        .await
+        .unwrap();
+    storage
+        .stash_provisioning_message(conversation, stashed_message.id, EndpointId::new(), "t")
+        .await
+        .unwrap();
+    storage
+        .put_chat_profile(&ChatProfile {
+            avatar: Some(wuphf_model::ChatAvatar {
+                id: "pic-1".into(),
+                media_id: Some(avatar.media_id),
+                hash: None,
+            }),
+            ..ChatProfile::new(ConnectorId("whatsapp".into()), "1@g.us")
+        })
+        .await
+        .unwrap();
+    let everything = PurgeableMedia {
+        limit: 100,
+        ..PurgeableMedia::default()
+    };
+
+    let offered = storage.purgeable_media(&everything).await.unwrap();
+    assert_eq!(offered_ids(&offered), [free.media_id]);
+    assert_eq!(offered[0].size_bytes, 3);
+    assert_eq!(offered[0].stored_at_ms, 10);
+
+    storage
+        .fail_dispatch(pending_send.id, "gone".into())
+        .await
+        .unwrap();
+    let offered = storage.purgeable_media(&everything).await.unwrap();
+    assert_eq!(offered_ids(&offered), [free.media_id, pending.media_id]);
+}
+
+#[tokio::test]
+async fn memory_offers_media_oldest_first_within_the_query() {
+    offers_media_oldest_first_within_the_query(InMemoryStorage::default()).await;
+}
+
+#[tokio::test]
+async fn sqlite_offers_media_oldest_first_within_the_query() {
+    offers_media_oldest_first_within_the_query(temp_sqlite().await).await;
+}
+
+/// The age cutoff, the conversation, the conversations excepted and the limit
+/// each narrow what is offered, oldest first.
+async fn offers_media_oldest_first_within_the_query<S: Storage>(storage: S) {
+    let (first, second) = (ConversationId::new(), ConversationId::new());
+    let (newest, _) = media_message(&storage, first, 1, 30).await;
+    let (oldest, _) = media_message(&storage, first, 1, 10).await;
+    let (other, _) = media_message(&storage, second, 1, 20).await;
+    let query = |stored_before_ms, conversation, except_conversations, limit| PurgeableMedia {
+        stored_before_ms,
+        conversation,
+        except_conversations,
+        limit,
+    };
+    let offered = |query| {
+        let storage = &storage;
+        async move { offered_ids(&storage.purgeable_media(&query).await.unwrap()) }
+    };
+
+    assert_eq!(
+        offered(query(None, None, vec![], 10)).await,
+        [oldest.media_id, other.media_id, newest.media_id]
+    );
+    assert_eq!(
+        offered(query(Some(30), None, vec![], 10)).await,
+        [oldest.media_id, other.media_id]
+    );
+    assert_eq!(
+        offered(query(None, Some(first), vec![], 10)).await,
+        [oldest.media_id, newest.media_id]
+    );
+    assert_eq!(
+        offered(query(None, None, vec![first], 10)).await,
+        [other.media_id]
+    );
+    assert_eq!(
+        offered(query(None, None, vec![], 1)).await,
+        [oldest.media_id]
+    );
+    assert_eq!(
+        storage.media_conversations().await.unwrap().len(),
+        2,
+        "both conversations hold media"
+    );
+}
+
+#[tokio::test]
+async fn memory_purging_drops_bytes_and_keeps_counting_honest() {
+    purging_drops_bytes_and_keeps_counting_honest(&InMemoryStorage::default()).await;
+}
+
+#[tokio::test]
+async fn sqlite_purging_drops_bytes_and_keeps_counting_honest() {
+    let storage = temp_sqlite().await;
+    purging_drops_bytes_and_keeps_counting_honest(&storage).await;
+    storage.reclaim_space().await.unwrap();
+}
+
+/// A purge frees the media's bytes once: the media then reads as absent, is
+/// no longer offered, no longer counts, and its conversation holds no media.
+/// The message keeps its attachment.
+async fn purging_drops_bytes_and_keeps_counting_honest<S: Storage>(storage: &S) {
+    let conversation = ConversationId::new();
+    let (purged, message) = media_message(storage, conversation, 5, 10).await;
+    let (kept, _) = media_message(storage, ConversationId::new(), 2, 20).await;
+    assert_eq!(storage.stored_media_bytes().await.unwrap(), 7);
+
+    assert_eq!(
+        storage.purge_media(&[purged.media_id], 99).await.unwrap(),
+        5
+    );
+    assert_eq!(
+        storage.purge_media(&[purged.media_id], 100).await.unwrap(),
+        0,
+        "purging twice frees nothing more"
+    );
+    assert_eq!(storage.purge_media(&[], 100).await.unwrap(), 0);
+
+    assert!(storage.media(purged.media_id).await.unwrap().is_none());
+    assert!(storage.media(kept.media_id).await.unwrap().is_some());
+    assert_eq!(storage.stored_media_bytes().await.unwrap(), 2);
+    let offered = storage
+        .purgeable_media(&PurgeableMedia {
+            limit: 10,
+            ..PurgeableMedia::default()
+        })
+        .await
+        .unwrap();
+    assert_eq!(offered_ids(&offered), [kept.media_id]);
+    assert!(
+        !storage
+            .media_conversations()
+            .await
+            .unwrap()
+            .contains(&conversation)
+    );
+    assert_eq!(
+        storage
+            .message(message.id)
+            .await
+            .unwrap()
+            .unwrap()
+            .attachments,
+        [purged]
+    );
+}

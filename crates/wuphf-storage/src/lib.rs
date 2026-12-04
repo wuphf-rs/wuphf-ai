@@ -166,11 +166,54 @@ pub trait MessageStore: Send + Sync + 'static {
 }
 
 /// Media blobs referenced by message attachments.
+///
+/// A blob can be *purged* (plan 096): its bytes go, its row and metadata stay,
+/// so the attachments naming it remain resolvable. Purged media reads as
+/// absent.
 #[async_trait]
 pub trait MediaStore: Send + Sync + 'static {
     async fn put_media(&self, media: MediaBlob, stored_at_ms: i64) -> StorageResult<()>;
+    /// The media's bytes and metadata; `None` when never stored or purged.
     async fn media(&self, media_id: MediaId) -> StorageResult<Option<MediaBlob>>;
+    /// Delete, row and all, media stored before `cutoff_ms` that no message
+    /// and no chat profile's avatar refers to.
     async fn prune_unreferenced_media_before(&self, cutoff_ms: i64) -> StorageResult<u64>;
+    /// Media whose bytes a retention sweep may purge, oldest first (by
+    /// `stored_at_ms`, then id), at most `query.limit`. Only media a message
+    /// refers to is offered, and never media still needed: that of a message
+    /// with a pending or blocked dispatch, a held dispatch or a stashed
+    /// message, nor a chat profile's avatar.
+    async fn purgeable_media(&self, query: &PurgeableMedia) -> StorageResult<Vec<StoredMediaInfo>>;
+    /// Purge the bytes of `media_ids`, returning how many bytes that freed.
+    /// Media already purged or not stored is skipped.
+    async fn purge_media(&self, media_ids: &[MediaId], purged_at_ms: i64) -> StorageResult<u64>;
+    /// The bytes of every stored, unpurged media.
+    async fn stored_media_bytes(&self) -> StorageResult<u64>;
+    /// The conversations whose messages refer to unpurged media.
+    async fn media_conversations(&self) -> StorageResult<Vec<ConversationId>>;
+    /// Give the space purges and prunes freed back to the operating system,
+    /// where the backend can.
+    async fn reclaim_space(&self) -> StorageResult<()>;
+}
+
+/// Which media [`MediaStore::purgeable_media`] offers (plan 096).
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct PurgeableMedia {
+    /// Only media stored before this; `None` for any age.
+    pub stored_before_ms: Option<i64>,
+    /// Only media a message of this conversation refers to.
+    pub conversation: Option<ConversationId>,
+    /// Never media a message of one of these conversations refers to.
+    pub except_conversations: Vec<ConversationId>,
+    pub limit: usize,
+}
+
+/// One stored media's size and age, as a retention sweep weighs it.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct StoredMediaInfo {
+    pub media_id: MediaId,
+    pub size_bytes: u64,
+    pub stored_at_ms: i64,
 }
 
 /// The outbound dispatch queue: enqueue, redeliver, and settle dispatches.

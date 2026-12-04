@@ -31,6 +31,8 @@ pub struct RoutingConfig {
     stories: StoriesSettings,
     /// How channel posts' reaction counts are polled (plan 085).
     channels: ChannelsSettings,
+    /// When stored media loses its bytes (plan 096).
+    media_retention: MediaRetentionSettings,
 }
 
 /// The `stories` settings (plan 084). A story is a message of a feed chat: one
@@ -90,6 +92,45 @@ impl ChannelsSettings {
     }
 }
 
+/// The `media_retention` settings (plan 096): when stored media loses its
+/// bytes. A `[chats]` block's `media_max_age_days` and `keep_media` change
+/// them for one chat.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct MediaRetentionSettings {
+    /// Days media is kept; 0 keeps it at any age.
+    pub max_age_days: u32,
+    /// The most media kept, in MiB; 0 means no cap.
+    pub max_total_mb: u32,
+}
+
+impl Default for MediaRetentionSettings {
+    /// What a core without the section runs with: a 5 GiB cap, no age limit.
+    fn default() -> Self {
+        Self {
+            max_age_days: 0,
+            max_total_mb: 5 * 1024,
+        }
+    }
+}
+
+impl MediaRetentionSettings {
+    /// How long media `max_age_days` old is, in milliseconds; `None` for 0
+    /// (no age limit).
+    pub fn age_limit_ms(days: u32) -> Option<i64> {
+        (days > 0).then(|| i64::from(days) * ChannelsSettings::DAY_MS)
+    }
+
+    /// The global age limit, in milliseconds; `None` for no limit.
+    pub fn max_age_ms(&self) -> Option<i64> {
+        Self::age_limit_ms(self.max_age_days)
+    }
+
+    /// The size cap in bytes; `None` for no cap.
+    pub fn max_total_bytes(&self) -> Option<u64> {
+        (self.max_total_mb > 0).then(|| u64::from(self.max_total_mb) * 1024 * 1024)
+    }
+}
+
 /// Why a routing config is invalid. Serde checks the shape of each rule; these
 /// are the checks that span rules and the connector list.
 #[derive(Debug, Error, PartialEq, Eq)]
@@ -130,6 +171,7 @@ impl RoutingConfig {
             owners: HashMap::new(),
             stories: StoriesSettings::default(),
             channels: ChannelsSettings::default(),
+            media_retention: MediaRetentionSettings::default(),
         }
     }
 
@@ -194,6 +236,17 @@ impl RoutingConfig {
     /// The `channels` settings.
     pub fn channels(&self) -> &ChannelsSettings {
         &self.channels
+    }
+
+    /// Declare when stored media loses its bytes.
+    pub fn with_media_retention(mut self, media_retention: MediaRetentionSettings) -> Self {
+        self.media_retention = media_retention;
+        self
+    }
+
+    /// The `media_retention` settings.
+    pub fn media_retention(&self) -> &MediaRetentionSettings {
+        &self.media_retention
     }
 
     /// Declare where owner notices are delivered. Separate from [`Self::new`] so

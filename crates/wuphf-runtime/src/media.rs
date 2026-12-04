@@ -8,26 +8,24 @@ use tokio::sync::mpsc;
 use tokio_stream::{Stream, wrappers::ReceiverStream};
 use tonic::{Request, Response, Status};
 use uuid::Uuid;
+use wuphf_core::Core;
 use wuphf_model::{Attachment, AttachmentKind, MediaBlob, MediaId};
 use wuphf_proto::connector as pb;
 use wuphf_proto::connector::media_transport_server::MediaTransport;
-use wuphf_storage::MediaStore;
+use wuphf_storage::{MediaStore, Storage};
 
 const DOWNLOAD_CHUNK_BYTES: usize = 64 * 1024;
 
 pub struct GrpcMediaService<S> {
     storage: Arc<S>,
     max_media_bytes: usize,
-    orphan_media_retention_ms: i64,
 }
 
 impl<S> GrpcMediaService<S> {
-    pub fn new(storage: Arc<S>, max_media_bytes: usize, orphan_media_retention: Duration) -> Self {
+    pub fn new(storage: Arc<S>, max_media_bytes: usize) -> Self {
         Self {
             storage,
             max_media_bytes,
-            orphan_media_retention_ms: i64::try_from(orphan_media_retention.as_millis())
-                .unwrap_or(i64::MAX),
         }
     }
 }
@@ -84,12 +82,6 @@ where
         }
         let stored_at_ms =
             now_ms().ok_or_else(|| Status::internal("system clock precedes Unix epoch"))?;
-        self.storage
-            .prune_unreferenced_media_before(
-                stored_at_ms.saturating_sub(self.orphan_media_retention_ms),
-            )
-            .await
-            .map_err(|error| Status::internal(error.to_string()))?;
         let attachment = Attachment {
             emojis: metadata.emojis,
             media_id: MediaId::new(),
@@ -143,6 +135,56 @@ where
         });
         Ok(Response::new(Box::pin(ReceiverStream::new(receiver))))
     }
+}
+
+/// Sweep the stored media every `every`, starting at once, until the task is
+/// aborted (plan 096): uploads no message refers to are pruned once older
+/// than `orphan_retention`, and media the `media_retention` settings no
+/// longer keep loses its bytes. A sweep that fails is retried on the next
+/// tick.
+pub fn spawn_media_sweeps<S>(
+    core: Arc<Core<S>>,
+    orphan_retention: Duration,
+    every: Duration,
+) -> tokio::task::JoinHandle<()>
+where
+    S: Storage,
+{
+    let orphan_retention_ms = i64::try_from(orphan_retention.as_millis()).unwrap_or(i64::MAX);
+    tokio::spawn(async move {
+        let mut ticks = tokio::time::interval(every);
+        ticks.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Delay);
+        loop {
+            ticks.tick().await;
+            let Some(now) = now_ms() else {
+                tracing::warn!("system clock precedes the Unix epoch; media sweep skipped");
+                continue;
+            };
+            match core
+                .sweep_media(now, now.saturating_sub(orphan_retention_ms))
+                .await
+            {
+                Ok(sweep) => {
+                    if sweep.removed_anything() {
+                        tracing::info!(
+                            orphans = sweep.pruned_orphans,
+                            purged = sweep.purged,
+                            freed_bytes = sweep.freed_bytes,
+                            "swept stored media"
+                        );
+                    }
+                    if sweep.over_cap_bytes > 0 {
+                        tracing::warn!(
+                            over_cap_bytes = sweep.over_cap_bytes,
+                            "stored media is over media_retention.max_total_mb, and the rest \
+                             is in flight or kept by keep_media"
+                        );
+                    }
+                }
+                Err(error) => tracing::warn!(%error, "could not sweep stored media"),
+            }
+        }
+    })
 }
 
 fn now_ms() -> Option<i64> {

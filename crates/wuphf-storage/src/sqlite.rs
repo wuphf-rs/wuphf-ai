@@ -4,9 +4,10 @@
 use crate::shared::{acknowledged_copy, release_blocked, wall_clock_ms};
 use crate::{
     ChatProfileStore, DispatchStore, HealthStore, HeldDispatch, MediaStore, MessageStore,
-    ObservationStore, PanelTokens, ProvisioningStash, ReactionStore, SettingsDeclaration,
-    SettingsDeclarations, SettingsOverrides, SettingsOwner, StorageError, StorageResult,
-    StoredProblem, StoredReaction, StoredSetting, StoredSummary, TopologyStore,
+    ObservationStore, PanelTokens, ProvisioningStash, PurgeableMedia, ReactionStore,
+    SettingsDeclaration, SettingsDeclarations, SettingsOverrides, SettingsOwner, StorageError,
+    StorageResult, StoredMediaInfo, StoredProblem, StoredReaction, StoredSetting, StoredSummary,
+    TopologyStore,
 };
 use async_trait::async_trait;
 use sqlx::migrate::Migrator;
@@ -38,6 +39,32 @@ impl SqliteStorage {
             .await?;
         MIGRATOR.run(&pool).await?;
         Ok(Self { pool })
+    }
+
+    /// Whether the database gives freed pages back to the operating system on
+    /// [`MediaStore::reclaim_space`] (`auto_vacuum = INCREMENTAL`).
+    pub async fn incremental_vacuum_enabled(&self) -> StorageResult<bool> {
+        let mode: i64 = sqlx::query_scalar("PRAGMA auto_vacuum")
+            .fetch_one(&self.pool)
+            .await?;
+        Ok(mode == 2)
+    }
+
+    /// Switch the database to `auto_vacuum = INCREMENTAL` (plan 096). An
+    /// existing database only takes the mode through a full `VACUUM`, which
+    /// rewrites the file: it needs free disk space the size of the database
+    /// and holds the database for as long as it runs. Done once; a database
+    /// already in the mode is left alone.
+    pub async fn enable_incremental_vacuum(&self) -> StorageResult<()> {
+        if self.incremental_vacuum_enabled().await? {
+            return Ok(());
+        }
+        // One pooled connection: the pragma and the VACUUM share it.
+        sqlx::query("PRAGMA auto_vacuum = INCREMENTAL")
+            .execute(&self.pool)
+            .await?;
+        sqlx::query("VACUUM").execute(&self.pool).await?;
+        Ok(())
     }
 
     /// Write a consistent copy of the whole database to `path`, which must not
@@ -369,11 +396,15 @@ impl MessageStore for SqliteStorage {
             .execute(&mut *transaction)
             .await?;
         for attachment in &message.attachments {
-            sqlx::query("INSERT INTO message_media (message_id, media_id) VALUES (?, ?)")
-                .bind(message.id.to_string())
-                .bind(attachment.media_id.to_string())
-                .execute(&mut *transaction)
-                .await?;
+            sqlx::query(
+                "INSERT INTO message_media (message_id, media_id, conversation_id)
+                 VALUES (?, ?, ?)",
+            )
+            .bind(message.id.to_string())
+            .bind(attachment.media_id.to_string())
+            .bind(message.conversation_id.to_string())
+            .execute(&mut *transaction)
+            .await?;
         }
         transaction.commit().await?;
         Ok(())
@@ -527,10 +558,12 @@ impl MediaStore for SqliteStorage {
     }
 
     async fn media(&self, media_id: MediaId) -> StorageResult<Option<MediaBlob>> {
-        let row = sqlx::query("SELECT metadata, contents FROM media_blobs WHERE id = ?")
-            .bind(media_id.to_string())
-            .fetch_optional(&self.pool)
-            .await?;
+        let row = sqlx::query(
+            "SELECT metadata, contents FROM media_blobs WHERE id = ? AND purged_at_ms IS NULL",
+        )
+        .bind(media_id.to_string())
+        .fetch_optional(&self.pool)
+        .await?;
         row.map(|row| {
             Ok(MediaBlob {
                 attachment: serde_json::from_str(row.get("metadata"))?,
@@ -557,6 +590,119 @@ impl MediaStore for SqliteStorage {
         .execute(&self.pool)
         .await?;
         Ok(result.rows_affected())
+    }
+
+    // The scan reads only `media_blobs_unpurged_idx` (ids, ages and sizes are
+    // all in it), oldest first, never a row: a row's columns after `contents`
+    // would cost reading the whole blob. The subqueries but the held one are
+    // uncorrelated, so SQLite materializes each once per statement.
+    async fn purgeable_media(&self, query: &PurgeableMedia) -> StorageResult<Vec<StoredMediaInfo>> {
+        let conversation = query.conversation.map(|id| id.to_string());
+        let rows = sqlx::query(
+            "SELECT b.id, length(b.contents) AS size_bytes, b.stored_at_ms
+             FROM media_blobs AS b INDEXED BY media_blobs_unpurged_idx
+             WHERE b.purged_at_ms IS NULL
+               AND (? IS NULL OR b.stored_at_ms IS NULL OR b.stored_at_ms < ?)
+               AND b.id IN (
+                 SELECT media_id FROM message_media
+                 WHERE ? IS NULL OR conversation_id = ?
+               )
+               AND b.id NOT IN (
+                 SELECT media_id FROM message_media
+                 WHERE conversation_id IN (SELECT value FROM json_each(?))
+                    OR message_id IN (
+                      SELECT message_id FROM dispatches
+                      WHERE state IN ('pending', 'blocked') AND message_id IS NOT NULL
+                    )
+                    OR message_id IN (SELECT message_id FROM provisioning_stash)
+               )
+               AND b.id NOT IN (
+                 SELECT payload ->> '$.avatar.media_id' FROM chat_profiles
+                 WHERE payload ->> '$.avatar.media_id' IS NOT NULL
+               )
+               AND NOT EXISTS (
+                 SELECT 1 FROM held_dispatches WHERE instr(held_dispatches.payload, b.id) > 0
+               )
+             ORDER BY b.stored_at_ms, b.id
+             LIMIT ?",
+        )
+        .bind(query.stored_before_ms)
+        .bind(query.stored_before_ms)
+        .bind(conversation.clone())
+        .bind(conversation)
+        .bind(json_ids(&query.except_conversations))
+        .bind(i64::try_from(query.limit).unwrap_or(i64::MAX))
+        .fetch_all(&self.pool)
+        .await?;
+        rows.into_iter()
+            .map(|row| {
+                Ok(StoredMediaInfo {
+                    media_id: parse_media_id(row.get("id"))?,
+                    size_bytes: u64::try_from(row.get::<i64, _>("size_bytes")).unwrap_or(0),
+                    stored_at_ms: row.get::<Option<i64>, _>("stored_at_ms").unwrap_or(0),
+                })
+            })
+            .collect()
+    }
+
+    async fn purge_media(&self, media_ids: &[MediaId], purged_at_ms: i64) -> StorageResult<u64> {
+        if media_ids.is_empty() {
+            return Ok(0);
+        }
+        let ids = json_ids(media_ids);
+        let mut transaction = self.pool.begin().await?;
+        let freed: i64 = sqlx::query_scalar(
+            "SELECT COALESCE(SUM(length(contents)), 0) FROM media_blobs
+             WHERE id IN (SELECT value FROM json_each(?)) AND purged_at_ms IS NULL",
+        )
+        .bind(&ids)
+        .fetch_one(&mut *transaction)
+        .await?;
+        sqlx::query(
+            "UPDATE media_blobs SET contents = x'', purged_at_ms = ?
+             WHERE id IN (SELECT value FROM json_each(?)) AND purged_at_ms IS NULL",
+        )
+        .bind(purged_at_ms)
+        .bind(&ids)
+        .execute(&mut *transaction)
+        .await?;
+        transaction.commit().await?;
+        Ok(u64::try_from(freed).unwrap_or(0))
+    }
+
+    async fn stored_media_bytes(&self) -> StorageResult<u64> {
+        let total: i64 = sqlx::query_scalar(
+            "SELECT COALESCE(SUM(length(contents)), 0)
+             FROM media_blobs INDEXED BY media_blobs_unpurged_idx
+             WHERE purged_at_ms IS NULL",
+        )
+        .fetch_one(&self.pool)
+        .await?;
+        Ok(u64::try_from(total).unwrap_or(0))
+    }
+
+    async fn media_conversations(&self) -> StorageResult<Vec<ConversationId>> {
+        let rows = sqlx::query(
+            "SELECT DISTINCT conversation_id FROM message_media
+             WHERE conversation_id IS NOT NULL
+               AND media_id IN (
+                 SELECT id FROM media_blobs INDEXED BY media_blobs_unpurged_idx
+                 WHERE purged_at_ms IS NULL
+               )
+             ORDER BY conversation_id",
+        )
+        .fetch_all(&self.pool)
+        .await?;
+        rows.into_iter()
+            .map(|row| parse_conversation_id(row.get("conversation_id")))
+            .collect()
+    }
+
+    async fn reclaim_space(&self) -> StorageResult<()> {
+        sqlx::query("PRAGMA incremental_vacuum")
+            .execute(&self.pool)
+            .await?;
+        Ok(())
     }
 }
 
@@ -1651,4 +1797,22 @@ fn parse_message_id(value: &str) -> StorageResult<MessageId> {
     uuid::Uuid::parse_str(value)
         .map(MessageId)
         .map_err(|err| StorageError::Identifier(err.to_string()))
+}
+
+fn parse_media_id(value: &str) -> StorageResult<MediaId> {
+    uuid::Uuid::parse_str(value)
+        .map(MediaId)
+        .map_err(|err| StorageError::Identifier(err.to_string()))
+}
+
+fn parse_conversation_id(value: &str) -> StorageResult<ConversationId> {
+    uuid::Uuid::parse_str(value)
+        .map(ConversationId)
+        .map_err(|err| StorageError::Identifier(err.to_string()))
+}
+
+/// Ids as a JSON array, bound as one parameter and read back with
+/// `json_each`, so a list of any length needs no generated SQL.
+fn json_ids<T: ToString>(ids: &[T]) -> String {
+    serde_json::Value::from(ids.iter().map(ToString::to_string).collect::<Vec<_>>()).to_string()
 }

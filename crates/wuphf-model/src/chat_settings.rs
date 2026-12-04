@@ -149,6 +149,15 @@ chat_settings! {
     bio_updates: ProfileUpdates,
     /// Where a new chat picture is posted, as `bio_updates`.
     picture_updates: ProfileUpdates,
+    /// Days the chat's media is kept before its bytes are purged (plan 096),
+    /// instead of `media_retention.max_age_days`. 0 means no age limit here;
+    /// the total size cap still applies.
+    media_max_age_days: u32,
+    /// The chat's media is never purged, neither by age nor by the total
+    /// size cap (plan 096).
+    #[serde(deserialize_with = "switch")]
+    #[cfg_attr(feature = "describe", botconf(kind = botconf::describe::ValueKind::Bool))]
+    keep_media: bool,
 }
 
 /// Where a profile change (a bio, a picture) is posted (plan 092).
@@ -548,6 +557,8 @@ mod tests {
                 "mark_read",
                 "bio_updates",
                 "picture_updates",
+                "media_max_age_days",
+                "keep_media",
             ]
         );
     }

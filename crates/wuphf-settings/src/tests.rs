@@ -1811,6 +1811,18 @@ fn the_runtime_settings_are_the_described_ones() {
                 &crate::schema::DAYS,
                 false
             ),
+            (
+                "media_retention.max_age_days",
+                Some("Keep media for"),
+                &crate::schema::RETENTION_DAYS,
+                false
+            ),
+            (
+                "media_retention.max_total_mb",
+                Some("Media size cap"),
+                &crate::schema::MEBIBYTES,
+                false
+            ),
             ("notices.startups", Some("Startup notices"), &yes_no, false),
         ]
     );

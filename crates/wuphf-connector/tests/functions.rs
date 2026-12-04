@@ -79,11 +79,7 @@ async fn serve(functions: FakeFunctions) -> (String, tokio::task::JoinHandle<()>
         Server::builder()
             .add_service(FunctionTransportServer::new(functions))
             .add_service(MediaTransportServer::with_interceptor(
-                GrpcMediaService::new(
-                    Arc::new(InMemoryStorage::default()),
-                    1024 * 1024,
-                    Duration::from_secs(3600),
-                ),
+                GrpcMediaService::new(Arc::new(InMemoryStorage::default()), 1024 * 1024),
                 any_token_auth(vec![MEDIA_TOKEN.into()]),
             ))
             .serve_with_incoming(TcpListenerStream::new(listener))

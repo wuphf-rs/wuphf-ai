@@ -6,7 +6,9 @@ use crate::domains;
 use botconf::{Choices, Field, FixedChoice, Form, Kind, RuntimeSetting};
 use std::collections::{HashMap, HashSet};
 use std::sync::Arc;
-use wuphf_core::{ChannelsSettings, ChatSettingsTable, RoutingConfig, StoriesSettings};
+use wuphf_core::{
+    ChannelsSettings, ChatSettingsTable, MediaRetentionSettings, RoutingConfig, StoriesSettings,
+};
 use wuphf_functions::Functions;
 use wuphf_model::{
     ChatSelector, ChatSettingsBlock, ChatStatePolicy, Connector, ConnectorCapabilities,
@@ -125,6 +127,10 @@ impl botconf::Schema for WuphfSchema {
                 counts_poll_minutes: config.channels.counts_poll_minutes,
                 counts_max_age_days: config.channels.counts_max_age_days,
             })
+            .with_media_retention(MediaRetentionSettings {
+                max_age_days: config.media_retention.max_age_days,
+                max_total_mb: config.media_retention.max_total_mb,
+            })
             .with_owners(owners.clone());
         routing.validate().map_err(|error| error.to_string())?;
         let routing = Arc::new(routing);
@@ -170,6 +176,16 @@ const DIRECTIONS: &[FixedChoice] = &[
 pub(crate) const MINUTES: Kind = Kind::number(0, 24 * 60, "min", &[0, 5, 15, 60], false);
 /// A number of days (`channels.counts_max_age_days`).
 pub(crate) const DAYS: Kind = Kind::number(1, 365, "days", &[7, 30, 90], false);
+/// How long media is kept (`media_retention.max_age_days`), 0 for any age.
+pub(crate) const RETENTION_DAYS: Kind = Kind::number(0, 3650, " days", &[0, 30, 90, 365], false);
+/// The media size cap (`media_retention.max_total_mb`), 0 for none.
+pub(crate) const MEBIBYTES: Kind = Kind::number(
+    0,
+    1024 * 1024,
+    " MiB",
+    &[0, 1024, 5 * 1024, 20 * 1024],
+    false,
+);
 pub(crate) const DIRECTION: Kind = Kind::one_of(Choices::fixed(DIRECTIONS), false, false);
 const OPTIONAL_DIRECTION: Kind = Kind::one_of(Choices::fixed(DIRECTIONS), false, true);
 /// On, off, or (cleared) the next block down.
@@ -271,6 +287,12 @@ const CHAT_SETTINGS_FIELDS: &[Field] = &[
         "Mark read",
         Kind::set_of(Choices::fixed(MARK_READ_TRIGGERS), false),
     ),
+    Field::new(
+        "media_max_age_days",
+        "Keep media for (0 = no age limit)",
+        Kind::number(0, 3650, " days", &[0, 30, 90, 365], true),
+    ),
+    Field::new("keep_media", "Never delete its media", OPTIONAL_SWITCH),
 ];
 /// What marks a chat read.
 const MARK_READ_TRIGGERS: &[FixedChoice] = &[

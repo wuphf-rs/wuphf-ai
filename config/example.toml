@@ -11,9 +11,9 @@
 # `:`, `#`, `%` or spaces.
 #
 # Runtime settings (`notify`, `chats`, `rules`, `chat_state`, `stories`,
-# `channels`) can also be changed while the core runs, from a settings panel or
-# `wuphf-server settings`: stored overrides win over this file, and unsetting
-# one goes back to it.
+# `channels`, `media_retention`) can also be changed while the core runs, from a
+# settings panel or `wuphf-server settings`: stored overrides win over this
+# file, and unsetting one goes back to it.
 
 # The address the core's gRPC services listen on (connectors, providers, the
 # observer, the settings service).
@@ -316,6 +316,10 @@ destination = "telegram-main:telegram:channel:2060340733"
 # send into it from the mirror, and with a "Mark read" button on the newest copy
 # in its topic. With read receipts off in WhatsApp only your phone sees it read.
 #
+# `media_max_age_days` keeps the chat's media that many days instead of
+# `media_retention.max_age_days` (0: at any age; the size cap still applies),
+# and `keep_media = true` never purges it.
+#
 # `files`, `max_message_length`, `edit_mode` and `delete_mode` change how copies
 # are rendered, over the target connector's own `[rendering]`: `files =
 # ["image", "video"]` sends those as documents, so the platform does not
@@ -447,6 +451,15 @@ stories = false
 # Where a new chat picture is posted, as `bio_updates`.
 # One of: off, topics, mirror.
 # picture_updates = "off"
+
+# Days the chat's media is kept before its bytes are purged (plan 096), instead
+# of `media_retention.max_age_days`. 0 means no age limit here; the total size
+# cap still applies.
+# media_max_age_days = 0
+
+# The chat's media is never purged, neither by age nor by the total size cap
+# (plan 096).
+# keep_media = false
 [chats.family]
 
 # The chat, in any of its address forms: a source chat, its mirror topic (with
@@ -562,6 +575,15 @@ receive_only = true
 # Where a new chat picture is posted, as `bio_updates`.
 # One of: off, topics, mirror.
 # picture_updates = "off"
+
+# Days the chat's media is kept before its bytes are purged (plan 096), instead
+# of `media_retention.max_age_days`. 0 means no age limit here; the total size
+# cap still applies.
+# media_max_age_days = 0
+
+# The chat's media is never purged, neither by age nor by the total size cap
+# (plan 096).
+# keep_media = false
 [chats.whatsapp]
 
 # The chat, in any of its address forms: a source chat, its mirror topic (with
@@ -678,6 +700,15 @@ keep_mirror_deletes = true
 # One of: off, topics, mirror.
 # picture_updates = "off"
 
+# Days the chat's media is kept before its bytes are purged (plan 096), instead
+# of `media_retention.max_age_days`. 0 means no age limit here; the total size
+# cap still applies.
+# media_max_age_days = 0
+
+# The chat's media is never purged, neither by age nor by the total size cap
+# (plan 096).
+# keep_media = false
+
 # Pin, mute and archive sync between a source chat and its mirror topic
 # (Telegram: a pinned topic, the topic's notifications, a closed topic). Muting
 # a topic needs a Telegram user session (a bot's notify settings mean nothing).
@@ -725,6 +756,29 @@ keep_mirror_deletes = true
 # Days after a post was posted that its counts stop updating.
 # Default: 30.
 # counts_max_age_days = 30
+
+# How long the media of bridged messages is kept: by age, and by the total size
+# of all stored media.
+#
+# The core keeps every media file it bridges, as an archive once each copy of
+# its message is delivered. Purging a file drops its bytes: messages, replies
+# and edits keep working, but a send retried after the purge cannot carry the
+# file. Media still on its way (or held by a health pause) and chat pictures are
+# never purged. A `[chats]` block sets `media_max_age_days` for one chat, or
+# `keep_media = true` to keep its media forever. Purged space goes back to the
+# OS: the first start after upgrading converts the database once (a full VACUUM,
+# which needs free disk space the size of the database).
+[media_retention]
+
+# Days a media file is kept. 0 keeps it at any age.
+# Default: 0.
+# max_age_days = 0
+
+# The most media kept, in MiB (all stored files together, not the database
+# file): over it, the oldest files are purged until the rest fit. 0 means no
+# cap.
+# Default: 5120.
+# max_total_mb = 5120
 
 # What the owner is told through the notice targets (`notify`), besides trouble.
 [notices]

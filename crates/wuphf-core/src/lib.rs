@@ -15,6 +15,7 @@ mod commands;
 mod config;
 mod hold;
 mod ingest;
+mod media_retention;
 mod notes;
 mod notify;
 mod posts;
@@ -36,10 +37,11 @@ pub use chat_settings::{
     ChatSettingsError, ChatSettingsTable, ConversationChats, ResolvedSettings, Scope, SettingsClash,
 };
 pub use config::{
-    ChannelsSettings, MatchedRule, RoutingConfig, RoutingConfigError, RoutingSource,
-    StoriesSettings,
+    ChannelsSettings, MatchedRule, MediaRetentionSettings, RoutingConfig, RoutingConfigError,
+    RoutingSource, StoriesSettings,
 };
 pub use hold::Released;
+pub use media_retention::MediaSweep;
 pub use posts::{PENDING_POST_TTL_MS, PendingPost, PostOutcome};
 use router::Router;
 pub use router::RouterError;

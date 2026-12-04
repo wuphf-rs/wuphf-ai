@@ -67,6 +67,17 @@ impl Dispatch {
         }
     }
 
+    /// The message the dispatch carries whole (a send, an edit, a post),
+    /// attachments included; `None` for one that only names a message.
+    pub fn carried_message(&self) -> Option<&Message> {
+        match &self.action {
+            Action::Send { message, .. }
+            | Action::Edit { message, .. }
+            | Action::Post { message } => Some(message),
+            _ => None,
+        }
+    }
+
     /// Whether the dispatch is a passing signal (typing): never stored,
     /// redelivered or acknowledged, and dropped while its connector is away.
     pub fn is_transient(&self) -> bool {

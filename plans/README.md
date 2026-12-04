@@ -33,7 +33,7 @@ code).
 | 013 | Instagram core client retry tests | P3 | S | — | DONE |
 | 014 | Shared Go connector core module (de-triplicate) | P2 | M | 013 | DONE |
 | 015 | SPIKE: reactions end-to-end design | P2 | M | — | DONE (design in `015-reactions-design.md`, written as-built) |
-| 016 | SPIKE: media blob lifecycle policy | P2 | S-M | — | TODO |
+| 016 | SPIKE: media blob lifecycle policy | P2 | S-M | — | REJECTED — superseded by 096, which answers the spike against `8a9c9ad` and implements the policy |
 | 017 | SPIKE: per-side replication direction (one-way mirrors) | P3 | S | — | TODO |
 | 018 | Observation log + multi-platform TUI (phased) | P2 | L | — | DONE (all 6 phases) |
 | 019 | Single-source dispatch settlement across storage backends | P1 | M | — (004 helps) | DONE |
@@ -113,6 +113,7 @@ code).
 | 093 | Migrate a watgbridge database (SQLite/Postgres/MySQL) into a fresh wuphf database: `wuphf-server migrate-watgbridge` imports topics as conversations (DMs moved to LIDs via the whatsmeow LID map) and message pairs as messages with both copies; watgbridge's calls topic kept as 094's Calls topic; user guide | P2 | M–L | — (094 soft) | DONE (no migration; tried on the owner's own watgbridge database; see the plan's notes) |
 | 094 | The Status topic titled `📢 Status`; a `📞 Calls` topic (core-owned `calls` chat, receive-only): a note when a WhatsApp call rings, edited with its outcome (missed / answered or declined on another device); both WhatsApp connectors report calls (`CallEvent`) | P2 | M–L | — | DONE (no migration; live test pending the owner; see the plan's notes) |
 | 095 | Every command for owners on any Telegram account (helper bot in groups, core-opened panels, private chats with the bridge account); story posting in whatsapp-rust; owner commands through the helper bot in bridged groups (General and topics), `/help` and `/start` (version, uptime) in private chats and groups, command menus; startup notices for the core, each connector and provider connecting (`notices.startups`) | P2 | M | — | DONE (no migration; live test pending the owner; see the plan's notes) |
+| 096 | Media retention: `[media_retention]` (runtime: `max_age_days`, default 0 = any age; `max_total_mb`, default 5120) purges the bytes of old media, oldest first over the cap; `[chats]` `media_max_age_days` / `keep_media`; in-flight, held, stashed media and avatars never purged; a 15-minute sweep owns the orphan prune too; incremental auto-vacuum (one-time VACUUM at start) | P1 | M | — | DONE (migration 0028; live test pending the owner) |
 
 Status values: TODO | IN PROGRESS | DONE | BLOCKED (with one-line reason) |
 REJECTED (with one-line rationale).

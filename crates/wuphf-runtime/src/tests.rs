@@ -530,17 +530,13 @@ async fn connector_sessions_route_dispatches_and_authorize_inputs() {
 }
 
 #[tokio::test]
-async fn media_transport_stores_downloadable_bytes_prunes_orphans_and_enforces_limit() {
+async fn media_transport_stores_downloadable_bytes_and_enforces_limit() {
     let storage = Arc::new(InMemoryStorage::default());
     let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
     let address = listener.local_addr().unwrap();
     let server = tokio::spawn(
         Server::builder()
-            .add_service(MediaTransportServer::new(GrpcMediaService::new(
-                storage,
-                5,
-                std::time::Duration::ZERO,
-            )))
+            .add_service(MediaTransportServer::new(GrpcMediaService::new(storage, 5)))
             .serve_with_incoming(TcpListenerStream::new(listener)),
     );
     let uri = format!("http://{address}");
@@ -567,7 +563,6 @@ async fn media_transport_stores_downloadable_bytes_prunes_orphans_and_enforces_l
         .into_inner();
     assert_eq!(uploaded.file_name.as_deref(), Some("photo.jpg"));
     assert_eq!(uploaded.size_bytes, Some(5));
-    let first_media_id = uploaded.media_id.clone();
 
     let mut download = client
         .download_media(pb::DownloadMediaRequest {
@@ -580,33 +575,6 @@ async fn media_transport_stores_downloadable_bytes_prunes_orphans_and_enforces_l
         download.message().await.unwrap().unwrap().chunk,
         b"hello".to_vec()
     );
-
-    tokio::time::sleep(std::time::Duration::from_millis(2)).await;
-    client
-        .upload_media(tokio_stream::iter(vec![
-            pb::UploadMediaFrame {
-                body: Some(pb::upload_media_frame::Body::Metadata(pb::MediaMetadata {
-                    emojis: Vec::new(),
-                    kind: pb::attachment::Kind::File.into(),
-                    file_name: None,
-                    mime_type: None,
-                    size_bytes: Some(1),
-                    animated: false,
-                })),
-            },
-            pb::UploadMediaFrame {
-                body: Some(pb::upload_media_frame::Body::Chunk(b"x".to_vec())),
-            },
-        ]))
-        .await
-        .unwrap();
-    let error = client
-        .download_media(pb::DownloadMediaRequest {
-            media_id: first_media_id,
-        })
-        .await
-        .unwrap_err();
-    assert_eq!(error.code(), tonic::Code::NotFound);
 
     let error = client
         .upload_media(tokio_stream::iter(vec![
@@ -1476,11 +1444,7 @@ async fn media_requires_a_known_token() {
     let server = tokio::spawn(
         Server::builder()
             .add_service(MediaTransportServer::with_interceptor(
-                GrpcMediaService::new(
-                    Arc::new(InMemoryStorage::default()),
-                    1024,
-                    std::time::Duration::from_secs(3600),
-                ),
+                GrpcMediaService::new(Arc::new(InMemoryStorage::default()), 1024),
                 crate::auth::any_token_auth(vec![TG_TOKEN.into(), PROVIDER_TOKEN.into()]),
             ))
             .serve_with_incoming(TcpListenerStream::new(listener)),

@@ -216,6 +216,7 @@ picture_updates = "topics"
 [chats.photos]
 chat = "whatsapp-main:120363022222222222@g.us"
 files = ["image", "video"]      # send them as documents: no recompression
+keep_media = true               # never purge this chat's media (see Media retention)
 
 [chats.neighbours]
 chat = "whatsapp-main:120363033333333333@g.us"
@@ -228,6 +229,10 @@ typing = true                   # "typing…" before what you send from the mirr
 # typing_max_ms = 3000          # (at most 10000)
 # active_minutes = 5            # stay online this long after you send
 show_typing = true              # their "typing…" in the topic while you are active
+
+[chats.memes]
+chat = "whatsapp-main:120363044444444444@g.us"
+media_max_age_days = 7          # this chat's media goes after a week (0 = no age limit)
 
 [chats.telegram]
 connector = "telegram-main"
@@ -310,6 +315,36 @@ delete_mode = "tombstone"       # revoke or tombstone
 - `receive_only`, `mirror_deletes_kept`, `stories.muted` and
   `chat_state.chats` were moved here; a file that still has them is refused
   with where each went, and stored overrides of them are moved for you.
+
+### `[media_retention]`: how long media is kept
+
+The core keeps a copy of every photo, video, voice note, sticker and file it
+bridges. Once each copy of a message is delivered, the core's copy is only an
+archive. These settings decide when it goes:
+
+```toml
+[media_retention]
+max_age_days = 0      # media older than this is purged; 0 = any age (default)
+max_total_mb = 5120   # over this many MiB in all, the oldest go first; 0 = no cap
+```
+
+- A purge removes only the bytes. Messages, replies, edits, deletes and
+  reactions keep working. Re-sending (retrying a failed send, or `/status`
+  on a message whose media is gone) can't carry the file.
+- Never purged: media still on its way to a chat, media held while a rule is
+  paused by the health checks, and chat pictures.
+- Per chat: `media_max_age_days` replaces the global age (0 = any age; the
+  size cap still applies), and `keep_media = true` keeps the chat's media
+  through both age and size.
+- A sweep runs every 15 minutes, starting when the core starts. It also
+  deletes uploads that no message uses, once they are older than
+  `orphan_media_retention_seconds`.
+- The total counts only stored media, not the database file. Freed space
+  goes back to the OS. The first start after upgrading converts the database
+  once (a full `VACUUM`). That needs free disk space the size of the database
+  and holds up the start while it runs.
+- Upgrading with more than 5 GiB of media purges the oldest on the first
+  sweep. To keep everything, set `max_total_mb = 0` before upgrading.
 
 ### `[functions]`: providers
 
@@ -412,7 +447,7 @@ chats = ["whatsapp-main:120363012345678901@g.us"]
 These change while everything runs, without a restart:
 
 - the core's `rules`, `notify`, `chats`, `chat_state`, `stories`,
-  `channels` and `notices`;
+  `channels`, `media_retention` and `notices`;
 - each connector's runtime keys (`log_level`, `[rendering]`,
   `[sticker_metadata]`, `media_convert_timeout_ms`), under
   `connector_settings.<connector id>`;

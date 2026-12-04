@@ -28,7 +28,7 @@ const FILE_DESCRIPTION: &str = "Every key can be overridden by an environment va
      the first `:`, so chat ids may contain `:`. Inside the chat and the thread, write `#` \
      as `%23` and `%` as `%25`. Connector ids may not contain `:`, `#`, `%` or spaces.\n\n\
      Runtime settings (`notify`, `chats`, `rules`, `chat_state`, \
-     `stories`, `channels`) can also be changed while the core \
+     `stories`, `channels`, `media_retention`) can also be changed while the core \
      runs, from a settings panel or `wuphf-server settings`: stored overrides win over this \
      file, and unsetting one goes back to it.";
 
@@ -192,6 +192,10 @@ pub struct Configuration {
     /// newest copy in its topic. With read receipts off in WhatsApp only your
     /// phone sees it read.
     ///
+    /// `media_max_age_days` keeps the chat's media that many days instead of
+    /// `media_retention.max_age_days` (0: at any age; the size cap still
+    /// applies), and `keep_media = true` never purges it.
+    ///
     /// `files`, `max_message_length`, `edit_mode` and `delete_mode` change
     /// how copies are rendered, over the target connector's own
     /// `[rendering]`: `files = ["image", "video"]` sends those as documents,
@@ -253,6 +257,20 @@ pub struct Configuration {
     /// the footer line under each mirrored post.
     #[serde(default)]
     pub channels: ChannelsConfig,
+    /// How long the media of bridged messages is kept: by age, and by the
+    /// total size of all stored media.
+    ///
+    /// The core keeps every media file it bridges, as an archive once each
+    /// copy of its message is delivered. Purging a file drops its bytes:
+    /// messages, replies and edits keep working, but a send retried after the
+    /// purge cannot carry the file. Media still on its way (or held by a
+    /// health pause) and chat pictures are never purged. A `[chats]` block
+    /// sets `media_max_age_days` for one chat, or `keep_media = true` to keep
+    /// its media forever. Purged space goes back to the OS: the first start
+    /// after upgrading converts the database once (a full VACUUM, which needs
+    /// free disk space the size of the database).
+    #[serde(default)]
+    pub media_retention: MediaRetentionConfig,
     /// What the owner is told through the notice targets (`notify`), besides
     /// trouble.
     #[serde(default)]
@@ -358,6 +376,35 @@ impl Default for ChannelsConfig {
             counts_max_age_days: default_counts_max_age_days(),
         }
     }
+}
+
+/// `[media_retention]` (plan 096): when stored media loses its bytes, by age
+/// and by the total size of all stored media (oldest first).
+#[derive(Debug, Clone, Deserialize, Serialize, Describe)]
+pub struct MediaRetentionConfig {
+    /// Days a media file is kept. 0 keeps it at any age.
+    #[serde(default)]
+    #[botconf(runtime, title = "Keep media for", panel = crate::schema::RETENTION_DAYS)]
+    pub max_age_days: u32,
+    /// The most media kept, in MiB (all stored files together, not the
+    /// database file): over it, the oldest files are purged until the rest
+    /// fit. 0 means no cap.
+    #[serde(default = "default_max_total_mb")]
+    #[botconf(runtime, title = "Media size cap", panel = crate::schema::MEBIBYTES)]
+    pub max_total_mb: u32,
+}
+
+impl Default for MediaRetentionConfig {
+    fn default() -> Self {
+        Self {
+            max_age_days: 0,
+            max_total_mb: default_max_total_mb(),
+        }
+    }
+}
+
+fn default_max_total_mb() -> u32 {
+    5 * 1024
 }
 
 fn default_counts_poll_minutes() -> u32 {
