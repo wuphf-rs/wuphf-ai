@@ -104,7 +104,9 @@ pub(crate) fn affects_posting(action: &GroupNotificationAction, own: &[String]) 
 pub(crate) async fn snapshot(client: &Client) -> Vec<pb::ChatUpdate> {
     let mut updates = vec![pb::ChatUpdate {
         chat_id: "status@broadcast".to_owned(),
-        posting: Some(status_posting(client.status().audience().as_deref())),
+        posting: Some(status_posting(
+            crate::status_privacy::current(client).await.ok().as_ref(),
+        )),
         ..Default::default()
     }];
     let own = own_users(client);

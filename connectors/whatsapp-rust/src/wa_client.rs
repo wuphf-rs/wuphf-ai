@@ -143,9 +143,9 @@ pub trait WaClient: Account + LidStore + Send + Sync + 'static {
     /// A group's facts (subject, timer, …), cached.
     fn group_facts(&self, group: &Jid) -> impl Future<Output = Option<GroupFacts>> + Send;
 
-    /// The phone's status privacy, as last synced; `None` before the first
-    /// sync.
-    fn status_privacy(&self) -> Option<StatusPrivacyAction>;
+    /// The owner's status privacy (see [`crate::status_privacy`]); an `Err`
+    /// says why it cannot be known.
+    fn status_privacy(&self) -> impl Future<Output = Result<StatusPrivacyAction, String>> + Send;
 
     /// Every saved contact, under each address a contact sync named.
     fn saved_contacts(&self) -> impl Future<Output = Vec<Jid>> + Send;
@@ -339,9 +339,9 @@ impl WaClient for LiveClient {
         self.groups.facts(&client, group).await
     }
 
-    fn status_privacy(&self) -> Option<StatusPrivacyAction> {
-        let audience = self.linked.get().ok()?.status().audience()?;
-        Some(StatusPrivacyAction::clone(&audience))
+    async fn status_privacy(&self) -> Result<StatusPrivacyAction, String> {
+        let client = self.linked.get().map_err(|error| error.to_string())?;
+        crate::status_privacy::current(&client).await
     }
 
     async fn saved_contacts(&self) -> Vec<Jid> {

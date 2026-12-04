@@ -5584,6 +5584,27 @@ async fn an_edit_of_a_story_is_refused() {
     ));
 }
 
+/// A post the connector could not make is refused on the owner's command,
+/// with its reason, rather than left looking posted.
+#[tokio::test]
+async fn a_failed_post_is_refused_on_the_owners_message() {
+    let core = story_topic().await;
+    let posted = owner_in_topic(&core, "100", "tg-cmd", "/status! hello", None).await;
+    assert_eq!(posted.len(), 1, "{posted:#?}");
+    assert!(matches!(posted[0].action, Action::Post { .. }));
+    let dispatches = core
+        .fail_dispatch(posted[0].id, "your status audience is empty".into())
+        .await
+        .unwrap();
+    assert_eq!(dispatches.len(), 1, "{dispatches:#?}");
+    assert_eq!(dispatches[0].to.connector_id, ConnectorId(TELEGRAM.into()));
+    assert!(matches!(
+        &dispatches[0].action,
+        Action::Refuse { native_id, reason, .. }
+            if native_id == "tg-cmd" && reason == "Not posted: your status audience is empty"
+    ));
+}
+
 #[tokio::test]
 async fn a_plain_message_in_a_channel_topic_is_refused() {
     let core = channel_topic().await;

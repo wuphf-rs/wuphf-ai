@@ -95,7 +95,7 @@ async fn my_contacts_reach_every_saved_contact_once() {
     ];
     let audience = audience(
         &store,
-        Some(&privacy(StatusDistributionMode::CONTACTS, &[])),
+        &privacy(StatusDistributionMode::CONTACTS, &[]),
         contacts,
     )
     .await
@@ -117,7 +117,7 @@ async fn a_denied_person_is_left_out_under_either_address() {
     let denied = ["901@lid", "999@lid"];
     let audience = audience(
         &store,
-        Some(&privacy(StatusDistributionMode::DENY_LIST, &denied)),
+        &privacy(StatusDistributionMode::DENY_LIST, &denied),
         contacts,
     )
     .await
@@ -131,10 +131,10 @@ async fn only_share_with_reaches_the_listed_people() {
     let store = Pairs::new(&[("111", "901")]);
     let audience = audience(
         &store,
-        Some(&privacy(
+        &privacy(
             StatusDistributionMode::ALLOW_LIST,
             &["111@s.whatsapp.net", "902@lid", "not a jid"],
-        )),
+        ),
         vec![jid("555@s.whatsapp.net")],
     )
     .await
@@ -147,11 +147,10 @@ async fn only_share_with_reaches_the_listed_people() {
 async fn nothing_is_posted_without_a_known_audience() {
     let store = Pairs::new(&[]);
     let contacts = || vec![jid("555@s.whatsapp.net")];
-    assert!(audience(&store, None, contacts()).await.is_err());
     assert!(
         audience(
             &store,
-            Some(&privacy(StatusDistributionMode::CLOSE_FRIENDS, &[])),
+            &privacy(StatusDistributionMode::CLOSE_FRIENDS, &[]),
             contacts()
         )
         .await
@@ -160,7 +159,7 @@ async fn nothing_is_posted_without_a_known_audience() {
     assert!(
         audience(
             &store,
-            Some(&privacy(StatusDistributionMode::ALLOW_LIST, &[])),
+            &privacy(StatusDistributionMode::ALLOW_LIST, &[]),
             contacts()
         )
         .await

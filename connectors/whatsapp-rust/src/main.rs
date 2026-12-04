@@ -40,6 +40,7 @@ mod sender;
 mod session;
 mod setup;
 mod status_audience;
+mod status_privacy;
 mod sticker_pack;
 mod stickermeta;
 mod supervise;

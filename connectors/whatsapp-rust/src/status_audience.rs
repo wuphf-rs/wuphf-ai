@@ -1,5 +1,5 @@
 //! Who sees the owner's stories (plan 084; Go `statusAudience`): the
-//! phone's status privacy, as the app-state sync hands it to whatsapp-rust,
+//! owner's status privacy (see [`crate::status_privacy`]),
 //! turned into the label the core shows on a post's preview and the list a
 //! story is sent to. whatsapp-rust sends a story only to an explicit list and
 //! infers none, so the connector builds it the way the phone would:
@@ -13,8 +13,8 @@
 //! With a deny list, a contact that cannot be compared with a listed person
 //! (one is known only by phone number, the other only by LID) is left out:
 //! a story never reaches a denied person under their other address. A
-//! privacy not synced yet, or one this connector does not know ("close
-//! friends"), posts nothing rather than guessing.
+//! privacy this connector does not know ("close friends") posts nothing
+//! rather than guessing.
 
 use whatsapp_rust::waproto::protobuf::EnumValue;
 use whatsapp_rust::waproto::whatsapp::sync_action_value::StatusPrivacyAction;
@@ -146,11 +146,9 @@ fn parse(jids: &[String]) -> Vec<Jid> {
 /// an `Err` says why nothing can be posted.
 pub(crate) async fn audience<L: LidStore>(
     store: &L,
-    privacy: Option<&StatusPrivacyAction>,
+    privacy: &StatusPrivacyAction,
     contacts: Vec<Jid>,
 ) -> Result<Audience, String> {
-    let privacy = privacy
-        .ok_or("your status privacy has not synced from your phone yet; try again in a minute")?;
     let (setting, recipients) = match mode(privacy) {
         Some(StatusDistributionMode::CONTACTS) => (
             StatusPrivacySetting::Contacts,

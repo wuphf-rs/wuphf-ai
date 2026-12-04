@@ -2,6 +2,7 @@
 //! dispatches, persist provisioned threads, replay stashed messages, and apply
 //! identity migrations.
 
+use crate::refusal::refusal_dispatch;
 use crate::{Core, CoreError, RoutingConfig};
 use std::sync::Arc;
 use wuphf_model::{
@@ -338,6 +339,9 @@ where
     /// Dead-letter a dispatch the connector reported as permanently undeliverable.
     /// It leaves the pending queue without recording a sent copy, so it is never
     /// redelivered and dependent replies are not released against a phantom send.
+    /// A post the owner asked for (plan 084) that failed is refused on their
+    /// message in the topic, with the connector's reason, so it does not
+    /// read as posted.
     pub async fn fail_dispatch(
         &self,
         dispatch_id: DispatchId,
@@ -345,6 +349,25 @@ where
     ) -> Result<Vec<Dispatch>, CoreError> {
         let routing = self.routing.routing();
         let dispatch = self.storage.dispatch(dispatch_id).await?;
+        // Read before the reason moves into the dead letter.
+        let refusal = match &dispatch {
+            Some(Dispatch {
+                to,
+                conversation_id,
+                action: Action::Post { message },
+                ..
+            }) => {
+                refusal_dispatch(
+                    &*self.storage,
+                    message.id,
+                    *conversation_id,
+                    Some(to.endpoint_id),
+                    format!("Not posted: {reason}"),
+                )
+                .await?
+            }
+            _ => None,
+        };
         self.storage.fail_dispatch(dispatch_id, reason).await?;
         self.forget_resync(dispatch_id);
         // An owner's reaction that never landed is not shown there, so the
@@ -368,9 +391,10 @@ where
         // A failed provisioning dispatch must still release the stash, or the
         // held messages would never send. Replaying them re-attempts the
         // provision with the next message rather than stranding the conversation.
-        match dispatch {
-            Some(dispatch) => self.resume_provisioned(&routing, &dispatch).await,
-            None => Ok(Vec::new()),
+        let mut dispatches: Vec<Dispatch> = refusal.into_iter().collect();
+        if let Some(dispatch) = dispatch {
+            dispatches.extend(self.resume_provisioned(&routing, &dispatch).await?);
         }
+        Ok(dispatches)
     }
 }

@@ -106,11 +106,13 @@ preview (who sees it, as your phone's status privacy says) with ✅ Post and
 ✖️ Cancel; `/status!` posts at once. `/wuphf` in the Status topic offers
 "📢 Write a post" too. Any owner can post, from any Telegram account in
 `owner_ids`: when the bridge runs on another account, the preview comes
-from the panel's helper bot. Both WhatsApp connectors post stories. The Rust
-one sends a story to the people your status privacy names (synced from your
-phone): all saved contacts, all but a deny list, an allow list, or the
-selected custom lists. It posts nothing before that privacy has synced, or
-when it is "close friends".
+from the panel's helper bot. Once posted, your message gets 👍; a post that
+fails gets 👎 and a "Not posted:" reply with the reason. Both WhatsApp
+connectors post stories. The Rust one sends a story to the people your
+status privacy names: all saved contacts, all but a deny list, an allow
+list, or the selected custom lists. It reads that privacy as your phone
+synced it, or, when the phone never did (you kept the default), from
+WhatsApp's server. It posts nothing when it is "close friends".
 
 ```toml
 [stories]

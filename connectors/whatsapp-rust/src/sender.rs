@@ -379,10 +379,15 @@ impl<C: WaClient, M: CoreMedia, S: StickerConverter> WhatsAppSender<C, M, S> {
             return Err(Failure::permanent("an empty story cannot be posted"));
         }
         let contacts = self.client.saved_contacts().await;
-        let privacy = self.client.status_privacy();
-        let audience = status_audience::audience(&self.client, privacy.as_ref(), contacts)
+        // The core says "Not posted:" on the owner's message.
+        let privacy = self
+            .client
+            .status_privacy()
             .await
-            .map_err(|reason| Failure::permanent(format!("story not posted: {reason}")))?;
+            .map_err(Failure::permanent)?;
+        let audience = status_audience::audience(&self.client, &privacy, contacts)
+            .await
+            .map_err(Failure::permanent)?;
         if dispatch.attachments.is_empty() {
             return self.client.post_status(text_status(text), audience).await;
         }
@@ -976,8 +981,10 @@ mod tests {
             self.groups.get(&group.to_string()).cloned()
         }
 
-        fn status_privacy(&self) -> Option<StatusPrivacyAction> {
-            self.status_privacy.clone()
+        async fn status_privacy(&self) -> Result<StatusPrivacyAction, String> {
+            self.status_privacy
+                .clone()
+                .ok_or_else(|| "no status privacy".to_owned())
         }
 
         async fn saved_contacts(&self) -> Vec<Jid> {
@@ -2146,15 +2153,15 @@ mod tests {
         assert_eq!(caption(1), None);
     }
 
-    /// Without a synced status privacy nothing is posted, and the core is
-    /// told why (permanent: a retry would not know more by itself).
+    /// When the status privacy cannot be read (the server did not answer)
+    /// nothing is posted, and the core is told why.
     #[tokio::test]
     async fn a_post_without_a_known_audience_is_refused() {
         let sender = sender(fake(), FakeMedia::default());
         let Err(Failure::Permanent(reason)) = sender.send_message(post("hi")).await else {
             panic!("a post without a status privacy must be refused");
         };
-        assert!(reason.to_string().contains("not synced"), "{reason}");
+        assert!(reason.contains("no status privacy"), "{reason}");
         assert!(sender.client.stories.lock().unwrap().is_empty());
     }
 

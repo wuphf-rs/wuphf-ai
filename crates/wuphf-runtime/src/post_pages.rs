@@ -128,7 +128,7 @@ impl<S: Storage> DataSource for PostPages<S> {
             .map_err(|error| error.to_string())?;
             Ok(ActOutcome::Message(Text::plain(match outcome {
                 PostOutcome::Posted(_) => {
-                    "📢 Posted. It shows 👍 in the topic once it is up.".into()
+                    "📢 Sent for posting. Your message gets 👍 once it is up, or 👎 and the reason if it fails.".into()
                 }
                 PostOutcome::Pending(_) => "Waiting for your ✅.".into(),
                 PostOutcome::Refused(reason) => reason,
