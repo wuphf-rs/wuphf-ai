@@ -75,6 +75,61 @@ pub fn inbound_media(base: &wa::Message) -> Option<InboundMedia<'_>> {
     None
 }
 
+/// Whether a message is the second upload of media its sender already sent.
+/// An HD or original-quality photo or video goes out twice: a standard copy,
+/// then the full-quality one, whose association names the first as its
+/// parent. WhatsApp shows the pair as one item, so only the first is bridged.
+pub fn is_dual_upload_child(message: &wa::Message) -> bool {
+    use wa::message_association::AssociationType as Association;
+    let mut level = Some(message);
+    while let Some(message) = level {
+        let association = message
+            .message_context_info
+            .as_option()
+            .and_then(|info| info.message_association.as_option())
+            .and_then(|association| association.association_type.as_ref());
+        if matches!(
+            association,
+            Some(
+                Association::HD_IMAGE_DUAL_UPLOAD
+                    | Association::HD_VIDEO_DUAL_UPLOAD
+                    | Association::HEVC_VIDEO_DUAL_UPLOAD
+                    | Association::AV1_VIDEO_DUAL_UPLOAD
+                    | Association::STREAMED_HD_VIDEO_DUAL_UPLOAD
+                    | Association::ORIGINAL_VIDEO_DUAL_UPLOAD
+                    | Association::ORIGINAL_IMAGE_DUAL_UPLOAD
+            )
+        ) {
+            return true;
+        }
+        level = wrapped(message);
+    }
+    false
+}
+
+/// The message inside one of the wrappers a dual upload arrives in: sent from
+/// the owner's phone, in a chat with disappearing messages on, and the
+/// association's own child wrapper. The association can sit on any level.
+fn wrapped(message: &wa::Message) -> Option<&wa::Message> {
+    if let Some(inner) = message
+        .device_sent_message
+        .as_option()
+        .and_then(|sent| sent.message.as_option())
+    {
+        return Some(inner);
+    }
+    [
+        &message.ephemeral_message,
+        &message.associated_child_message,
+    ]
+    .into_iter()
+    .find_map(|wrapper| {
+        wrapper
+            .as_option()
+            .and_then(|inner| inner.message.as_option())
+    })
+}
+
 fn present(value: &Option<String>) -> Option<String> {
     value
         .as_deref()
@@ -336,5 +391,67 @@ mod tests {
         let result = fetch(&FakeFetch(None), &sink, &wa::Message::text("hi")).await;
         assert!(matches!(result, Ok(None)));
         assert!(sink.calls.lock().unwrap().is_empty());
+    }
+
+    /// A second upload as WhatsApp sends it: the full-quality media in the
+    /// association's child wrapper, the association naming the first copy.
+    fn associated_child(association: wa::message_association::AssociationType) -> wa::Message {
+        let mut built = wa::Message::default();
+        built
+            .associated_child_message
+            .get_or_insert_default()
+            .message = MessageField::some(image("image/jpeg", Some(624_844)));
+        let link = built
+            .message_context_info
+            .get_or_insert_default()
+            .message_association
+            .get_or_insert_default();
+        link.association_type = Some(association);
+        link.parent_message_key.get_or_insert_default().id = Some("sd-parent".into());
+        built
+    }
+
+    #[test]
+    fn the_hd_copy_of_a_photo_or_video_is_a_dual_upload_child() {
+        use wa::message_association::AssociationType as Association;
+        assert!(!is_dual_upload_child(&image("image/jpeg", Some(82_817))));
+        assert!(is_dual_upload_child(&associated_child(
+            Association::HD_IMAGE_DUAL_UPLOAD
+        )));
+        assert!(is_dual_upload_child(&associated_child(
+            Association::HD_VIDEO_DUAL_UPLOAD
+        )));
+        // An album's photos are each their own message.
+        assert!(!is_dual_upload_child(&associated_child(
+            Association::MEDIA_ALBUM
+        )));
+    }
+
+    #[test]
+    fn a_wrapped_hd_copy_is_a_dual_upload_child() {
+        use wa::message_association::AssociationType as Association;
+        let child = associated_child(Association::HD_IMAGE_DUAL_UPLOAD);
+        // In a chat with disappearing messages on.
+        let mut ephemeral = wa::Message::default();
+        ephemeral.ephemeral_message.get_or_insert_default().message =
+            MessageField::some(child.clone());
+        assert!(is_dual_upload_child(&ephemeral));
+        // Sent from the owner's phone, seen by this linked device.
+        let mut sent = wa::Message::default();
+        sent.device_sent_message.get_or_insert_default().message = MessageField::some(child);
+        assert!(is_dual_upload_child(&sent));
+        // The association on the child's own body.
+        let mut body = image("image/jpeg", Some(624_844));
+        body.message_context_info
+            .get_or_insert_default()
+            .message_association
+            .get_or_insert_default()
+            .association_type = Some(Association::ORIGINAL_IMAGE_DUAL_UPLOAD);
+        let mut nested = wa::Message::default();
+        nested
+            .associated_child_message
+            .get_or_insert_default()
+            .message = MessageField::some(body);
+        assert!(is_dual_upload_child(&nested));
     }
 }

@@ -6,7 +6,7 @@
 use std::sync::Arc;
 
 use tokio::sync::mpsc;
-use tracing::warn;
+use tracing::{debug, warn};
 use whatsapp_rust::bot::MessageContext;
 use whatsapp_rust::client::Client;
 use whatsapp_rust::types::message::MessageInfo;
@@ -110,6 +110,12 @@ impl Normalizer {
     /// A message, handled in each direct chat it belongs to (see
     /// [`broadcast_copies`]).
     pub async fn handle(&self, ctx: MessageContext) {
+        // The full-quality copy of an HD photo or video: its standard copy was
+        // already bridged, and WhatsApp shows the two as one.
+        if media::is_dual_upload_child(&ctx.message) {
+            debug!(message_id = %ctx.info.id, "skipping the HD copy of already-bridged media");
+            return;
+        }
         let (copies, broadcast) = broadcast_copies(&ctx.info);
         for info in copies {
             // The same message and client, under this copy's chat.
