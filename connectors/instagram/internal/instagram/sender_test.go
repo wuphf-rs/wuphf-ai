@@ -182,3 +182,38 @@ func TestApplyReactionSendsNothingForSomeoneElse(t *testing.T) {
 		t.Fatalf("ApplyReaction() = %q, %v; sent %d reactions", id, err, len(client.reactions))
 	}
 }
+
+// Plan 098: a group member's message from another platform names its author;
+// the owner's own does not, since this account is the owner's.
+func TestSendAndEditLabelAGroupMembersMessage(t *testing.T) {
+	t.Parallel()
+	client := &stubSendClient{sentID: "mid.sent"}
+	sender, _ := newTestSender(client)
+	member := &wuphfpb.MessageCreateDispatch{
+		TargetChatId: "42", Text: new("hi"), Participant: new("telegram:user:9"), SenderName: new("Alice"),
+	}
+	owner := &wuphfpb.MessageCreateDispatch{
+		TargetChatId: "42", Text: new("hi"), Participant: new("telegram:user:1"), SenderName: new("Me"), ByOwner: true,
+	}
+	for _, dispatch := range []*wuphfpb.MessageCreateDispatch{member, owner} {
+		if _, _, err := sender.SendMessage(context.Background(), dispatch); err != nil {
+			t.Fatalf("SendMessage() error = %v", err)
+		}
+	}
+	if got := client.sent[0].Text.Value; got != "🗣️: Alice\n\nhi" {
+		t.Fatalf("member's text = %q, want the label above it", got)
+	}
+	if got := client.sent[1].Text.Value; got != "hi" {
+		t.Fatalf("owner's text = %q, want it unlabelled", got)
+	}
+	_, err := sender.EditMessage(context.Background(), &wuphfpb.MessageEditDispatch{
+		TargetChatId: "42", TargetPlatformMessageId: "mid.1", Text: new("fixed"),
+		Participant: new("telegram:user:9"), SenderName: new("Alice"),
+	})
+	if err != nil {
+		t.Fatalf("EditMessage() error = %v", err)
+	}
+	if got := client.edits[0].Body.Value; got != "🗣️: Alice\n\nfixed" {
+		t.Fatalf("edited text = %q, want the label kept", got)
+	}
+}

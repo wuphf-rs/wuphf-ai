@@ -257,7 +257,16 @@ func (s Sender) DeleteMessage(ctx context.Context, dispatch *wuphfpb.MessageDele
 		}
 		return dispatch.TargetPlatformMessageId, nil
 	}
-	if err := s.deleteMessages(ctx, peer, messageID); err != nil {
+	// The copy's parts (plan 098: a sticker's label message) go with it.
+	ids := []int{messageID}
+	for _, part := range dispatch.GetTargetPartMessageIds() {
+		id, err := strconv.Atoi(part)
+		if err != nil {
+			return "", coreclient.Permanent(fmt.Errorf("invalid Telegram part message id %q: %w", part, err))
+		}
+		ids = append(ids, id)
+	}
+	if err := s.deleteMessages(ctx, peer, ids...); err != nil {
 		return "", err
 	}
 	return dispatch.TargetPlatformMessageId, nil
@@ -698,6 +707,8 @@ func (s Sender) sendSticker(
 			if err != nil {
 				return nil, fmt.Errorf("send Telegram sticker label: %w", err)
 			}
+			// A part of the copy (plan 098): deleted with the sticker.
+			coreclient.RecordPart(ctx, strconv.Itoa(labelID))
 			builder = builder.Reply(labelID)
 		}
 	}

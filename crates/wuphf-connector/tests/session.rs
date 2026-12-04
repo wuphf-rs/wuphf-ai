@@ -228,10 +228,7 @@ impl wuphf_connector::Sender for HarnessSender {
         self.received.lock().unwrap().push(dispatch);
         match &self.failure {
             Some(reason) => Err(Failure::permanent(reason.clone())),
-            None => Ok(Delivery {
-                message_id: "tg-1".into(),
-                thread_id: None,
-            }),
+            None => Ok(Delivery::of("tg-1")),
         }
     }
 

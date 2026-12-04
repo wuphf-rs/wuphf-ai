@@ -389,7 +389,12 @@ type MessageCreateDispatch struct {
 	// supports_sticker_packs: the attachments are its stickers, in order. Send
 	// it as the platform's pack (in parts when it holds more than one pack
 	// may); the text is not sent with it.
-	StickerPack   *StickerPack `protobuf:"bytes,19,opt,name=sticker_pack,json=stickerPack,proto3,oneof" json:"sticker_pack,omitempty"`
+	StickerPack *StickerPack `protobuf:"bytes,19,opt,name=sticker_pack,json=stickerPack,proto3,oneof" json:"sticker_pack,omitempty"`
+	// The author is one of the owner's accounts (plan 098). With `participant`
+	// set, a connector labels the copy with its sender ("🗣️: name") unless
+	// its own account is the owner's (WhatsApp, Instagram) and this is set:
+	// the copy already comes from the owner there. Never set on notes.
+	ByOwner       bool `protobuf:"varint,20,opt,name=by_owner,json=byOwner,proto3" json:"by_owner,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -555,6 +560,13 @@ func (x *MessageCreateDispatch) GetStickerPack() *StickerPack {
 		return x.StickerPack
 	}
 	return nil
+}
+
+func (x *MessageCreateDispatch) GetByOwner() bool {
+	if x != nil {
+		return x.ByOwner
+	}
+	return false
 }
 
 // How a dispatch is rendered, over the connector's own `[rendering]` defaults
@@ -847,7 +859,10 @@ type MessageEditDispatch struct {
 	Participant             *string                `protobuf:"bytes,7,opt,name=participant,proto3,oneof" json:"participant,omitempty"`
 	Rendering               *Rendering             `protobuf:"bytes,8,opt,name=rendering,proto3,oneof" json:"rendering,omitempty"`
 	// Links and mentions in `text`, as on MessageCreateDispatch (plan 089).
-	Spans         []*TextSpan `protobuf:"bytes,9,rep,name=spans,proto3" json:"spans,omitempty"`
+	Spans []*TextSpan `protobuf:"bytes,9,rep,name=spans,proto3" json:"spans,omitempty"`
+	// As on MessageCreateDispatch (plan 098): the edit re-renders the label by
+	// the same rule.
+	ByOwner       bool `protobuf:"varint,10,opt,name=by_owner,json=byOwner,proto3" json:"by_owner,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -945,6 +960,13 @@ func (x *MessageEditDispatch) GetSpans() []*TextSpan {
 	return nil
 }
 
+func (x *MessageEditDispatch) GetByOwner() bool {
+	if x != nil {
+		return x.ByOwner
+	}
+	return false
+}
+
 // Instruction to revoke an already-delivered copy. `target_platform_message_id`
 // is the native id of the message to delete at this endpoint.
 type MessageDeleteDispatch struct {
@@ -954,8 +976,12 @@ type MessageDeleteDispatch struct {
 	TargetThreadId          *string                `protobuf:"bytes,3,opt,name=target_thread_id,json=targetThreadId,proto3,oneof" json:"target_thread_id,omitempty"`
 	TargetPlatformMessageId string                 `protobuf:"bytes,4,opt,name=target_platform_message_id,json=targetPlatformMessageId,proto3" json:"target_platform_message_id,omitempty"`
 	Rendering               *Rendering             `protobuf:"bytes,5,opt,name=rendering,proto3,oneof" json:"rendering,omitempty"`
-	unknownFields           protoimpl.UnknownFields
-	sizeCache               protoimpl.SizeCache
+	// The copy's other native messages (plan 098: a label message), as the
+	// connector acknowledged them in `part_message_ids`. Revoke them with the
+	// copy; a tombstone replaces only the copy itself.
+	TargetPartMessageIds []string `protobuf:"bytes,6,rep,name=target_part_message_ids,json=targetPartMessageIds,proto3" json:"target_part_message_ids,omitempty"`
+	unknownFields        protoimpl.UnknownFields
+	sizeCache            protoimpl.SizeCache
 }
 
 func (x *MessageDeleteDispatch) Reset() {
@@ -1019,6 +1045,13 @@ func (x *MessageDeleteDispatch) GetTargetPlatformMessageId() string {
 func (x *MessageDeleteDispatch) GetRendering() *Rendering {
 	if x != nil {
 		return x.Rendering
+	}
+	return nil
+}
+
+func (x *MessageDeleteDispatch) GetTargetPartMessageIds() []string {
+	if x != nil {
+		return x.TargetPartMessageIds
 	}
 	return nil
 }
@@ -2213,7 +2246,7 @@ const file_server_proto_rawDesc = "" +
 	"\b_chat_id\"E\n" +
 	"\x0fProvisionThread\x12\x1c\n" +
 	"\tcontainer\x18\x01 \x01(\tR\tcontainer\x12\x14\n" +
-	"\x05title\x18\x02 \x01(\tR\x05title\"\xa0\t\n" +
+	"\x05title\x18\x02 \x01(\tR\x05title\"\xbb\t\n" +
 	"\x15MessageCreateDispatch\x12\x1f\n" +
 	"\vdispatch_id\x18\x01 \x01(\tR\n" +
 	"dispatchId\x12$\n" +
@@ -2238,7 +2271,8 @@ const file_server_proto_rawDesc = "" +
 	"\bpresence\x18\x11 \x01(\v2 .wuphf.connector.v1.PresenceHintH\tR\bpresence\x88\x01\x01\x122\n" +
 	"\x05spans\x18\x12 \x03(\v2\x1c.wuphf.connector.v1.TextSpanR\x05spans\x12G\n" +
 	"\fsticker_pack\x18\x13 \x01(\v2\x1f.wuphf.connector.v1.StickerPackH\n" +
-	"R\vstickerPack\x88\x01\x01B\x13\n" +
+	"R\vstickerPack\x88\x01\x01\x12\x19\n" +
+	"\bby_owner\x18\x14 \x01(\bR\abyOwnerB\x13\n" +
 	"\x11_target_thread_idB\x13\n" +
 	"\x11_provision_threadB\x0e\n" +
 	"\f_participantB\a\n" +
@@ -2283,7 +2317,7 @@ const file_server_proto_rawDesc = "" +
 	"\x0etarget_chat_id\x18\x02 \x01(\tR\ftargetChatId\x12-\n" +
 	"\x10target_thread_id\x18\x03 \x01(\tH\x00R\x0etargetThreadId\x88\x01\x01\x12\x14\n" +
 	"\x05actor\x18\x04 \x01(\tR\x05actorB\x13\n" +
-	"\x11_target_thread_id\"\xf0\x03\n" +
+	"\x11_target_thread_id\"\x8b\x04\n" +
 	"\x13MessageEditDispatch\x12\x1f\n" +
 	"\vdispatch_id\x18\x01 \x01(\tR\n" +
 	"dispatchId\x12$\n" +
@@ -2295,20 +2329,23 @@ const file_server_proto_rawDesc = "" +
 	"senderName\x88\x01\x01\x12%\n" +
 	"\vparticipant\x18\a \x01(\tH\x03R\vparticipant\x88\x01\x01\x12@\n" +
 	"\trendering\x18\b \x01(\v2\x1d.wuphf.connector.v1.RenderingH\x04R\trendering\x88\x01\x01\x122\n" +
-	"\x05spans\x18\t \x03(\v2\x1c.wuphf.connector.v1.TextSpanR\x05spansB\x13\n" +
+	"\x05spans\x18\t \x03(\v2\x1c.wuphf.connector.v1.TextSpanR\x05spans\x12\x19\n" +
+	"\bby_owner\x18\n" +
+	" \x01(\bR\abyOwnerB\x13\n" +
 	"\x11_target_thread_idB\a\n" +
 	"\x05_textB\x0e\n" +
 	"\f_sender_nameB\x0e\n" +
 	"\f_participantB\f\n" +
 	"\n" +
-	"_rendering\"\xaf\x02\n" +
+	"_rendering\"\xe6\x02\n" +
 	"\x15MessageDeleteDispatch\x12\x1f\n" +
 	"\vdispatch_id\x18\x01 \x01(\tR\n" +
 	"dispatchId\x12$\n" +
 	"\x0etarget_chat_id\x18\x02 \x01(\tR\ftargetChatId\x12-\n" +
 	"\x10target_thread_id\x18\x03 \x01(\tH\x00R\x0etargetThreadId\x88\x01\x01\x12;\n" +
 	"\x1atarget_platform_message_id\x18\x04 \x01(\tR\x17targetPlatformMessageId\x12@\n" +
-	"\trendering\x18\x05 \x01(\v2\x1d.wuphf.connector.v1.RenderingH\x01R\trendering\x88\x01\x01B\x13\n" +
+	"\trendering\x18\x05 \x01(\v2\x1d.wuphf.connector.v1.RenderingH\x01R\trendering\x88\x01\x01\x125\n" +
+	"\x17target_part_message_ids\x18\x06 \x03(\tR\x14targetPartMessageIdsB\x13\n" +
 	"\x11_target_thread_idB\f\n" +
 	"\n" +
 	"_rendering\"\x9f\x01\n" +

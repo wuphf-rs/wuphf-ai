@@ -435,6 +435,7 @@ mod tests {
         let card = &outcome.dispatches()[0];
         core.acknowledge_dispatch(DispatchAck {
             unchanged: false,
+            parts: Vec::new(),
             dispatch_id: card.id,
             native_id: "tg-card".into(),
             thread_id: Some("100".into()),

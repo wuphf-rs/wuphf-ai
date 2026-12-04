@@ -125,6 +125,8 @@ fn command_delete(
         Action::Delete {
             message_id: command.id,
             native_id: native_id.to_owned(),
+            // A command was received, never sent: it has no parts.
+            parts: Vec::new(),
         },
         None,
     );

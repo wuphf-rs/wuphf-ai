@@ -13,6 +13,7 @@ import (
 	"github.com/gotd/td/telegram/message"
 	"github.com/gotd/td/tg"
 	"github.com/rs/zerolog"
+	coreclient "github.com/wuphf-rs/wuphf-ai/connectors/shared/coreclient"
 	"github.com/wuphf-rs/wuphf-ai/proto/go/connector/v1"
 )
 
@@ -29,6 +30,8 @@ func (r *recordingInvoker) Invoke(_ context.Context, input bin.Encoder, output b
 	switch input.(type) {
 	case *tg.UploadSaveFilePartRequest, *tg.MessagesSetBotCallbackAnswerRequest:
 		response = &tg.BoolTrue{}
+	case *tg.MessagesDeleteMessagesRequest:
+		response = &tg.MessagesAffectedMessages{}
 	default:
 		// Each sent message gets the next id, as Telegram would assign.
 		r.sent++
@@ -104,6 +107,45 @@ func TestUserSessionLabelsStickerWithRepliedLabelMessage(t *testing.T) {
 	reply, ok := sticker.ReplyTo.(*tg.InputReplyToMessage)
 	if !ok || reply.ReplyToMsgID != 1 {
 		t.Fatalf("sticker reply-to = %#v, want the label message (id 1)", sticker.ReplyTo)
+	}
+}
+
+// Plan 098: the label message is a part of the sticker's copy, so the core
+// deletes it with the sticker.
+func TestUserSessionReportsTheLabelMessageAsAPart(t *testing.T) {
+	t.Parallel()
+	api := tg.NewClient(&recordingInvoker{})
+	builder := message.NewSender(api).To(&tg.InputPeerSelf{}).CloneBuilder()
+	mime := "image/webp"
+	attachment := &wuphfpb.Attachment{MediaId: "m", Kind: wuphfpb.Attachment_KIND_STICKER, MimeType: &mime}
+	ctx, parts := coreclient.WithParts(context.Background())
+	if _, err := (Sender{}).sendSticker(ctx, builder, sendTarget{peer: &tg.InputPeerSelf{}}, attachment, []byte("webp"), "🗣️: me"); err != nil {
+		t.Fatalf("sendSticker() error = %v", err)
+	}
+	if got := parts(); len(got) != 1 || got[0] != "1" {
+		t.Fatalf("parts = %v, want the label message [1]", got)
+	}
+}
+
+// Deleting a copy deletes its parts in the same request.
+func TestDeleteTakesTheCopysParts(t *testing.T) {
+	t.Parallel()
+	invoker := &recordingInvoker{}
+	sender := Sender{api: tg.NewClient(invoker), peers: NewPeerCache()}
+	user := &tg.User{ID: 5}
+	user.SetAccessHash(1)
+	sender.peers.Observe(tg.Entities{Users: map[int64]*tg.User{5: user}})
+	_, err := sender.DeleteMessage(context.Background(), &wuphfpb.MessageDeleteDispatch{
+		TargetChatId:            "telegram:user:5",
+		TargetPlatformMessageId: "12",
+		TargetPartMessageIds:    []string{"11"},
+	})
+	if err != nil {
+		t.Fatalf("DeleteMessage() error = %v", err)
+	}
+	request, ok := invoker.requests[0].(*tg.MessagesDeleteMessagesRequest)
+	if !ok || len(request.ID) != 2 || request.ID[0] != 12 || request.ID[1] != 11 {
+		t.Fatalf("delete request = %#v, want ids 12 and 11", invoker.requests[0])
 	}
 }
 

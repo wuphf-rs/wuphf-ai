@@ -315,6 +315,7 @@ fn input_from_proto(
                 )?,
                 thread_id: acknowledgement.thread_id,
                 unchanged: acknowledgement.unchanged,
+                parts: acknowledgement.part_message_ids,
             }))
         }
         Some(pb::client_frame::Body::IdentityMigrated(migration)) => {
@@ -582,6 +583,7 @@ fn output_to_proto(output: ConnectorOutput) -> pb::ServerFrame {
                         sender_name: message.author_name,
                         disappearing: disappearing.map(timer_to_proto),
                         system_note: false,
+                        by_owner: message.by_owner,
                         post: false,
                         rendering,
                         presence,
@@ -615,6 +617,7 @@ fn output_to_proto(output: ConnectorOutput) -> pb::ServerFrame {
                         sender_name: message.author_name,
                         disappearing: None,
                         system_note: false,
+                        by_owner: message.by_owner,
                         post: true,
                         rendering,
                         presence: None,
@@ -649,6 +652,7 @@ fn output_to_proto(output: ConnectorOutput) -> pb::ServerFrame {
                         sender_name: None,
                         disappearing: None,
                         system_note: true,
+                        by_owner: false,
                         post: false,
                         rendering: None,
                         presence: None,
@@ -666,17 +670,19 @@ fn output_to_proto(output: ConnectorOutput) -> pb::ServerFrame {
                         participant: message.participant,
                         rendering,
                         spans: spans_to_proto(message.spans),
+                        by_owner: message.by_owner,
                     })
                 }
-                Action::Delete { native_id, .. } => {
-                    pb::server_frame::Body::MessageDelete(pb::MessageDeleteDispatch {
-                        dispatch_id,
-                        target_chat_id: target.address.chat_id,
-                        target_thread_id: target.address.thread_id,
-                        target_platform_message_id: native_id,
-                        rendering,
-                    })
-                }
+                Action::Delete {
+                    native_id, parts, ..
+                } => pb::server_frame::Body::MessageDelete(pb::MessageDeleteDispatch {
+                    dispatch_id,
+                    target_chat_id: target.address.chat_id,
+                    target_thread_id: target.address.thread_id,
+                    target_platform_message_id: native_id,
+                    rendering,
+                    target_part_message_ids: parts,
+                }),
                 Action::SetChatState {
                     pinned,
                     mute,
@@ -1144,6 +1150,7 @@ mod tests {
             Action::Delete {
                 message_id: MessageId::new(),
                 native_id: "tg-1".into(),
+                parts: Vec::new(),
             },
             None,
         );
@@ -1172,6 +1179,7 @@ mod tests {
             Action::Delete {
                 message_id: MessageId::new(),
                 native_id: "tg-2".into(),
+                parts: Vec::new(),
             },
             None,
         )) else {
@@ -1214,6 +1222,7 @@ mod tests {
             timestamp_ms: 0,
             deleted: false,
             call: None,
+            by_owner: false,
         };
         let send = Action::Send {
             message,
@@ -1233,6 +1242,72 @@ mod tests {
                 title: "Priya".into(),
             })
         );
+    }
+
+    /// Plan 098: whether the owner wrote a message reaches its create and its
+    /// edit, the parts of a copy come in on its acknowledgement and go out on
+    /// its delete.
+    #[test]
+    fn who_wrote_it_and_a_copys_parts_cross_the_wire() {
+        let message = Message {
+            sticker_pack: None,
+            spans: Default::default(),
+            id: MessageId::new(),
+            conversation_id: ConversationId::new(),
+            author_id: "telegram:user:1".into(),
+            participant: Some("telegram:user:1".into()),
+            author_name: Some("Owner".into()),
+            text: Some("hi".into()),
+            attachments: Vec::new(),
+            reply_to: None,
+            timestamp_ms: 0,
+            deleted: false,
+            call: None,
+            by_owner: true,
+        };
+        let send = Action::Send {
+            message: message.clone(),
+            reply: None,
+            disappearing: None,
+        };
+        let pb::server_frame::Body::MessageCreate(create) = body(dispatch(send, None)) else {
+            panic!("a send is a MessageCreate frame");
+        };
+        assert!(create.by_owner);
+        let edit = Action::Edit {
+            message,
+            native_id: "wa-1".into(),
+        };
+        let pb::server_frame::Body::MessageEdit(edit) = body(dispatch(edit, None)) else {
+            panic!("an edit is a MessageEdit frame");
+        };
+        assert!(edit.by_owner);
+        let delete = Action::Delete {
+            message_id: MessageId::new(),
+            native_id: "wa-sticker".into(),
+            parts: vec!["wa-label".into()],
+        };
+        let pb::server_frame::Body::MessageDelete(delete) = body(dispatch(delete, None)) else {
+            panic!("a delete is a MessageDelete frame");
+        };
+        assert_eq!(delete.target_part_message_ids, ["wa-label"]);
+
+        let dispatch_id = wuphf_model::DispatchId::new();
+        let ack = pb::ClientFrame {
+            body: Some(pb::client_frame::Body::Acknowledgement(
+                pb::Acknowledgement {
+                    dispatch_id: dispatch_id.to_string(),
+                    platform_message_id: "wa-sticker".into(),
+                    thread_id: None,
+                    unchanged: false,
+                    part_message_ids: vec!["wa-label".into()],
+                },
+            )),
+        };
+        let Ok(ConnectorInput::Acknowledgement(ack)) = input_from_proto(ack, &whatsapp()) else {
+            panic!("an acknowledgement is an acknowledgement");
+        };
+        assert_eq!(ack.parts, ["wa-label"]);
     }
 
     /// A reaction carries whether it is the owner's and who wrote the reacted
@@ -1336,6 +1411,7 @@ mod tests {
             timestamp_ms: 0,
             deleted: false,
             call: None,
+            by_owner: false,
         };
         let send = Action::Send {
             message,

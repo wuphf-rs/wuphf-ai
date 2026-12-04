@@ -64,11 +64,11 @@ func (s Sender) postToChannel(ctx context.Context, dispatch *wuphfpb.MessageCrea
 		channel.channel = upload
 		message, err := channel.attachmentMessage(ctx, attachment, caption, false)
 		if err != nil {
-			return "", attachmentGroupError(err, index)
+			return "", attachmentGroupError(err, index, index)
 		}
 		response, err := s.client.SendMessage(ctx, chat, message, whatsmeow.SendRequestExtra{MediaHandle: upload.handle})
 		if err != nil {
-			return "", attachmentGroupError(fmt.Errorf("post media to WhatsApp channel: %w", err), index)
+			return "", attachmentGroupError(fmt.Errorf("post media to WhatsApp channel: %w", err), index, index)
 		}
 		if index == 0 {
 			first = string(response.ID)

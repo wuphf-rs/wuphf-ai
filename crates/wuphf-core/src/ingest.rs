@@ -98,13 +98,21 @@ where
         // promotion, but the received copy is keyed by it.
         let native_id = inbound.native_id.clone();
         let author_account = inbound.author_account.clone();
-        let message = Message::from_inbound(inbound, conversation_id, reply_to);
+        let mut message = Message::from_inbound(inbound, conversation_id, reply_to);
+        // Whether the owner wrote it decides its sender label where the
+        // owner's own account posts the copy (plan 098).
+        message.by_owner = routing.is_owner(
+            &origin.connector_id,
+            author_account.as_deref().unwrap_or(&message.author_id),
+            false,
+        );
         self.storage.put_message(message.clone()).await?;
         self.storage
             .put_received_copy(MessageCopy {
                 message_id: message.id,
                 endpoint_id: origin_endpoint,
                 native_id: native_id.clone(),
+                parts: Vec::new(),
             })
             .await?;
         if story {

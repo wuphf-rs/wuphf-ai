@@ -19,7 +19,9 @@ use whatsapp_rust::waproto::protobuf::MessageField;
 use whatsapp_rust::waproto::whatsapp as wa;
 use whatsapp_rust::{Jid, Server};
 use wuphf_connector::settings::Live;
-use wuphf_connector::{Delivery, Failure, MediaClient, MediaConverter, Sender, SessionError};
+use wuphf_connector::{
+    Delivery, Failure, MediaClient, MediaConverter, Sender, SessionError, sender_label,
+};
 use wuphf_proto::connector as pb;
 
 use crate::addressing::AddressBook;
@@ -27,6 +29,7 @@ use crate::chat_state::{mute_call, now_ms};
 use crate::config::Runtime;
 use crate::disappearing::{TimerFallback, stamp};
 use crate::identity::Identity;
+use crate::labels::{after_label, label_body, labelled_text, uncaptioned};
 use crate::outbound::{optional, outbound_media, quoted_body, text_exceeds_limit, text_file_media};
 use crate::rendering;
 // The sender never posts to the story feed for a dispatch (plan 083): the core
@@ -401,7 +404,7 @@ impl<C: WaClient, M: CoreMedia, S: StickerConverter> WhatsAppSender<C, M, S> {
                 self.client.post_status(message, audience.clone()).await
             }
             .await
-            .map_err(|error| group_failure(error, index))?;
+            .map_err(|error| group_failure(error, index, index))?;
             first.get_or_insert(posted);
         }
         Ok(first.unwrap_or_default())
@@ -484,36 +487,86 @@ impl<C: WaClient, M: CoreMedia, S: StickerConverter> WhatsAppSender<C, M, S> {
 
     /// A dispatch with several attachments, as consecutive messages: WhatsApp
     /// carries one medium per message. The first carries the text as its
-    /// caption and the reply context; every one carries the timer; the first
-    /// one's id is the copy. A failure after the first was sent is permanent:
-    /// the sent parts cannot be recalled, so a redelivery would duplicate them.
+    /// caption under the sender label (plan 098) and the reply context; a
+    /// first medium that takes no caption follows a label message instead.
+    /// Every one carries the timer; the first medium's id is the copy, and a
+    /// label message its part. A failure after anything was sent is
+    /// permanent: the sent parts cannot be recalled, so a redelivery would
+    /// duplicate them.
+    #[allow(clippy::too_many_arguments)]
     async fn send_attachments(
         &self,
         chat: Jid,
+        mode: Option<AddressingMode>,
         dispatch: &pb::MessageCreateDispatch,
+        label: Option<&str>,
         context: Option<wa::ContextInfo>,
         timer: Option<&pb::DisappearingTimer>,
         runtime: &Runtime,
-    ) -> Result<String, Failure> {
+    ) -> Result<(String, Vec<String>), Failure> {
         let text = dispatch.text.as_deref().unwrap_or_default();
+        let caption = labelled_text(label, text);
         let mut context = context;
         let mut first = None;
+        let mut parts = Vec::new();
         for (index, attachment) in dispatch.attachments.iter().enumerate() {
-            let caption = if index == 0 { text } else { "" };
-            let part = async {
-                let mut message = self
-                    .attachment_message(attachment, caption, dispatch.rendering.as_ref(), runtime)
+            let caption = if index == 0 { caption.as_str() } else { "" };
+            let sent = index + parts.len();
+            let mut message = self
+                .attachment_message(attachment, caption, dispatch.rendering.as_ref(), runtime)
+                .await
+                .map_err(|error| group_failure(error, index, sent))?;
+            if index == 0 {
+                let (quote, label_id) = self
+                    .label_first(&chat, mode, &message, label, text, context.take(), timer)
                     .await?;
-                if let Some(context) = context.take() {
-                    message.set_context_info(context);
-                }
-                stamp(&mut message, timer);
-                self.client.send(chat.clone(), message).await
-            };
-            let id = part.await.map_err(|error| group_failure(error, index))?;
+                context = quote;
+                parts.extend(label_id);
+            }
+            if let Some(context) = context.take() {
+                message.set_context_info(context);
+            }
+            stamp(&mut message, timer);
+            let sent = index + parts.len();
+            let id = self
+                .client
+                .send(chat.clone(), message)
+                .await
+                .map_err(|error| group_failure(error, index, sent))?;
             first.get_or_insert(id);
         }
-        Ok(first.unwrap_or_default())
+        Ok((first.unwrap_or_default(), parts))
+    }
+
+    /// Send the label message a labelled sticker or audio replies to (plan
+    /// 098): it quotes what the dispatch quotes and carries the chat's timer.
+    /// Returns the context the medium quotes then (the label message, else
+    /// `context` unchanged) and the label message's id, a part of the copy.
+    #[allow(clippy::too_many_arguments)]
+    async fn label_first(
+        &self,
+        chat: &Jid,
+        mode: Option<AddressingMode>,
+        message: &wa::Message,
+        label: Option<&str>,
+        text: &str,
+        context: Option<wa::ContextInfo>,
+        timer: Option<&pb::DisappearingTimer>,
+    ) -> Result<(Option<wa::ContextInfo>, Option<String>), Failure> {
+        let (Some(label), Some(kind)) = (label, uncaptioned(message)) else {
+            return Ok((context, None));
+        };
+        let own = self.message_author(true, None, "", mode).await?;
+        let body = label_body(label, kind, text);
+        let mut label_message = wa::Message::text(body.clone());
+        if let Some(context) = context {
+            label_message.set_context_info(context);
+        }
+        stamp(&mut label_message, timer);
+        let id = self.client.send(chat.clone(), label_message).await?;
+        let quote =
+            build_quote_context_with_info(id.clone(), &own, chat, chat, &wa::Message::text(body));
+        Ok((Some(quote), Some(id)))
     }
 
     /// A whole sticker pack (plan 090) as WhatsApp's installable packs, one
@@ -558,7 +611,9 @@ impl<C: WaClient, M: CoreMedia, S: StickerConverter> WhatsAppSender<C, M, S> {
                 sticker_pack::stamp_pack(&mut message, timer);
                 self.client.send(chat.clone(), message).await
             };
-            let id = sent.await.map_err(|error| group_failure(error, index))?;
+            let id = sent
+                .await
+                .map_err(|error| group_failure(error, index, index))?;
             first.get_or_insert(id);
         }
         Ok(first.unwrap_or_default())
@@ -567,13 +622,14 @@ impl<C: WaClient, M: CoreMedia, S: StickerConverter> WhatsAppSender<C, M, S> {
 
 /// A failure that leaves a multi-attachment message partly sent is permanent,
 /// so the dispatch is dead-lettered rather than redelivered into duplicates;
-/// one on the first part has sent nothing and keeps its own class.
-fn group_failure(error: Failure, index: usize) -> Failure {
-    if index == 0 {
+/// one before anything was sent (`sent` messages, a label message included)
+/// keeps its own class.
+fn group_failure(error: Failure, index: usize, sent: usize) -> Failure {
+    if sent == 0 {
         return error;
     }
     Failure::permanent(format!(
-        "attachment {} of a multi-attachment message failed after {index} were sent: {error}",
+        "attachment {} of a multi-attachment message failed after {sent} were sent: {error}",
         index + 1
     ))
 }
@@ -619,10 +675,7 @@ impl<C: WaClient, M: CoreMedia, S: StickerConverter> Sender for WhatsAppSender<C
             // Only an explicit post becomes a story (plan 084); anything else
             // sent here would reach every contact.
             if dispatch.post {
-                return Ok(Delivery {
-                    message_id: self.post_status(&dispatch, &runtime).await?,
-                    thread_id: None,
-                });
+                return Ok(Delivery::of(self.post_status(&dispatch, &runtime).await?));
             }
             return Err(refuse_status_post("send to"));
         }
@@ -654,29 +707,59 @@ impl<C: WaClient, M: CoreMedia, S: StickerConverter> Sender for WhatsAppSender<C
             }
             None => dispatch.disappearing,
         };
-        let message_id = if let Some(pack) = &dispatch.sticker_pack {
-            self.send_sticker_pack(chat, &dispatch, pack, timer.as_ref(), &runtime)
-                .await?
+        // Who wrote it, when a group member did (plan 098).
+        let label = sender_label(&dispatch, true);
+        let label = label.as_deref();
+        let (message_id, parts) = if let Some(pack) = &dispatch.sticker_pack {
+            let id = self
+                .send_sticker_pack(chat, &dispatch, pack, timer.as_ref(), &runtime)
+                .await?;
+            (id, Vec::new())
         } else if dispatch.attachments.len() > 1 {
-            self.send_attachments(chat, &dispatch, context, timer.as_ref(), &runtime)
-                .await?
+            self.send_attachments(
+                chat,
+                mode,
+                &dispatch,
+                label,
+                context,
+                timer.as_ref(),
+                &runtime,
+            )
+            .await?
         } else {
-            let text = dispatch.text.as_deref().unwrap_or_default();
+            let raw = dispatch.text.as_deref().unwrap_or_default();
+            let text = labelled_text(label, raw);
+            let mut context = context;
+            let mut label_id = None;
             let mut message = match dispatch.attachments.first() {
                 Some(attachment) => {
-                    self.attachment_message(attachment, text, dispatch.rendering.as_ref(), &runtime)
-                        .await?
+                    let message = self
+                        .attachment_message(
+                            attachment,
+                            &text,
+                            dispatch.rendering.as_ref(),
+                            &runtime,
+                        )
+                        .await?;
+                    (context, label_id) = self
+                        .label_first(&chat, mode, &message, label, raw, context, timer.as_ref())
+                        .await?;
+                    message
                 }
                 None if text_exceeds_limit(
-                    text,
+                    &text,
                     rendering::max_message_length(
                         dispatch.rendering.as_ref(),
                         runtime.rendering.max_message_length,
                     ),
                 ) =>
                 {
+                    // The file holds the text; its caption names the sender.
                     self.client
-                        .upload(text.as_bytes().to_vec(), text_file_media())
+                        .upload(
+                            raw.as_bytes().to_vec(),
+                            text_file_media(&labelled_text(label, "")),
+                        )
                         .await?
                 }
                 None => wa::Message::text(text),
@@ -685,24 +768,35 @@ impl<C: WaClient, M: CoreMedia, S: StickerConverter> Sender for WhatsAppSender<C
                 message.set_context_info(context);
             }
             stamp(&mut message, timer.as_ref());
-            self.client.send(chat, message).await?
+            let id = self
+                .client
+                .send(chat, message)
+                .await
+                .map_err(|error| after_label(error, label_id.is_some()))?;
+            (id, label_id.into_iter().collect())
         };
         // A failed send leaves the typing to WhatsApp, which ends it itself.
         self.end_typing(typed_chat, typing).await;
         Ok(Delivery {
             message_id,
             thread_id: None,
+            parts,
         })
     }
 
     /// WhatsApp keeps the original message id across an edit, so the id the
-    /// edit API returns is the target id itself.
+    /// edit API returns is the target id itself. The edited text keeps its
+    /// sender label (plan 098).
     async fn edit_message(&self, dispatch: pb::MessageEditDispatch) -> Result<String, Failure> {
         let (chat, _) = self.target(&dispatch.target_chat_id).await?;
         if is_status_broadcast(&chat) {
             return Err(refuse_status_post("edit on"));
         }
-        let text = dispatch.text.unwrap_or_default();
+        let label = sender_label(&dispatch, true);
+        let text = labelled_text(
+            label.as_deref(),
+            dispatch.text.as_deref().unwrap_or_default(),
+        );
         self.client
             .edit(
                 chat,
@@ -779,13 +873,16 @@ impl<C: WaClient, M: CoreMedia, S: StickerConverter> Sender for WhatsAppSender<C
         Ok(dispatch.target_platform_message_id)
     }
 
-    /// Revoking our own (bridge-authored) copy; the target id is returned
-    /// unchanged for the acknowledgement.
+    /// Revoking our own (bridge-authored) copy, and its parts (plan 098: a
+    /// sender label message) with it; the target id is returned unchanged for
+    /// the acknowledgement.
     async fn delete_message(&self, dispatch: pb::MessageDeleteDispatch) -> Result<String, Failure> {
         let (chat, _) = self.target(&dispatch.target_chat_id).await?;
-        self.client
-            .revoke(chat, dispatch.target_platform_message_id.clone())
-            .await?;
+        let ids = std::iter::once(&dispatch.target_platform_message_id)
+            .chain(&dispatch.target_part_message_ids);
+        for id in ids {
+            self.client.revoke(chat.clone(), id.clone()).await?;
+        }
         Ok(dispatch.target_platform_message_id)
     }
 }
@@ -2367,5 +2464,130 @@ mod tests {
             .await
             .unwrap_err();
         assert!(matches!(error, Failure::Permanent(_)), "{error:?}");
+    }
+
+    // Plan 098: sender labels on the copies of a group member's messages.
+
+    /// A group member's message from another platform.
+    fn member(body: &str) -> pb::MessageCreateDispatch {
+        pb::MessageCreateDispatch {
+            target_chat_id: GROUP.into(),
+            participant: Some("telegram:user:9".into()),
+            sender_name: Some("Alice".into()),
+            ..text(body)
+        }
+    }
+
+    #[tokio::test]
+    async fn a_group_members_text_is_labelled_and_the_owners_is_not() {
+        let sender = sender(fake(), FakeMedia::default());
+        sender.send_message(member("hi")).await.unwrap();
+        let owners = pb::MessageCreateDispatch {
+            by_owner: true,
+            ..member("hi")
+        };
+        sender.send_message(owners).await.unwrap();
+        let sent = sends(&sender);
+        assert_eq!(sent[0].text_content(), Some("*🗣️: Alice*\n\nhi"));
+        assert_eq!(sent[1].text_content(), Some("hi"));
+    }
+
+    #[tokio::test]
+    async fn a_photos_caption_and_a_long_texts_file_name_the_sender() {
+        let sender = with(fake(), media(&["m-1"]), rendering(false, 5), None);
+        let photo = pb::MessageCreateDispatch {
+            attachments: vec![image("m-1")],
+            ..member("look")
+        };
+        sender.send_message(photo).await.unwrap();
+        sender.send_message(member("a long message")).await.unwrap();
+        let sent = sends(&sender);
+        assert_eq!(
+            sent[0].image_message.caption.as_deref(),
+            Some("*🗣️: Alice*\n\nlook")
+        );
+        assert_eq!(
+            sent[1].document_message.caption.as_deref(),
+            Some("*🗣️: Alice*")
+        );
+        let uploads = sender.client.uploads.lock().unwrap();
+        assert_eq!(uploads[1].0, b"a long message");
+    }
+
+    #[tokio::test]
+    async fn a_labelled_sticker_replies_to_its_label_message() {
+        let sender = sticker_sender(FakeConverter::default(), Runtime::default(), WEBP_STICKER);
+        let dispatch = pb::MessageCreateDispatch {
+            reply_context: Some(reply_to("wa-0")),
+            attachments: vec![sticker("image/webp", false)],
+            disappearing: Some(timer()),
+            ..member("")
+        };
+        let delivery = sender.send_message(dispatch).await.unwrap();
+        let sent = sends(&sender);
+        assert_eq!(sent.len(), 2, "the label, then the sticker");
+        assert_eq!(sent[0].text_content(), Some("*🗣️: Alice*\n_(Sticker)_"));
+        assert_eq!(context(&sent[0]).stanza_id.as_deref(), Some("wa-0"));
+        assert_eq!(context(&sent[0]).expiration, Some(86_400));
+        assert!(sent[1].sticker_message.is_set());
+        let quote = context(&sent[1]);
+        assert_eq!(quote.stanza_id.as_deref(), Some("wa-1"));
+        assert_eq!(quote.participant.as_deref(), Some("1999@s.whatsapp.net"));
+        assert_eq!(quote.expiration, Some(86_400));
+        assert_eq!(
+            (delivery.message_id.as_str(), delivery.parts),
+            ("wa-2", vec!["wa-1".to_owned()])
+        );
+    }
+
+    #[tokio::test]
+    async fn a_failure_after_the_label_message_is_permanent() {
+        let media = FakeMedia {
+            blobs: HashMap::from([("s-1".to_owned(), WEBP_STICKER.to_vec())]),
+            fail: false,
+        };
+        let client = FakeClient {
+            fail_send_at: Some(1),
+            ..fake()
+        };
+        let sender = with(client, media, Runtime::default(), None);
+        let dispatch = pb::MessageCreateDispatch {
+            attachments: vec![sticker("image/webp", false)],
+            ..member("")
+        };
+        let error = sender.send_message(dispatch).await.unwrap_err();
+        assert!(matches!(error, Failure::Permanent(_)), "{error:?}");
+    }
+
+    #[tokio::test]
+    async fn an_edit_keeps_the_label_and_a_delete_takes_the_parts() {
+        let sender = sender(fake(), FakeMedia::default());
+        let edit = pb::MessageEditDispatch {
+            target_chat_id: GROUP.into(),
+            target_platform_message_id: "wa-7".into(),
+            text: Some("fixed".into()),
+            participant: Some("telegram:user:9".into()),
+            sender_name: Some("Alice".into()),
+            ..Default::default()
+        };
+        sender.edit_message(edit).await.unwrap();
+        let delete = pb::MessageDeleteDispatch {
+            target_chat_id: GROUP.into(),
+            target_platform_message_id: "wa-8".into(),
+            target_part_message_ids: vec!["wa-7".into()],
+            ..Default::default()
+        };
+        assert_eq!(sender.delete_message(delete).await.unwrap(), "wa-8");
+        let edited = sender.client.edits.lock().unwrap()[0].2.clone();
+        assert_eq!(edited.text_content(), Some("*🗣️: Alice*\n\nfixed"));
+        let revoked: Vec<String> = sender
+            .client
+            .revokes
+            .lock()
+            .unwrap()
+            .iter()
+            .map(|(_, id)| id.clone())
+            .collect();
+        assert_eq!(revoked, ["wa-8", "wa-7"]);
     }
 }

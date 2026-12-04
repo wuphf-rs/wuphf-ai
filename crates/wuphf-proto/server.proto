@@ -82,6 +82,11 @@ message MessageCreateDispatch {
   // it as the platform's pack (in parts when it holds more than one pack
   // may); the text is not sent with it.
   optional StickerPack sticker_pack = 19;
+  // The author is one of the owner's accounts (plan 098). With `participant`
+  // set, a connector labels the copy with its sender ("🗣️: name") unless
+  // its own account is the owner's (WhatsApp, Instagram) and this is set:
+  // the copy already comes from the owner there. Never set on notes.
+  bool by_owner = 20;
 }
 
 // How a dispatch is rendered, over the connector's own `[rendering]` defaults
@@ -167,6 +172,9 @@ message MessageEditDispatch {
   optional Rendering rendering = 8;
   // Links and mentions in `text`, as on MessageCreateDispatch (plan 089).
   repeated TextSpan spans = 9;
+  // As on MessageCreateDispatch (plan 098): the edit re-renders the label by
+  // the same rule.
+  bool by_owner = 10;
 }
 
 // Instruction to revoke an already-delivered copy. `target_platform_message_id`
@@ -177,6 +185,10 @@ message MessageDeleteDispatch {
   optional string target_thread_id = 3;
   string target_platform_message_id = 4;
   optional Rendering rendering = 5;
+  // The copy's other native messages (plan 098: a label message), as the
+  // connector acknowledged them in `part_message_ids`. Revoke them with the
+  // copy; a tombstone replaces only the copy itself.
+  repeated string target_part_message_ids = 6;
 }
 
 // Instruction to rename an already-provisioned mirror thread when its source

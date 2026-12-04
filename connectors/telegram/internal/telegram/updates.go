@@ -310,11 +310,31 @@ func newEvent(entities tg.Entities, message *tg.Message) *wuphfpb.MessageCreateE
 			event.SenderAccount = &account
 		}
 	}
+	if groupMember(message) {
+		participant := event.Sender
+		event.Participant = &participant
+	}
 	if topicID, ok := topicRootID(message); ok {
 		thread := strconv.Itoa(topicID)
 		event.ThreadId = &thread
 	}
 	return event
+}
+
+// groupMember reports whether a message was written by one member of a group
+// (plan 098), so its copies name the author: anything in a basic group or a
+// supergroup, including a member writing as a channel. A direct chat has one
+// author and a broadcast channel's post (`Post`) is the channel's own, so
+// neither carries a participant, like a WhatsApp channel post.
+func groupMember(message *tg.Message) bool {
+	switch message.PeerID.(type) {
+	case *tg.PeerChat:
+		return true
+	case *tg.PeerChannel:
+		return !message.Post
+	default:
+		return false
+	}
 }
 
 func senderID(message *tg.Message) string {

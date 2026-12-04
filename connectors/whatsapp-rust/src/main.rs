@@ -22,6 +22,7 @@ mod errors;
 mod groups;
 mod health;
 mod identity;
+mod labels;
 mod link;
 mod linking;
 mod media;

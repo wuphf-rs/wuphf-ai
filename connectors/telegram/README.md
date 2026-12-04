@@ -16,6 +16,10 @@ Implemented:
 - inbound text, photos, videos, GIFs, voice notes and audio, files and
   stickers, edits and deletes, tagged with typed chat ids
   (`telegram:channel:N`, `telegram:chat:N`, `telegram:user:N`) and topic ids
+- a group member's message (a basic group or a supergroup, a member writing
+  as a channel included) carries its author as `participant`, so its copies
+  on other platforms name them (plan 098); a direct chat's message and a
+  broadcast channel's post carry none
 - outbound text, media of every kind (several attachments as one album, up
   to Telegram's 10), stickers labelled with their sender (below; animated
   ones converted through the core's `media.convert`), replies to the
@@ -166,7 +170,8 @@ mirrored sticker leaves nothing behind, and Telegram shows "via @<helper bot>"
 under it. Without a helper bot, or when the helper fails or takes longer than
 5 seconds (delivery is sequential, so a stuck helper must not hold up the
 chat), the account posts the name as a short message and replies the sticker
-to it. Stickers the owner sends directly carry no label and are sent as usual.
+to it. That message is reported to the core as a part of the copy (plan
+098), so deleting the mirrored sticker deletes it too. Stickers the owner sends directly carry no label and are sent as usual.
 
 ## Animated stickers
 

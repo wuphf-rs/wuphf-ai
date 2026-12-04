@@ -655,6 +655,7 @@ impl DispatchStore for InMemoryStorage {
         &self,
         dispatch_id: DispatchId,
         native_id: String,
+        parts: Vec<String>,
     ) -> StorageResult<Vec<Dispatch>> {
         let mut state = self.state.write().await;
         let dispatch = state
@@ -664,11 +665,11 @@ impl DispatchStore for InMemoryStorage {
         dispatch.state = DispatchState::Acknowledged {
             native_id: native_id.clone(),
         };
-        let Some(copy) = acknowledged_copy(dispatch, &native_id) else {
+        let Some(copy) = acknowledged_copy(dispatch, &native_id, parts) else {
             return Ok(Vec::new());
         };
         let (message_id, endpoint_id) = (copy.message_id, copy.endpoint_id);
-        put_copy(&mut state, copy, true);
+        put_copy(&mut state, copy.clone(), true);
 
         let blocked_ids: Vec<DispatchId> = state
             .dispatches
@@ -696,7 +697,7 @@ impl DispatchStore for InMemoryStorage {
                 .dispatches
                 .get_mut(&id)
                 .expect("blocked dispatch present");
-            release_blocked(candidate, parent.clone(), native_id.clone());
+            release_blocked(candidate, parent.clone(), &copy);
             released.push(candidate.clone());
         }
         Ok(released)
@@ -1174,6 +1175,14 @@ fn put_copy(state: &mut State, copy: MessageCopy, sent: bool) {
         state
             .sent_copies
             .insert((copy.endpoint_id, copy.native_id.clone()));
+    }
+    // A part (plan 098) resolves to its copy's message and is as sent as it,
+    // like the SQLite `message_copy_parts` index.
+    for part in &copy.parts {
+        state.sent_copies.insert((copy.endpoint_id, part.clone()));
+        state
+            .copy_ids
+            .insert((copy.endpoint_id, part.clone()), copy.message_id);
     }
     state
         .copy_ids

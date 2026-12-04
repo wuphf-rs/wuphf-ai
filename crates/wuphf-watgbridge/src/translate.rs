@@ -341,11 +341,13 @@ pub fn translate(bridge: &BridgeRows, login: &LoginRows, target: &ImportTarget) 
             message_id: message.id,
             endpoint_id: topic.whatsapp,
             native_id: pair.wa_msg_id.clone(),
+            parts: Vec::new(),
         });
         plan.sent.push(MessageCopy {
             message_id: message.id,
             endpoint_id: topic.telegram,
             native_id: pair.tg_msg_id.to_string(),
+            parts: Vec::new(),
         });
         plan.messages.push(message);
     }
@@ -411,6 +413,7 @@ fn message(pair: &PairRow, topic: &Kept<'_>, names: &Names<'_>) -> Message {
         timestamp_ms: 0,
         deleted: false,
         call: None,
+        by_owner: false,
     }
 }
 
@@ -600,6 +603,7 @@ mod tests {
                 message_id: message.id,
                 endpoint_id: conversation.endpoints[0],
                 native_id: "wa-1".into(),
+                parts: Vec::new(),
             }]
         );
         assert_eq!(
@@ -608,6 +612,7 @@ mod tests {
                 message_id: message.id,
                 endpoint_id: conversation.endpoints[1],
                 native_id: "70".into(),
+                parts: Vec::new(),
             }]
         );
     }

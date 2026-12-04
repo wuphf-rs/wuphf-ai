@@ -157,6 +157,12 @@ pub struct Message {
     /// Set on a note in a Calls chat (plan 094): the call it is about.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub call: Option<Box<CallNote>>,
+    /// The author is one of the owner's accounts (`owner_ids` on the source
+    /// connector, or the owner writing through wuphf), decided once at ingest
+    /// (plan 098). A connector whose account is the owner's sends such a copy
+    /// without a sender label: it already comes from the owner.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub by_owner: bool,
 }
 
 impl Message {
@@ -186,6 +192,8 @@ impl Message {
             timestamp_ms: inbound.timestamp_ms,
             deleted: false,
             call: None,
+            // Owner-ness needs the routing config: ingest decides it.
+            by_owner: false,
         }
     }
 }
@@ -193,11 +201,18 @@ impl Message {
 /// Records the native id under which a [`Message`] was delivered to one
 /// endpoint. Maps internal message identity to per-platform message ids, which
 /// powers reply resolution and dedup.
+///
+/// `parts` are the other native messages the connector sent for the same copy
+/// (plan 098: the label message a WhatsApp sticker replies to). A reply or a
+/// delete naming a part resolves to the copy, and deleting the copy deletes
+/// them too. Only a sent copy has parts.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct MessageCopy {
     pub message_id: MessageId,
     pub endpoint_id: EndpointId,
     pub native_id: String,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub parts: Vec<String>,
 }
 
 /// One message's copy at one endpoint, by its native id there.

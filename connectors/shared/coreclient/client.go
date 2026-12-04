@@ -542,7 +542,7 @@ func (c Client) runSession(
 // transient failure is surfaced to the session loop, which drops the session so
 // the core can redeliver the still-unacknowledged dispatch.
 func (c Client) deliver(ctx context.Context, stream wuphfpb.ConnectorTransport_OpenSessionClient, dispatchID string, op sendOp) error {
-	messageID, threadID, err := c.sendWithRetry(ctx, dispatchID, op)
+	messageID, threadID, parts, err := c.sendWithRetry(ctx, dispatchID, op)
 	unchanged := errors.Is(err, ErrUnchanged)
 	if unchanged {
 		err = nil
@@ -568,6 +568,7 @@ func (c Client) deliver(ctx context.Context, stream wuphfpb.ConnectorTransport_O
 		DispatchId:        dispatchID,
 		PlatformMessageId: messageID,
 		Unchanged:         unchanged,
+		PartMessageIds:    parts,
 	}
 	if threadID != "" {
 		acknowledgement.ThreadId = &threadID
@@ -583,26 +584,28 @@ func (c Client) deliver(ctx context.Context, stream wuphfpb.ConnectorTransport_O
 
 // sendWithRetry retries a transient dispatch op a bounded number of times before
 // surfacing the failure to the caller. Between attempts it waits as long as the
-// platform asked (retryDelay).
-func (c Client) sendWithRetry(ctx context.Context, dispatchID string, op sendOp) (string, string, error) {
+// platform asked (retryDelay). Each attempt collects its own parts (RecordPart):
+// those of the attempt that succeeds are returned.
+func (c Client) sendWithRetry(ctx context.Context, dispatchID string, op sendOp) (string, string, []string, error) {
 	var lastErr error
 	for attempt := 0; attempt < maxSendAttempts; attempt++ {
 		if attempt > 0 {
 			select {
 			case <-ctx.Done():
-				return "", "", ctx.Err()
+				return "", "", nil, ctx.Err()
 			case <-time.After(c.retryDelay(lastErr)):
 			}
 		}
-		messageID, threadID, err := op(ctx)
+		attemptCtx, parts := WithParts(ctx)
+		messageID, threadID, err := op(attemptCtx)
 		if err == nil || errors.Is(err, ErrUnchanged) {
-			return messageID, threadID, err
+			return messageID, threadID, parts(), err
 		}
 		lastErr = err
 		c.logger.Warn().Err(err).Str("dispatch_id", dispatchID).Int("attempt", attempt+1).Msg("dispatch send attempt failed")
 		if c.isPermanent(err) {
-			return "", "", err
+			return "", "", nil, err
 		}
 	}
-	return "", "", lastErr
+	return "", "", nil, lastErr
 }

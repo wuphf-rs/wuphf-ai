@@ -174,7 +174,7 @@ where
         origin_endpoint: EndpointId,
     ) -> Result<Vec<Dispatch>, RouterError> {
         let mut dispatches = self
-            .fan_out_to_copies(message, origin_endpoint, |native_id| Action::Edit {
+            .fan_out_to_copies(message, origin_endpoint, |native_id, _| Action::Edit {
                 message: message.clone(),
                 native_id,
             })
@@ -209,9 +209,12 @@ where
         message: &Message,
         origin_endpoint: EndpointId,
     ) -> Result<Vec<Dispatch>, RouterError> {
-        self.fan_out_to_copies(message, origin_endpoint, |native_id| Action::Delete {
-            message_id: message.id,
-            native_id,
+        self.fan_out_to_copies(message, origin_endpoint, |native_id, parts| {
+            Action::Delete {
+                message_id: message.id,
+                native_id,
+                parts,
+            }
         })
         .await
     }
@@ -232,7 +235,7 @@ where
         by_owner: bool,
     ) -> Result<Vec<Dispatch>, RouterError> {
         let mut dispatches = self
-            .fan_out_to_copies(message, origin_endpoint, |native_id| Action::React {
+            .fan_out_to_copies(message, origin_endpoint, |native_id, _| Action::React {
                 message_id: message.id,
                 native_id,
                 reactor: reactor.clone(),
@@ -272,7 +275,7 @@ where
         observer_endpoint: EndpointId,
         kind: ReceiptKind,
     ) -> Result<Vec<Dispatch>, RouterError> {
-        self.fan_out_to_copies(message, observer_endpoint, |native_id| Action::Receipt {
+        self.fan_out_to_copies(message, observer_endpoint, |native_id, _| Action::Receipt {
             message_id: message.id,
             native_id,
             kind,
@@ -284,12 +287,13 @@ where
     /// the conversation. Each target either carries the native id of its copy or
     /// is blocked on the message until that copy is delivered. `action_for`
     /// builds the per-target action from the native id — empty while blocked
-    /// and bound on release.
+    /// and bound on release — and the copy's parts (plan 098), which only a
+    /// delete uses.
     async fn fan_out_to_copies(
         &self,
         message: &Message,
         origin_endpoint: EndpointId,
-        action_for: impl Fn(String) -> Action,
+        action_for: impl Fn(String, Vec<String>) -> Action,
     ) -> Result<Vec<Dispatch>, RouterError> {
         let conversation = self.origin_conversation(message, origin_endpoint).await?;
 
@@ -306,18 +310,18 @@ where
                 address: endpoint.address(),
                 create_thread: None,
             };
-            let (native_id, waiting_for) = match self
+            let (native_id, parts, waiting_for) = match self
                 .storage
                 .copy_at_endpoint(message.id, endpoint_id)
                 .await?
             {
-                Some(copy) => (copy.native_id, None),
-                None => (String::new(), Some(message.id)),
+                Some(copy) => (copy.native_id, copy.parts, None),
+                None => (String::new(), Vec::new(), Some(message.id)),
             };
             dispatches.push(Dispatch::new(
                 target,
                 message.conversation_id,
-                action_for(native_id),
+                action_for(native_id, parts),
                 waiting_for,
             ));
         }

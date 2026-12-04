@@ -308,6 +308,7 @@ mod tests {
                 reply_to: None,
                 sticker_pack: None,
                 call: None,
+                by_owner: false,
                 timestamp_ms: NOW - age_ms,
                 deleted: false,
             })

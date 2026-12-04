@@ -66,6 +66,7 @@ where
         let message = Message {
             sticker_pack: None,
             call: None,
+            by_owner: true,
             id: MessageId::new(),
             conversation_id,
             author_id: OWNER_AUTHOR.to_owned(),

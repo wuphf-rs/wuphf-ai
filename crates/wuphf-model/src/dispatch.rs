@@ -137,10 +137,13 @@ pub enum Action {
     Edit { message: Message, native_id: String },
     /// Revoke an already-delivered copy. `native_id` is the native id of the
     /// copy to delete at the target endpoint; it is empty while the dispatch is
-    /// blocked and filled in when the original send is acknowledged.
+    /// blocked and filled in when the original send is acknowledged. `parts`
+    /// are the copy's other native messages (plan 098), deleted with it.
     Delete {
         message_id: MessageId,
         native_id: String,
+        #[serde(default, skip_serializing_if = "Vec::is_empty")]
+        parts: Vec<String>,
     },
     /// Reflect a reaction change on an already-delivered copy. The core only
     /// routes the signal; the connector decides how to render it (e.g. Telegram
@@ -254,6 +257,10 @@ pub struct DispatchAck {
     /// 091: a rename to the topic's current title).
     #[serde(default)]
     pub unchanged: bool,
+    /// Other native messages sent for this copy besides `native_id` (plan
+    /// 098: a label message), recorded as the copy's parts.
+    #[serde(default)]
+    pub parts: Vec<String>,
 }
 
 /// The core's verdict on one ingested connector event.
@@ -372,6 +379,7 @@ mod tests {
         Message {
             sticker_pack: None,
             call: None,
+            by_owner: false,
             id: MessageId::new(),
             conversation_id: ConversationId::new(),
             author_id: "alice".into(),
@@ -409,6 +417,7 @@ mod tests {
                 Action::Delete {
                     message_id: message.id,
                     native_id: String::new(),
+                    parts: Vec::new(),
                 },
                 true,
             ),

@@ -243,6 +243,20 @@ dedup, reply mapping, loop prevention, or address mapping.
   one album where the platform has one (Telegram, capped at its limit of 10),
   and otherwise as consecutive messages with the caption on the first, whose id
   becomes the recorded copy.
+- **Sender labels** (plan 098) — a group member's message names its author
+  on every copy (`🗣️: Alice` above the text or caption), so a WhatsApp group
+  bridged to a Telegram group shows who wrote what on both sides. The core
+  decides once, at ingest, whether the author is one of the owner's accounts
+  (`owner_ids` on the source connector) and stores it on the message
+  (`by_owner`), so an edit renders like its create. Where the bridge's
+  account is the owner's (WhatsApp, Instagram), the owner's own copies carry
+  no label; Telegram labels everyone. A medium that takes no caption (a
+  WhatsApp sticker or audio) follows a short label message it replies to.
+- **Copy parts** (plan 098) — one copy can take several native messages (that
+  label message). The connector reports the others with its acknowledgement;
+  the core records them with the copy (`message_copy_parts`), so a reply
+  quoting one resolves to the message, its echo is ignored, and a delete of
+  the copy revokes them too.
 
 ## Chat Profiles
 

@@ -44,7 +44,7 @@ async fn copy_state_and_blocked_reply_released<S: Storage>(
     let parent = enqueue(&storage, send(parent_id, endpoint_id, None)).await;
     enqueue(&storage, send(reply_id, endpoint_id, Some(parent_id))).await;
     let released = storage
-        .acknowledge_dispatch(parent.id, "telegram-parent".into())
+        .acknowledge_dispatch(parent.id, "telegram-parent".into(), Vec::new())
         .await
         .unwrap();
     assert_eq!(released.len(), 1);
@@ -150,6 +150,7 @@ async fn prunes_only_expired_unreferenced_media<S: Storage>(storage: S) {
         .put_message(Message {
             sticker_pack: None,
             call: None,
+            by_owner: false,
             spans: Default::default(),
             id: MessageId::new(),
             conversation_id: ConversationId::new(),
@@ -234,6 +235,7 @@ async fn sent_copy_detection_and_reverse_lookup<S: Storage>(storage: S) {
             message_id,
             endpoint_id,
             native_id: "native-1".into(),
+            parts: Vec::new(),
         })
         .await
         .unwrap();
@@ -280,7 +282,7 @@ async fn acknowledging_create_binds_blocked_edit<S: Storage>(storage: S) {
     enqueue(&storage, edit(message_id, endpoint_id, Some(message_id))).await;
 
     let released = storage
-        .acknowledge_dispatch(create.id, "native-1".into())
+        .acknowledge_dispatch(create.id, "native-1".into(), Vec::new())
         .await
         .unwrap();
     assert_eq!(released.len(), 1);
@@ -288,6 +290,61 @@ async fn acknowledging_create_binds_blocked_edit<S: Storage>(storage: S) {
         panic!("released dispatch should be an edit");
     };
     assert_eq!(native_id, "native-1");
+}
+
+#[tokio::test]
+async fn memory_a_copys_parts_resolve_to_its_message() {
+    a_copys_parts_resolve_to_its_message(InMemoryStorage::default()).await;
+}
+
+#[tokio::test]
+async fn sqlite_a_copys_parts_resolve_to_its_message() {
+    let path = std::env::temp_dir().join(format!("wuphf-parts-{}.sqlite", DispatchId::new()));
+    let url = format!("sqlite://{}", path.display());
+    a_copys_parts_resolve_to_its_message(SqliteStorage::connect(&url).await.unwrap()).await;
+}
+
+/// Plan 098: an acknowledged copy keeps the connector's other native messages
+/// for it. Each one is a sent copy (its echo is ignored) and names the message
+/// (a reply quoting it resolves), in its endpoint and in its chat; the copy
+/// lists them for a delete.
+async fn a_copys_parts_resolve_to_its_message<S: Storage>(storage: S) {
+    let message_id = MessageId::new();
+    let endpoint_id = EndpointId::new();
+    storage.put_endpoint(endpoint(endpoint_id)).await.unwrap();
+    storage.put_message(message(message_id)).await.unwrap();
+    let create = enqueue(&storage, send(message_id, endpoint_id, None)).await;
+
+    storage
+        .acknowledge_dispatch(create.id, "sticker".into(), vec!["label".into()])
+        .await
+        .unwrap();
+
+    assert!(storage.is_sent_copy(endpoint_id, "label").await.unwrap());
+    assert_eq!(
+        storage
+            .message_id_for_copy(endpoint_id, "label")
+            .await
+            .unwrap(),
+        Some(message_id)
+    );
+    assert_eq!(
+        storage
+            .message_id_for_chat_copy(&ConnectorId("telegram".into()), "-100", "label")
+            .await
+            .unwrap(),
+        Some(message_id)
+    );
+    let copy = storage
+        .copy_at_endpoint(message_id, endpoint_id)
+        .await
+        .unwrap()
+        .expect("the copy is recorded");
+    assert_eq!(
+        (copy.native_id.as_str(), copy.parts),
+        ("sticker", vec!["label".to_owned()])
+    );
+    assert!(!storage.is_sent_copy(endpoint_id, "other").await.unwrap());
 }
 
 #[tokio::test]
@@ -317,6 +374,7 @@ async fn settling_a_signal_dispatch_records_no_copy<S: Storage>(storage: S) {
             message_id,
             endpoint_id,
             native_id: "origin-1".into(),
+            parts: Vec::new(),
         })
         .await
         .unwrap();
@@ -355,7 +413,7 @@ async fn settling_a_signal_dispatch_records_no_copy<S: Storage>(storage: S) {
         )
         .await;
         let released = storage
-            .acknowledge_dispatch(signal.id, "origin-1".into())
+            .acknowledge_dispatch(signal.id, "origin-1".into(), Vec::new())
             .await
             .unwrap();
         assert!(released.is_empty());
@@ -607,6 +665,7 @@ fn message(message_id: MessageId) -> Message {
     Message {
         sticker_pack: None,
         call: None,
+        by_owner: false,
         spans: Default::default(),
         id: message_id,
         conversation_id: ConversationId::new(),
@@ -1970,7 +2029,7 @@ async fn acknowledging_create_binds_blocked_reaction_author<S: Storage>(storage:
     enqueue(&storage, reaction).await;
 
     let released = storage
-        .acknowledge_dispatch(create.id, "native-1".into())
+        .acknowledge_dispatch(create.id, "native-1".into(), Vec::new())
         .await
         .unwrap();
     let [
@@ -2028,6 +2087,7 @@ async fn a_copy_resolves_on_any_thread_of_its_chat<S: Storage>(storage: S) {
             message_id,
             endpoint_id: topic.id,
             native_id: "42".into(),
+            parts: Vec::new(),
         })
         .await
         .unwrap();

@@ -12,6 +12,7 @@ pub mod chat_list;
 mod client;
 pub mod commands;
 mod functions;
+pub mod label;
 pub mod logging;
 mod media;
 mod notice;
@@ -28,6 +29,7 @@ pub use functions::{
     FunctionError, FunctionsClient, MEDIA_CONVERT, MEDIA_CONVERT_MAJOR, MediaConvertArgs,
     MediaConvertResult, MediaConverter,
 };
+pub use label::{LABEL_PREFIX, Labelled, sender_label};
 pub use media::{MediaClient, MediaConnectError};
 pub use notice::{notice, notice_with_media, send_notice};
 pub use probe::Prober;

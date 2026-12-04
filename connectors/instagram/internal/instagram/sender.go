@@ -7,6 +7,7 @@ import (
 	"strconv"
 
 	coreclient "github.com/wuphf-rs/wuphf-ai/connectors/shared/coreclient"
+	render "github.com/wuphf-rs/wuphf-ai/connectors/shared/rendering"
 	wuphfpb "github.com/wuphf-rs/wuphf-ai/proto/go/connector/v1"
 	"go.mau.fi/mautrix-meta/pkg/instameow/slidetypes"
 	"go.mau.fi/mautrix-meta/pkg/messagix/methods"
@@ -62,7 +63,7 @@ func (s Sender) SendMessage(ctx context.Context, dispatch *wuphfpb.MessageCreate
 	request := &slidetypes.SendTextRequest{
 		IGThreadIGID:       &threadID,
 		OfflineThreadingID: newOfflineThreadingID(),
-		Text:               slidetypes.SensitiveString{Value: dispatch.GetText()},
+		Text:               slidetypes.SensitiveString{Value: labelledText(render.SenderLabel(dispatch, true), dispatch.GetText())},
 		SendAttribution:    new(sendAttribution),
 	}
 	if reply := dispatch.GetReplyToPlatformMessageId(); reply != "" {
@@ -95,7 +96,7 @@ func (s Sender) EditMessage(ctx context.Context, dispatch *wuphfpb.MessageEditDi
 	_, err = s.client.EditMessage(ctx, &slidetypes.EditMessageRequest{
 		ThreadID:           threadID,
 		TargetMessageID:    messageID,
-		Body:               slidetypes.SensitiveString{Value: dispatch.GetText()},
+		Body:               slidetypes.SensitiveString{Value: labelledText(render.SenderLabel(dispatch, true), dispatch.GetText())},
 		OfflineThreadingID: newOfflineThreadingID(),
 	})
 	if err != nil {
@@ -194,4 +195,15 @@ func classifyThreadError(err error) error {
 
 func newOfflineThreadingID() string {
 	return strconv.FormatInt(methods.GenerateEpochID(), 10)
+}
+
+// labelledText is a copy's text under its sender label (plan 098), "🗣️:
+// Alice", a blank line, then the text. Instagram has no bold, so the label is
+// plain. The owner's own messages carry none (render.SenderLabel): this
+// account is the owner's.
+func labelledText(label, text string) string {
+	if label == "" {
+		return text
+	}
+	return label + "\n\n" + text
 }

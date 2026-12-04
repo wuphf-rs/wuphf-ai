@@ -225,10 +225,14 @@ pub trait DispatchStore: Send + Sync + 'static {
     async fn enqueue_dispatch(&self, dispatch: &Dispatch) -> StorageResult<()>;
     async fn pending_dispatches(&self) -> StorageResult<Vec<Dispatch>>;
     async fn dispatch(&self, dispatch_id: DispatchId) -> StorageResult<Option<Dispatch>>;
+    /// Settle a delivered dispatch: record its copy at `native_id`, with the
+    /// connector's other native messages for it as the copy's `parts` (plan
+    /// 098), and release the dispatches blocked on it.
     async fn acknowledge_dispatch(
         &self,
         dispatch_id: DispatchId,
         native_id: String,
+        parts: Vec<String>,
     ) -> StorageResult<Vec<Dispatch>>;
     /// Mark a dispatch as permanently failed so it leaves the pending queue and
     /// is never redelivered. Unlike acknowledgement, it records no sent copy.

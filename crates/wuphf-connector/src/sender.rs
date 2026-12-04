@@ -32,11 +32,25 @@ impl Failure {
 
 /// The result of a successful message create: the platform message id, plus
 /// the thread id when the send provisioned a new thread, so the core can
-/// stamp the new thread onto the mirror endpoint.
-#[derive(Debug)]
+/// stamp the new thread onto the mirror endpoint. `parts` are the other
+/// platform messages sent for the same copy (plan 098: the label message a
+/// sticker replies to): the core deletes them with the copy and resolves a
+/// reply quoting one to it.
+#[derive(Debug, Default)]
 pub struct Delivery {
     pub message_id: String,
     pub thread_id: Option<String>,
+    pub parts: Vec<String>,
+}
+
+impl Delivery {
+    /// A delivery that is just the one message `message_id`.
+    pub fn of(message_id: impl Into<String>) -> Self {
+        Self {
+            message_id: message_id.into(),
+            ..Self::default()
+        }
+    }
 }
 
 /// The dispatch surface a connector implements. Create/edit/delete are

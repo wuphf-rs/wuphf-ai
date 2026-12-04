@@ -84,9 +84,12 @@ pub fn text_exceeds_limit(text: &str, limit: u32) -> bool {
 
 /// Over-length text as a plain-text document, so WhatsApp's per-message length
 /// cap neither truncates nor rejects it.
-pub fn text_file_media() -> OutboundMedia {
+pub fn text_file_media(caption: &str) -> OutboundMedia {
     OutboundMedia::Document({
         let mut built = DocumentOptions::default();
+        // The sender label, when there is one (plan 098); the file holds
+        // only the text.
+        built.caption = optional(Some(caption));
         built.mimetype = Some("text/plain".into());
         built.file_name = Some("message.txt".into());
         built

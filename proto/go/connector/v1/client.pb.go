@@ -1382,9 +1382,14 @@ type Acknowledgement struct {
 	ThreadId *string `protobuf:"bytes,3,opt,name=thread_id,json=threadId,proto3,oneof" json:"thread_id,omitempty"`
 	// The dispatch changed nothing: the target already was so (plan 091: a
 	// rename to the topic's current title). Still a success.
-	Unchanged     bool `protobuf:"varint,4,opt,name=unchanged,proto3" json:"unchanged,omitempty"`
-	unknownFields protoimpl.UnknownFields
-	sizeCache     protoimpl.SizeCache
+	Unchanged bool `protobuf:"varint,4,opt,name=unchanged,proto3" json:"unchanged,omitempty"`
+	// Native messages sent for this dispatch besides `platform_message_id`
+	// (plan 098: the label message a sticker or voice note replies to). The
+	// core records them with the copy: a reply quoting one resolves to it, and
+	// a delete of the copy names them.
+	PartMessageIds []string `protobuf:"bytes,5,rep,name=part_message_ids,json=partMessageIds,proto3" json:"part_message_ids,omitempty"`
+	unknownFields  protoimpl.UnknownFields
+	sizeCache      protoimpl.SizeCache
 }
 
 func (x *Acknowledgement) Reset() {
@@ -1443,6 +1448,13 @@ func (x *Acknowledgement) GetUnchanged() bool {
 		return x.Unchanged
 	}
 	return false
+}
+
+func (x *Acknowledgement) GetPartMessageIds() []string {
+	if x != nil {
+		return x.PartMessageIds
+	}
+	return nil
 }
 
 // A dispatch that can never succeed (e.g. an invalid target peer). The
@@ -3139,13 +3151,14 @@ const file_client_proto_rawDesc = "" +
 	"\vnew_chat_id\x18\x03 \x01(\tR\tnewChatId\x12'\n" +
 	"\rnew_thread_id\x18\x04 \x01(\tH\x01R\vnewThreadId\x88\x01\x01B\x10\n" +
 	"\x0e_old_thread_idB\x10\n" +
-	"\x0e_new_thread_id\"\xb0\x01\n" +
+	"\x0e_new_thread_id\"\xda\x01\n" +
 	"\x0fAcknowledgement\x12\x1f\n" +
 	"\vdispatch_id\x18\x01 \x01(\tR\n" +
 	"dispatchId\x12.\n" +
 	"\x13platform_message_id\x18\x02 \x01(\tR\x11platformMessageId\x12 \n" +
 	"\tthread_id\x18\x03 \x01(\tH\x00R\bthreadId\x88\x01\x01\x12\x1c\n" +
-	"\tunchanged\x18\x04 \x01(\bR\tunchangedB\f\n" +
+	"\tunchanged\x18\x04 \x01(\bR\tunchanged\x12(\n" +
+	"\x10part_message_ids\x18\x05 \x03(\tR\x0epartMessageIdsB\f\n" +
 	"\n" +
 	"_thread_id\"I\n" +
 	"\x0eDispatchFailed\x12\x1f\n" +

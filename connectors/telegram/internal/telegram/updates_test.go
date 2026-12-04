@@ -126,6 +126,40 @@ func TestNormalizeNamesTheSendersAccount(t *testing.T) {
 	}
 }
 
+// Plan 098: a group member's message names its author as its participant, so
+// its copies carry a sender label; a direct chat's message and a broadcast
+// channel's post do not.
+func TestNormalizeNamesTheParticipantOfAGroupMessage(t *testing.T) {
+	t.Parallel()
+	normalizer := NewNormalizer(NewPeerCache(), make(chan *wuphfpb.ClientFrame), MediaCodec{})
+	message := func(peer tg.PeerClass, from tg.PeerClass, post bool) *tg.Message {
+		message := &tg.Message{ID: 1, PeerID: peer, Message: "hi", Post: post}
+		if from != nil {
+			message.SetFromID(from)
+		}
+		return message
+	}
+	for _, test := range []struct {
+		name    string
+		message *tg.Message
+		want    string
+	}{
+		{"a basic group", message(&tg.PeerChat{ChatID: 5}, &tg.PeerUser{UserID: 88}, false), "telegram:user:88"},
+		{"a supergroup", message(&tg.PeerChannel{ChannelID: 99}, &tg.PeerUser{UserID: 88}, false), "telegram:user:88"},
+		{"a member writing as a channel", message(&tg.PeerChannel{ChannelID: 99}, &tg.PeerChannel{ChannelID: 7}, false), "telegram:channel:7"},
+		{"a broadcast post", message(&tg.PeerChannel{ChannelID: 99}, nil, true), ""},
+		{"a direct chat", message(&tg.PeerUser{UserID: 88}, &tg.PeerUser{UserID: 88}, false), ""},
+	} {
+		event, ok, err := normalizer.normalize(context.Background(), tg.Entities{}, test.message)
+		if err != nil || !ok {
+			t.Fatalf("%s: normalize() = %v, %v", test.name, ok, err)
+		}
+		if got := event.GetParticipant(); got != test.want {
+			t.Errorf("%s: participant %q, want %q", test.name, got, test.want)
+		}
+	}
+}
+
 // What the helper bot posts in a bridged group (a post's preview, the panel
 // in a topic) is seen by the user session but never mirrored, nor its edits:
 // the bridge would refuse it as the owner's message into a receive-only chat.

@@ -12,7 +12,7 @@ use crate::{
 use async_trait::async_trait;
 use sqlx::migrate::Migrator;
 use sqlx::sqlite::{SqliteConnectOptions, SqlitePoolOptions};
-use sqlx::{Row, SqlitePool};
+use sqlx::{Row, SqliteConnection, SqlitePool};
 use std::collections::{BTreeSet, HashSet};
 use std::str::FromStr;
 use wuphf_model::{
@@ -39,6 +39,25 @@ impl SqliteStorage {
             .await?;
         MIGRATOR.run(&pool).await?;
         Ok(Self { pool })
+    }
+
+    /// The message whose sent copy at `endpoint_id` has `native_id` among its
+    /// parts (plan 098), if any.
+    async fn part_message_id(
+        &self,
+        endpoint_id: EndpointId,
+        native_id: &str,
+    ) -> StorageResult<Option<MessageId>> {
+        let row = sqlx::query(
+            "SELECT message_id FROM message_copy_parts \
+             WHERE endpoint_id = ? AND platform_message_id = ?",
+        )
+        .bind(endpoint_id.to_string())
+        .bind(native_id)
+        .fetch_optional(&self.pool)
+        .await?;
+        row.map(|row| parse_message_id(row.get("message_id")))
+            .transpose()
     }
 
     /// Whether the database gives freed pages back to the operating system on
@@ -430,7 +449,14 @@ impl MessageStore for SqliteStorage {
         .bind(native_id)
         .fetch_optional(&self.pool)
         .await?;
-        Ok(row.is_some_and(|row| row.get::<i64, _>("sent") != 0))
+        if row.is_some_and(|row| row.get::<i64, _>("sent") != 0) {
+            return Ok(true);
+        }
+        // A part of a sent copy (plan 098) was sent too.
+        Ok(self
+            .part_message_id(endpoint_id, native_id)
+            .await?
+            .is_some())
     }
 
     async fn message_id_for_copy(
@@ -445,10 +471,12 @@ impl MessageStore for SqliteStorage {
         .bind(native_id)
         .fetch_optional(&self.pool)
         .await?;
-        row.map(|row| serde_json::from_str::<MessageCopy>(row.get("payload")))
-            .transpose()
-            .map(|copy| copy.map(|copy| copy.message_id))
-            .map_err(Into::into)
+        if let Some(row) = row {
+            let copy: MessageCopy = serde_json::from_str(row.get("payload"))?;
+            return Ok(Some(copy.message_id));
+        }
+        // A part of a copy (plan 098): a reply quoting a label message.
+        self.part_message_id(endpoint_id, native_id).await
     }
 
     async fn message_id_for_chat_copy(
@@ -468,10 +496,24 @@ impl MessageStore for SqliteStorage {
         .bind(chat_id)
         .fetch_optional(&self.pool)
         .await?;
-        row.map(|row| serde_json::from_str::<MessageCopy>(row.get("payload")))
+        if let Some(row) = row {
+            let copy: MessageCopy = serde_json::from_str(row.get("payload"))?;
+            return Ok(Some(copy.message_id));
+        }
+        // A part of a copy in that chat (plan 098).
+        let part = sqlx::query(
+            "SELECT p.message_id FROM message_copy_parts p JOIN endpoints e ON e.id = p.endpoint_id \
+             WHERE p.platform_message_id = ? \
+             AND json_extract(e.payload, '$.connector_id') = ? \
+             AND json_extract(e.payload, '$.chat_id') = ? LIMIT 1",
+        )
+        .bind(native_id)
+        .bind(&connector_id.0)
+        .bind(chat_id)
+        .fetch_optional(&self.pool)
+        .await?;
+        part.map(|row| parse_message_id(row.get("message_id")))
             .transpose()
-            .map(|copy| copy.map(|copy| copy.message_id))
-            .map_err(Into::into)
     }
 
     async fn copy_at_endpoint(
@@ -730,6 +772,7 @@ impl DispatchStore for SqliteStorage {
         &self,
         dispatch_id: DispatchId,
         native_id: String,
+        parts: Vec<String>,
     ) -> StorageResult<Vec<Dispatch>> {
         let mut transaction = self.pool.begin().await?;
         let row = sqlx::query("SELECT payload FROM dispatches WHERE id = ?")
@@ -748,7 +791,7 @@ impl DispatchStore for SqliteStorage {
             .bind(dispatch.id.to_string())
             .execute(&mut *transaction)
             .await?;
-        let Some(copy) = acknowledged_copy(&dispatch, &native_id) else {
+        let Some(copy) = acknowledged_copy(&dispatch, &native_id, parts) else {
             transaction.commit().await?;
             return Ok(Vec::new());
         };
@@ -767,6 +810,7 @@ impl DispatchStore for SqliteStorage {
         .bind(serde_json::to_string(&copy)?)
         .execute(&mut *transaction)
         .await?;
+        put_sqlite_parts(&mut transaction, &copy).await?;
 
         let rows = sqlx::query(
             "SELECT payload FROM dispatches WHERE state = 'blocked' AND waiting_for = ? AND target_endpoint = ?",
@@ -788,7 +832,7 @@ impl DispatchStore for SqliteStorage {
         let parent: Message = serde_json::from_str(parent_row.get("payload"))?;
         for row in rows {
             let mut blocked: Dispatch = serde_json::from_str(row.get("payload"))?;
-            release_blocked(&mut blocked, parent.clone(), native_id.clone());
+            release_blocked(&mut blocked, parent.clone(), &copy);
             sqlx::query(
                 "UPDATE dispatches SET waiting_for = ?, state = ?, payload = ? WHERE id = ?",
             )
@@ -1380,6 +1424,7 @@ fn parse_endpoint_id(value: &str) -> StorageResult<EndpointId> {
 }
 
 async fn put_sqlite_copy(pool: &SqlitePool, copy: MessageCopy, sent: bool) -> StorageResult<()> {
+    let mut transaction = pool.begin().await?;
     sqlx::query(
         "INSERT INTO message_copies (message_id, endpoint_id, platform_message_id, sent, payload)
          VALUES (?, ?, ?, ?, ?)
@@ -1393,8 +1438,32 @@ async fn put_sqlite_copy(pool: &SqlitePool, copy: MessageCopy, sent: bool) -> St
     .bind(&copy.native_id)
     .bind(i64::from(sent))
     .bind(serde_json::to_string(&copy)?)
-    .execute(pool)
+    .execute(&mut *transaction)
     .await?;
+    put_sqlite_parts(&mut transaction, &copy).await?;
+    transaction.commit().await?;
+    Ok(())
+}
+
+/// Index a sent copy's parts (plan 098), so a reply or a delete naming one
+/// resolves to its message.
+async fn put_sqlite_parts(
+    connection: &mut SqliteConnection,
+    copy: &MessageCopy,
+) -> StorageResult<()> {
+    for part in &copy.parts {
+        sqlx::query(
+            "INSERT INTO message_copy_parts (endpoint_id, platform_message_id, message_id)
+             VALUES (?, ?, ?)
+             ON CONFLICT(endpoint_id, platform_message_id) DO UPDATE SET
+               message_id = excluded.message_id",
+        )
+        .bind(copy.endpoint_id.to_string())
+        .bind(part)
+        .bind(copy.message_id.to_string())
+        .execute(&mut *connection)
+        .await?;
+    }
     Ok(())
 }
 

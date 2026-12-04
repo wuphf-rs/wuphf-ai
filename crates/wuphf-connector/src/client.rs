@@ -236,13 +236,7 @@ impl Client {
                 self.deliver(outbound, &dispatch_id, move || {
                     let sender = Arc::clone(sender);
                     let dispatch = dispatch.clone();
-                    async move {
-                        let Delivery {
-                            message_id,
-                            thread_id,
-                        } = sender.send_message(*dispatch).await?;
-                        Ok((message_id, thread_id))
-                    }
+                    async move { sender.send_message(*dispatch).await }
                 })
                 .await
             }
@@ -251,7 +245,7 @@ impl Client {
                 self.deliver(outbound, &dispatch_id, move || {
                     let sender = Arc::clone(sender);
                     let dispatch = dispatch.clone();
-                    async move { Ok((sender.edit_message(dispatch).await?, None)) }
+                    async move { Ok(Delivery::of(sender.edit_message(dispatch).await?)) }
                 })
                 .await
             }
@@ -260,7 +254,7 @@ impl Client {
                 self.deliver(outbound, &dispatch_id, move || {
                     let sender = Arc::clone(sender);
                     let dispatch = dispatch.clone();
-                    async move { Ok((sender.delete_message(dispatch).await?, None)) }
+                    async move { Ok(Delivery::of(sender.delete_message(dispatch).await?)) }
                 })
                 .await
             }
@@ -269,7 +263,7 @@ impl Client {
                 self.deliver(outbound, &dispatch_id, move || {
                     let sender = Arc::clone(sender);
                     let dispatch = dispatch.clone();
-                    async move { Ok((sender.retitle_thread(dispatch).await?, None)) }
+                    async move { Ok(Delivery::of(sender.retitle_thread(dispatch).await?)) }
                 })
                 .await
             }
@@ -278,7 +272,7 @@ impl Client {
                 self.deliver(outbound, &dispatch_id, move || {
                     let sender = Arc::clone(sender);
                     let dispatch = dispatch.clone();
-                    async move { Ok((sender.apply_reaction(dispatch).await?, None)) }
+                    async move { Ok(Delivery::of(sender.apply_reaction(dispatch).await?)) }
                 })
                 .await
             }
@@ -287,7 +281,7 @@ impl Client {
                 self.deliver(outbound, &dispatch_id, move || {
                     let sender = Arc::clone(sender);
                     let dispatch = dispatch.clone();
-                    async move { Ok((sender.ack_delivery(dispatch).await?, None)) }
+                    async move { Ok(Delivery::of(sender.ack_delivery(dispatch).await?)) }
                 })
                 .await
             }
@@ -296,7 +290,7 @@ impl Client {
                 self.deliver(outbound, &dispatch_id, move || {
                     let sender = Arc::clone(sender);
                     let dispatch = dispatch.clone();
-                    async move { Ok((sender.mark_seen(dispatch).await?, None)) }
+                    async move { Ok(Delivery::of(sender.mark_seen(dispatch).await?)) }
                 })
                 .await
             }
@@ -305,7 +299,7 @@ impl Client {
                 self.deliver(outbound, &dispatch_id, move || {
                     let sender = Arc::clone(sender);
                     let dispatch = dispatch.clone();
-                    async move { Ok((sender.mark_read(dispatch).await?, None)) }
+                    async move { Ok(Delivery::of(sender.mark_read(dispatch).await?)) }
                 })
                 .await
             }
@@ -314,7 +308,7 @@ impl Client {
                 self.deliver(outbound, &dispatch_id, move || {
                     let sender = Arc::clone(sender);
                     let dispatch = dispatch.clone();
-                    async move { Ok((sender.apply_chat_state(dispatch).await?, None)) }
+                    async move { Ok(Delivery::of(sender.apply_chat_state(dispatch).await?)) }
                 })
                 .await
             }
@@ -323,7 +317,7 @@ impl Client {
                 self.deliver(outbound, &dispatch_id, move || {
                     let sender = Arc::clone(sender);
                     let dispatch = dispatch.clone();
-                    async move { Ok((sender.open_panel(dispatch).await?, None)) }
+                    async move { Ok(Delivery::of(sender.open_panel(dispatch).await?)) }
                 })
                 .await
             }
@@ -332,7 +326,7 @@ impl Client {
                 self.deliver(outbound, &dispatch_id, move || {
                     let sender = Arc::clone(sender);
                     let dispatch = dispatch.clone();
-                    async move { Ok((sender.refuse_message(dispatch).await?, None)) }
+                    async move { Ok(Delivery::of(sender.refuse_message(dispatch).await?)) }
                 })
                 .await
             }
@@ -391,10 +385,14 @@ impl Client {
     ) -> Result<(), SessionError>
     where
         F: Fn() -> Fut,
-        Fut: Future<Output = Result<(String, Option<String>), Failure>>,
+        Fut: Future<Output = Result<Delivery, Failure>>,
     {
         match self.send_with_retry(dispatch_id, op).await {
-            Ok((message_id, thread_id)) => {
+            Ok(Delivery {
+                message_id,
+                thread_id,
+                parts,
+            }) => {
                 let acknowledgement = pb::ClientFrame {
                     body: Some(pb::client_frame::Body::Acknowledgement(
                         pb::Acknowledgement {
@@ -402,6 +400,7 @@ impl Client {
                             dispatch_id: dispatch_id.to_owned(),
                             platform_message_id: message_id.clone(),
                             thread_id,
+                            part_message_ids: parts,
                         },
                     )),
                 };
@@ -434,14 +433,10 @@ impl Client {
 
     /// Retry a transient dispatch op a bounded number of times before
     /// surfacing the failure to the caller.
-    async fn send_with_retry<F, Fut>(
-        &self,
-        dispatch_id: &str,
-        op: F,
-    ) -> Result<(String, Option<String>), Failure>
+    async fn send_with_retry<F, Fut>(&self, dispatch_id: &str, op: F) -> Result<Delivery, Failure>
     where
         F: Fn() -> Fut,
-        Fut: Future<Output = Result<(String, Option<String>), Failure>>,
+        Fut: Future<Output = Result<Delivery, Failure>>,
     {
         let mut last_failure = None;
         for attempt in 1..=MAX_SEND_ATTEMPTS {

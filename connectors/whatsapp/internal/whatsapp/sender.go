@@ -171,29 +171,38 @@ func (s Sender) SendMessage(ctx context.Context, dispatch *wuphfpb.MessageCreate
 		id, err := s.sendStickerPack(ctx, chat, dispatch, timer)
 		return id, "", err
 	}
+	// Who wrote it, when a group member did (plan 098).
+	label := render.SenderLabel(dispatch, true)
 	if len(dispatch.Attachments) > 1 {
-		id, err := s.sendAttachments(ctx, chat, dispatch, contextInfo, timer)
+		id, err := s.sendAttachments(ctx, chat, mode, dispatch, label, contextInfo, timer)
 		return id, "", err
 	}
+	text := labelledText(label, dispatch.GetText())
 	var message *waE2E.Message
+	labelSent := false
 	switch {
 	case len(dispatch.Attachments) > 0:
-		message, err = s.attachmentMessage(ctx, dispatch.Attachments[0], dispatch.GetText(), render.AsFile(dispatch.GetRendering(), dispatch.Attachments[0], s.settings().Rendering.AttachmentsAsFiles))
+		message, err = s.attachmentMessage(ctx, dispatch.Attachments[0], text, render.AsFile(dispatch.GetRendering(), dispatch.Attachments[0], s.settings().Rendering.AttachmentsAsFiles))
 		if err != nil {
 			return "", "", err
 		}
-	case textExceedsLimit(dispatch.GetText(), render.MaxMessageLength(dispatch.GetRendering(), s.settings().Rendering.MaxMessageLength)):
-		message, err = s.textFileMessage(ctx, dispatch.GetText())
+		contextInfo, labelSent, err = s.labelFirst(ctx, chat, mode, message, label, dispatch.GetText(), contextInfo, timer)
+		if err != nil {
+			return "", "", err
+		}
+	case textExceedsLimit(text, render.MaxMessageLength(dispatch.GetRendering(), s.settings().Rendering.MaxMessageLength)):
+		// The file holds the text; its caption names the sender.
+		message, err = s.textFileMessage(ctx, dispatch.GetText(), labelledText(label, ""))
 		if err != nil {
 			return "", "", err
 		}
 	default:
-		message = textMessage(dispatch.GetText())
+		message = textMessage(text)
 	}
 	message = withDisappearing(withContext(message, contextInfo), timer)
 	response, err := s.client.SendMessage(ctx, chat, message)
 	if err != nil {
-		return "", "", fmt.Errorf("send WhatsApp message: %w", err)
+		return "", "", afterLabel(fmt.Errorf("send WhatsApp message: %w", err), labelSent)
 	}
 	return string(response.ID), "", nil
 }
@@ -201,10 +210,11 @@ func (s Sender) SendMessage(ctx context.Context, dispatch *wuphfpb.MessageCreate
 // sendAttachments delivers a multi-attachment dispatch. WhatsApp carries one
 // media per message and whatsmeow exposes no album primitive, so the group goes
 // out as consecutive messages: the first carries the dispatch text as its
-// caption and the quoted context, the rest are bare media. Every one carries
-// the chat's disappearing timer. The first message's
-// id is returned as the copy, so replies and edits against this message resolve
-// to the head of the group.
+// caption under the sender label (plan 098) and the quoted context, the rest
+// are bare media. A first medium that takes no caption follows a label
+// message instead. Every one carries the chat's disappearing timer. The first
+// medium's id is returned as the copy, so replies and edits against this
+// message resolve to the head of the group.
 //
 // A failure partway through is reported as permanent. The earlier messages are
 // already delivered and cannot be recalled, so letting the core redeliver would
@@ -213,28 +223,39 @@ func (s Sender) SendMessage(ctx context.Context, dispatch *wuphfpb.MessageCreate
 func (s Sender) sendAttachments(
 	ctx context.Context,
 	chat types.JID,
+	mode types.AddressingMode,
 	dispatch *wuphfpb.MessageCreateDispatch,
+	label string,
 	contextInfo *waE2E.ContextInfo,
 	timer *wuphfpb.DisappearingTimer,
 ) (string, error) {
 	var first string
+	sent := 0
 	for i, attachment := range dispatch.Attachments {
 		caption := ""
 		if i == 0 {
-			caption = dispatch.GetText()
+			caption = labelledText(label, dispatch.GetText())
 		}
 		message, err := s.attachmentMessage(ctx, attachment, caption, render.AsFile(dispatch.GetRendering(), attachment, s.settings().Rendering.AttachmentsAsFiles))
 		if err != nil {
-			return "", attachmentGroupError(err, i)
+			return "", attachmentGroupError(err, i, sent)
 		}
 		if i == 0 {
-			message = withContext(message, contextInfo)
+			quote, labelSent, err := s.labelFirst(ctx, chat, mode, message, label, dispatch.GetText(), contextInfo, timer)
+			if err != nil {
+				return "", err
+			}
+			if labelSent {
+				sent++
+			}
+			message = withContext(message, quote)
 		}
 		message = withDisappearing(message, timer)
 		response, err := s.client.SendMessage(ctx, chat, message)
 		if err != nil {
-			return "", attachmentGroupError(fmt.Errorf("send WhatsApp message: %w", err), i)
+			return "", attachmentGroupError(fmt.Errorf("send WhatsApp message: %w", err), i, sent)
 		}
+		sent++
 		if i == 0 {
 			first = string(response.ID)
 		}
@@ -244,15 +265,16 @@ func (s Sender) sendAttachments(
 
 // attachmentGroupError marks a failure that leaves a partly-sent attachment
 // group permanent, so the dispatch is dead-lettered rather than redelivered
-// into duplicates. A failure on the first attachment has sent nothing yet and
-// keeps whatever retry semantics the underlying error carries.
-func attachmentGroupError(err error, index int) error {
-	if index == 0 {
+// into duplicates. A failure before anything was sent (sent messages, a label
+// message included) keeps whatever retry semantics the underlying error
+// carries.
+func attachmentGroupError(err error, index, sent int) error {
+	if sent == 0 {
 		return err
 	}
 	return coreclient.Permanent(fmt.Errorf(
-		"attachment %d of a multi-attachment message failed after %d were sent: %w",
-		index+1, index, err,
+		"attachment %d of a multi-attachment message failed after %d messages were sent: %w",
+		index+1, sent, err,
 	))
 }
 
@@ -267,7 +289,9 @@ func (s Sender) EditMessage(ctx context.Context, dispatch *wuphfpb.MessageEditDi
 	if isStatusBroadcast(chat) {
 		return "", refuseStatusPost("edit on")
 	}
-	edit := s.client.BuildEdit(chat, types.MessageID(dispatch.GetTargetPlatformMessageId()), textMessage(dispatch.GetText()))
+	// The edited text keeps its sender label (plan 098).
+	text := labelledText(render.SenderLabel(dispatch, true), dispatch.GetText())
+	edit := s.client.BuildEdit(chat, types.MessageID(dispatch.GetTargetPlatformMessageId()), textMessage(text))
 	if _, err := s.client.SendMessage(ctx, chat, edit); err != nil {
 		return "", fmt.Errorf("edit WhatsApp message: %w", err)
 	}
@@ -276,15 +300,19 @@ func (s Sender) EditMessage(ctx context.Context, dispatch *wuphfpb.MessageEditDi
 
 // DeleteMessage revokes an already-delivered copy. WhatsApp keeps the original
 // message id after a revoke, so the target id is returned unchanged for the
-// acknowledgement. The empty sender JID revokes our own (bridge-authored) copy.
+// acknowledgement. The empty sender JID revokes our own (bridge-authored) copy,
+// and its parts (plan 098: a sender label message) with it.
 func (s Sender) DeleteMessage(ctx context.Context, dispatch *wuphfpb.MessageDeleteDispatch) (string, error) {
 	chat, _, err := s.target(ctx, dispatch.GetTargetChatId())
 	if err != nil {
 		return "", err
 	}
-	revoke := s.client.BuildRevoke(chat, types.EmptyJID, types.MessageID(dispatch.GetTargetPlatformMessageId()))
-	if _, err := s.client.SendMessage(ctx, chat, revoke); err != nil {
-		return "", fmt.Errorf("delete WhatsApp message: %w", err)
+	ids := append([]string{dispatch.GetTargetPlatformMessageId()}, dispatch.GetTargetPartMessageIds()...)
+	for _, id := range ids {
+		revoke := s.client.BuildRevoke(chat, types.EmptyJID, types.MessageID(id))
+		if _, err := s.client.SendMessage(ctx, chat, revoke); err != nil {
+			return "", fmt.Errorf("delete WhatsApp message: %w", err)
+		}
 	}
 	return dispatch.GetTargetPlatformMessageId(), nil
 }
@@ -656,13 +684,15 @@ func textExceedsLimit(text string, limit uint32) bool {
 }
 
 // textFileMessage delivers an over-length message as a plain-text document so
-// the platform's per-message length cap does not truncate or reject it.
-func (s Sender) textFileMessage(ctx context.Context, text string) (*waE2E.Message, error) {
+// the platform's per-message length cap does not truncate or reject it. The
+// caption, when set, names the sender (plan 098).
+func (s Sender) textFileMessage(ctx context.Context, text, caption string) (*waE2E.Message, error) {
 	uploaded, err := s.uploadMedia(ctx, []byte(text), whatsmeow.MediaDocument)
 	if err != nil {
 		return nil, fmt.Errorf("upload WhatsApp text file: %w", err)
 	}
 	return &waE2E.Message{DocumentMessage: &waE2E.DocumentMessage{
+		Caption:       optionalProtoString(caption),
 		Mimetype:      optionalProtoString("text/plain"),
 		FileName:      optionalProtoString("message.txt"),
 		URL:           &uploaded.URL,

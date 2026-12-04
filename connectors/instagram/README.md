@@ -21,6 +21,9 @@ Implemented:
 - outbound text (with reply target), edits, unsends and the owner's reactions
   (anyone else's are not set on the owner's account) over Instagram's graphql API, resolving the canonical message id from the send
   response
+- sender labels (plan 098): a group member's text from another platform, and
+  its edits, start with `🗣️: Alice` and a blank line; the owner's own carry
+  none, as this account is the owner's
 - offline catch-up: the stream position is saved to `state_file`, and a
   restart resumes from it, replaying what was missed
 

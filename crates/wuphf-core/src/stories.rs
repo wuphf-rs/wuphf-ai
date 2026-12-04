@@ -123,6 +123,7 @@ where
                 Action::Delete {
                     message_id: id,
                     native_id: copy.native_id,
+                    parts: copy.parts,
                 },
                 None,
             ));

@@ -175,6 +175,7 @@ async fn mirror_dispatch_requests_thread_provisioning_then_persists_mapping() {
 
     core.acknowledge_dispatch(DispatchAck {
         unchanged: false,
+        parts: Vec::new(),
         dispatch_id: dispatch.id,
         native_id: "tg-1".into(),
         thread_id: Some("777".into()),
@@ -219,6 +220,7 @@ async fn source_rename_retitles_the_provisioned_mirror_thread() {
         .unwrap();
     core.acknowledge_dispatch(DispatchAck {
         unchanged: false,
+        parts: Vec::new(),
         dispatch_id: first.dispatches()[0].id,
         native_id: "tg-1".into(),
         thread_id: Some("777".into()),
@@ -266,6 +268,7 @@ async fn first_title_retitles_a_thread_provisioned_without_one() {
     let first = core.ingest(untitled).await.unwrap();
     core.acknowledge_dispatch(DispatchAck {
         unchanged: false,
+        parts: Vec::new(),
         dispatch_id: first.dispatches()[0].id,
         native_id: "tg-1".into(),
         thread_id: Some("777".into()),
@@ -319,6 +322,7 @@ async fn concurrent_messages_provision_one_thread_and_replay_the_rest() {
     let replayed = core
         .acknowledge_dispatch(DispatchAck {
             unchanged: false,
+            parts: Vec::new(),
             dispatch_id: dispatches[0].id,
             native_id: "tg-1".into(),
             thread_id: Some("777".into()),
@@ -377,6 +381,7 @@ async fn restart_replays_stash_when_provisioning_settled_while_down() {
     let replayed = core
         .acknowledge_dispatch(DispatchAck {
             unchanged: false,
+            parts: Vec::new(),
             dispatch_id: provisioning_id,
             native_id: "tg-1".into(),
             thread_id: Some("777".into()),
@@ -620,6 +625,7 @@ async fn migrated_address_resolves_to_the_same_endpoint() {
     // being held for provisioning.
     core.acknowledge_dispatch(DispatchAck {
         unchanged: false,
+        parts: Vec::new(),
         dispatch_id: dispatches[0].id,
         native_id: "tg-1".into(),
         thread_id: Some("777".into()),
@@ -806,6 +812,7 @@ async fn edit_before_delivery_blocks_then_releases_with_native_id() {
     let released = core
         .acknowledge_dispatch(DispatchAck {
             unchanged: false,
+            parts: Vec::new(),
             dispatch_id: create_dispatch.id,
             native_id: "tg-1".into(),
             thread_id: None,
@@ -940,6 +947,7 @@ async fn reaction_before_delivery_blocks_then_releases_with_native_id() {
     let released = core
         .acknowledge_dispatch(DispatchAck {
             unchanged: false,
+            parts: Vec::new(),
             dispatch_id: create_dispatch.id,
             native_id: "tg-1".into(),
             thread_id: None,
@@ -973,6 +981,7 @@ async fn acknowledging_a_mirror_create_emits_a_delivery_ack_to_the_origin() {
     let released = core
         .acknowledge_dispatch(DispatchAck {
             unchanged: false,
+            parts: Vec::new(),
             dispatch_id: dispatches[0].id,
             native_id: "tg-1".into(),
             thread_id: None,
@@ -1215,6 +1224,7 @@ async fn owner_message_echo_is_suppressed_after_acknowledgement() {
     assert!(outcome.mirrored.is_empty());
     core.acknowledge_dispatch(DispatchAck {
         unchanged: false,
+        parts: Vec::new(),
         dispatch_id: outcome.direct.id,
         native_id: "wa-raw-1".into(),
         thread_id: None,
@@ -1257,6 +1267,7 @@ async fn owner_message_to_a_routed_chat_fans_out_to_the_other_side() {
     // The echo stays suppressed on the routed path too.
     core.acknowledge_dispatch(DispatchAck {
         unchanged: false,
+        parts: Vec::new(),
         dispatch_id: outcome.direct.id,
         native_id: "wa-raw-2".into(),
         thread_id: None,
@@ -1568,6 +1579,7 @@ async fn a_form_learned_after_the_chat_is_routed_joins_the_same_conversation() {
         .unwrap();
     core.acknowledge_dispatch(DispatchAck {
         unchanged: false,
+        parts: Vec::new(),
         dispatch_id: first.dispatches()[0].id,
         native_id: "tg-1".into(),
         thread_id: Some("777".into()),
@@ -1712,6 +1724,7 @@ async fn a_quote_of_a_received_copy_is_not_attributed_to_the_bridge() {
         .unwrap();
     core.acknowledge_dispatch(DispatchAck {
         unchanged: false,
+        parts: Vec::new(),
         dispatch_id: inbound.dispatches()[0].id,
         native_id: "tg-1".into(),
         thread_id: None,
@@ -1756,6 +1769,7 @@ async fn a_quote_of_a_bridge_sent_copy_is_attributed_to_the_bridge() {
         .unwrap();
     core.acknowledge_dispatch(DispatchAck {
         unchanged: false,
+        parts: Vec::new(),
         dispatch_id: inbound.dispatches()[0].id,
         native_id: "wa-1".into(),
         thread_id: None,
@@ -2153,6 +2167,7 @@ async fn each_operation_reads_routing_once() {
     let before = reads.load(Ordering::SeqCst);
     core.acknowledge_dispatch(DispatchAck {
         unchanged: false,
+        parts: Vec::new(),
         dispatch_id: routed.dispatches()[0].id,
         native_id: "tg-1".into(),
         thread_id: Some("777".into()),
@@ -2607,6 +2622,7 @@ async fn provision_mirror(core: &Core<InMemoryStorage>) -> EndpointId {
     let released = core
         .acknowledge_dispatch(DispatchAck {
             unchanged: false,
+            parts: Vec::new(),
             dispatch_id: card.id,
             native_id: "tg-card".into(),
             thread_id: Some("777".into()),
@@ -2620,6 +2636,7 @@ async fn provision_mirror(core: &Core<InMemoryStorage>) -> EndpointId {
         .clone();
     core.acknowledge_dispatch(DispatchAck {
         unchanged: false,
+        parts: Vec::new(),
         dispatch_id: message.id,
         native_id: "tg-1".into(),
         thread_id: None,
@@ -2993,6 +3010,7 @@ async fn a_new_mirror_topic_starts_with_an_info_card() {
     let released = core
         .acknowledge_dispatch(DispatchAck {
             unchanged: false,
+            parts: Vec::new(),
             dispatch_id: card.id,
             native_id: "tg-card".into(),
             thread_id: Some("777".into()),
@@ -3030,6 +3048,7 @@ async fn one_card_per_conversation() {
     assert!(message.to.create_thread.is_some());
     core.acknowledge_dispatch(DispatchAck {
         unchanged: false,
+        parts: Vec::new(),
         dispatch_id: message.id,
         native_id: "tg-1".into(),
         thread_id: Some("777".into()),
@@ -3070,6 +3089,7 @@ async fn a_note_records_no_copy() {
     let released = core
         .acknowledge_dispatch(DispatchAck {
             unchanged: false,
+            parts: Vec::new(),
             dispatch_id: note.id,
             native_id: "tg-note".into(),
             thread_id: None,
@@ -3229,6 +3249,7 @@ async fn provision_group(
     let released = core
         .acknowledge_dispatch(DispatchAck {
             unchanged: false,
+            parts: Vec::new(),
             dispatch_id: card.id,
             native_id: format!("{group}-card"),
             thread_id: Some(thread.into()),
@@ -3242,6 +3263,7 @@ async fn provision_group(
         .clone();
     core.acknowledge_dispatch(DispatchAck {
         unchanged: false,
+        parts: Vec::new(),
         dispatch_id: message.id,
         native_id: format!("{group}-tg-1"),
         thread_id: None,
@@ -4107,6 +4129,7 @@ async fn a_paused_target_holds_the_thread_creation_and_stashes_the_rest() {
     let replayed = core
         .acknowledge_dispatch(DispatchAck {
             unchanged: false,
+            parts: Vec::new(),
             dispatch_id: card.id,
             native_id: "tg-card".into(),
             thread_id: Some("777".into()),
@@ -4178,6 +4201,7 @@ async fn a_back_pause_holds_replies_but_not_the_mirror() {
     );
     core.acknowledge_dispatch(DispatchAck {
         unchanged: false,
+        parts: Vec::new(),
         dispatch_id: dispatches[0].id,
         native_id: "tg-card".into(),
         thread_id: Some("777".into()),
@@ -4417,6 +4441,7 @@ async fn a_blocked_owner_reaction_gets_its_author_on_release() {
     let released = core
         .acknowledge_dispatch(DispatchAck {
             unchanged: false,
+            parts: Vec::new(),
             dispatch_id: create.id,
             native_id: "wa-5".into(),
             thread_id: None,
@@ -4632,6 +4657,7 @@ async fn an_acknowledged_reply_reaction_marks_the_reply_delivered() {
     let follow_ups = core
         .acknowledge_dispatch(DispatchAck {
             unchanged: false,
+            parts: Vec::new(),
             dispatch_id: reaction,
             native_id: "wa-1".into(),
             thread_id: None,
@@ -4754,6 +4780,7 @@ async fn provisioned_mirror(config: RoutingConfig) -> Core<InMemoryStorage> {
     );
     core.acknowledge_dispatch(DispatchAck {
         unchanged: false,
+        parts: Vec::new(),
         dispatch_id: dispatches[0].id,
         native_id: "tg-card".into(),
         thread_id: Some("777".into()),
@@ -4823,6 +4850,7 @@ async fn a_message_into_a_receive_only_chat_is_refused_with_a_note() {
     let refusal = &dispatches[0];
     core.acknowledge_dispatch(DispatchAck {
         unchanged: false,
+        parts: Vec::new(),
         dispatch_id: refusal.id,
         native_id: "tg-9".into(),
         thread_id: None,
@@ -4929,6 +4957,7 @@ async fn mirror_delete(keep: bool) -> Vec<Dispatch> {
     );
     core.acknowledge_dispatch(DispatchAck {
         unchanged: false,
+        parts: Vec::new(),
         dispatch_id: dispatches[0].id,
         native_id: "wa-9".into(),
         thread_id: None,
@@ -5013,6 +5042,7 @@ async fn mirror_into_topic(
     let replayed = core
         .acknowledge_dispatch(DispatchAck {
             unchanged: false,
+            parts: Vec::new(),
             dispatch_id: dispatches[0].id,
             native_id: format!("card-{thread}"),
             thread_id: Some(thread.into()),
@@ -5025,6 +5055,7 @@ async fn mirror_into_topic(
         .expect("the message replays once the topic exists");
     core.acknowledge_dispatch(DispatchAck {
         unchanged: false,
+        parts: Vec::new(),
         dispatch_id: send.id,
         native_id: tg_native.into(),
         thread_id: None,
@@ -5314,6 +5345,7 @@ async fn status_replying_to_a_message_opens_its_preview_then_posts_it() {
     let after = core
         .acknowledge_dispatch(DispatchAck {
             unchanged: false,
+            parts: Vec::new(),
             dispatch_id: posted[0].id,
             native_id: "wa-posted".into(),
             thread_id: None,
@@ -5599,6 +5631,7 @@ async fn post_then_edit(core: &Core<InMemoryStorage>, thread: &str) -> Vec<Dispa
     assert!(matches!(posted[0].action, Action::Post { .. }));
     core.acknowledge_dispatch(DispatchAck {
         unchanged: false,
+        parts: Vec::new(),
         dispatch_id: posted[0].id,
         native_id: "wa-posted".into(),
         thread_id: None,
@@ -6118,6 +6151,7 @@ async fn provision_topic(core: &Core<InMemoryStorage>, chat: &str, thread: &str)
         .unwrap();
     core.acknowledge_dispatch(DispatchAck {
         unchanged: false,
+        parts: Vec::new(),
         dispatch_id: first.dispatches()[0].id,
         native_id: format!("tg-card-{chat}"),
         thread_id: Some(thread.into()),
@@ -6467,6 +6501,7 @@ async fn mirror_opens_a_topic_with_the_card_and_the_change() {
     let released = core
         .acknowledge_dispatch(DispatchAck {
             unchanged: false,
+            parts: Vec::new(),
             dispatch_id: card.id,
             native_id: "tg-card".into(),
             thread_id: Some("900".into()),
@@ -6540,6 +6575,7 @@ async fn resync_core() -> Core<InMemoryStorage> {
             .clone();
         core.acknowledge_dispatch(DispatchAck {
             unchanged: false,
+            parts: Vec::new(),
             dispatch_id: card.id,
             native_id: format!("tg-card-{thread}"),
             thread_id: Some(thread.into()),
@@ -6648,6 +6684,7 @@ async fn resync_says_so_when_the_topic_already_had_its_name() {
                 native_id: "777".into(),
                 thread_id: None,
                 unchanged,
+                parts: Vec::new(),
             })
             .await
             .unwrap();
@@ -6677,6 +6714,7 @@ async fn resync_says_so_when_no_name_is_known() {
         native_id: "tg-card".into(),
         thread_id: Some("778".into()),
         unchanged: false,
+        parts: Vec::new(),
     })
     .await
     .unwrap();
@@ -6740,6 +6778,7 @@ async fn ring_into_new_topic(core: &Core<InMemoryStorage>, call_id: &str, tg_nat
     let replayed = core
         .acknowledge_dispatch(DispatchAck {
             unchanged: false,
+            parts: Vec::new(),
             dispatch_id: card.id,
             native_id: "tg-card".into(),
             thread_id: Some(CALLS_THREAD.into()),
@@ -6757,6 +6796,7 @@ async fn ring_into_new_topic(core: &Core<InMemoryStorage>, call_id: &str, tg_nat
     );
     core.acknowledge_dispatch(DispatchAck {
         unchanged: false,
+        parts: Vec::new(),
         dispatch_id: ring.id,
         native_id: tg_native.into(),
         thread_id: None,
@@ -6824,6 +6864,7 @@ async fn ring_into_existing(core: &Core<InMemoryStorage>, call_id: &str) {
     );
     core.acknowledge_dispatch(DispatchAck {
         unchanged: false,
+        parts: Vec::new(),
         dispatch_id: dispatches[0].id,
         native_id: format!("tg-{call_id}"),
         thread_id: None,
@@ -6921,4 +6962,171 @@ async fn a_rule_that_leaves_the_calls_chat_out_posts_no_call() {
         report_call(&core, "c1", wuphf_model::CallPhase::Ringing).await,
         IngestOutcome::Ignored(IgnoreReason::Unmatched)
     );
+}
+
+// Plan 098: who wrote a message decides its sender label; a copy's parts.
+
+/// A message in the direct rule's Telegram topic, by the account `author`
+/// (as `owner_ids` name accounts), in a group: it carries a participant.
+fn telegram_group_message(native_id: &str, author: &str) -> Event {
+    let mut event = event_in(TELEGRAM, "-100123", Some("12"), native_id, None);
+    if let EventKind::NewMessage(message) = &mut event.payload {
+        message.author_id = format!("telegram:user:{author}");
+        message.participant = Some(format!("telegram:user:{author}"));
+        message.author_account = Some(author.into());
+    }
+    event
+}
+
+/// The message a routed create sends.
+fn sent_message(dispatch: &Dispatch) -> &wuphf_model::Message {
+    match &dispatch.action {
+        Action::Send { message, .. } => message,
+        other => panic!("expected a send, got {other:?}"),
+    }
+}
+
+#[tokio::test]
+async fn the_owners_message_is_by_owner_and_a_members_is_not() {
+    let core = core_with_owner(vec![direct_rule()]);
+    // A message the source has not seen yet routes to the other side once
+    // the WhatsApp end exists.
+    core.ingest(event(WHATSAPP, "12345@s.whatsapp.net", "wa-1", None))
+        .await
+        .unwrap();
+
+    let (owners, _) = routed(
+        core.ingest(telegram_group_message("tg-1", OWNER))
+            .await
+            .unwrap(),
+    );
+    let (members, _) = routed(
+        core.ingest(telegram_group_message("tg-2", "424242"))
+            .await
+            .unwrap(),
+    );
+
+    assert!(sent_message(&owners[0]).by_owner);
+    assert!(!sent_message(&members[0]).by_owner);
+    // Stored with the message, so its edit carries the same decision.
+    core.acknowledge_dispatch(DispatchAck {
+        dispatch_id: owners[0].id,
+        native_id: "wa-copy".into(),
+        thread_id: None,
+        unchanged: false,
+        parts: Vec::new(),
+    })
+    .await
+    .unwrap();
+    let (edits, _) = routed(
+        core.ingest(edit_event(
+            TELEGRAM,
+            "-100123",
+            Some("12"),
+            "tg-1",
+            Some("edited"),
+        ))
+        .await
+        .unwrap(),
+    );
+    let Action::Edit { message, .. } = &edits[0].action else {
+        panic!("an edit routes as an edit");
+    };
+    assert!(message.by_owner);
+}
+
+#[tokio::test]
+async fn a_copys_parts_resolve_replies_echoes_and_go_with_its_delete() {
+    let core = core(vec![direct_rule()]);
+    let (dispatches, _) = routed(
+        core.ingest(event(WHATSAPP, "12345@s.whatsapp.net", "wa-1", None))
+            .await
+            .unwrap(),
+    );
+    let message_id = sent_message(&dispatches[0]).id;
+    core.acknowledge_dispatch(DispatchAck {
+        dispatch_id: dispatches[0].id,
+        native_id: "tg-sticker".into(),
+        thread_id: None,
+        unchanged: false,
+        parts: vec!["tg-label".into()],
+    })
+    .await
+    .unwrap();
+
+    // The label message is the bridge's own: its echo is no new message.
+    assert_eq!(
+        core.ingest(event_in(TELEGRAM, "-100123", Some("12"), "tg-label", None))
+            .await
+            .unwrap(),
+        IngestOutcome::Ignored(IgnoreReason::SentMessageEcho)
+    );
+    // A reply quoting the label message quotes the message.
+    let (replies, _) = routed(
+        core.ingest(event_in(
+            TELEGRAM,
+            "-100123",
+            Some("12"),
+            "tg-reply",
+            Some("tg-label"),
+        ))
+        .await
+        .unwrap(),
+    );
+    assert_eq!(sent_message(&replies[0]).reply_to, Some(message_id));
+    // Deleting the message deletes the copy and its label.
+    let delete = Event {
+        source: SourceAddress {
+            connector_id: ConnectorId(WHATSAPP.into()),
+            address: ChatAddress::new("12345@s.whatsapp.net", None),
+            chat_title: None,
+        },
+        payload: EventKind::Delete {
+            native_id: "wa-1".into(),
+        },
+    };
+    let (deletes, _) = routed(core.ingest(delete).await.unwrap());
+    assert!(matches!(
+        &deletes[0].action,
+        Action::Delete { native_id, parts, .. }
+            if native_id == "tg-sticker" && *parts == ["tg-label".to_owned()]
+    ));
+}
+
+#[tokio::test]
+async fn a_delete_blocked_on_its_copy_is_released_with_the_parts() {
+    let core = core(vec![direct_rule()]);
+    let (dispatches, _) = routed(
+        core.ingest(event(WHATSAPP, "12345@s.whatsapp.net", "wa-1", None))
+            .await
+            .unwrap(),
+    );
+    let delete = Event {
+        source: SourceAddress {
+            connector_id: ConnectorId(WHATSAPP.into()),
+            address: ChatAddress::new("12345@s.whatsapp.net", None),
+            chat_title: None,
+        },
+        payload: EventKind::Delete {
+            native_id: "wa-1".into(),
+        },
+    };
+    let (_, blocked) = routed(core.ingest(delete).await.unwrap());
+    assert_eq!(blocked, 1);
+
+    let released = core
+        .acknowledge_dispatch(DispatchAck {
+            dispatch_id: dispatches[0].id,
+            native_id: "tg-sticker".into(),
+            thread_id: None,
+            unchanged: false,
+            parts: vec!["tg-label".into()],
+        })
+        .await
+        .unwrap();
+    assert!(released.iter().any(|dispatch| matches!(
+        &dispatch.action,
+        Action::Delete { native_id, parts, .. }
+            if native_id == "tg-sticker" && *parts == ["tg-label".to_owned()]
+    )));
 }

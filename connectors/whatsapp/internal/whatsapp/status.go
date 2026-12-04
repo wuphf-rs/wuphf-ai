@@ -107,11 +107,11 @@ func (s Sender) postStatus(ctx context.Context, dispatch *wuphfpb.MessageCreateD
 		}
 		message, err := s.attachmentMessage(ctx, attachment, caption, false)
 		if err != nil {
-			return "", attachmentGroupError(err, index)
+			return "", attachmentGroupError(err, index, index)
 		}
 		response, err := s.client.SendMessage(ctx, chat, message)
 		if err != nil {
-			return "", attachmentGroupError(fmt.Errorf("post WhatsApp media status: %w", err), index)
+			return "", attachmentGroupError(fmt.Errorf("post WhatsApp media status: %w", err), index, index)
 		}
 		if index == 0 {
 			first = string(response.ID)

@@ -206,6 +206,11 @@ message Acknowledgement {
   // The dispatch changed nothing: the target already was so (plan 091: a
   // rename to the topic's current title). Still a success.
   bool unchanged = 4;
+  // Native messages sent for this dispatch besides `platform_message_id`
+  // (plan 098: the label message a sticker or voice note replies to). The
+  // core records them with the copy: a reply quoting one resolves to it, and
+  // a delete of the copy names them.
+  repeated string part_message_ids = 5;
 }
 
 // A dispatch that can never succeed (e.g. an invalid target peer). The

@@ -26,6 +26,7 @@ where
                 message_id,
                 endpoint_id: target_endpoint,
                 native_id: native_id.into(),
+                parts: Vec::new(),
             })
             .await?;
         Ok(())
@@ -45,7 +46,11 @@ where
         let unchanged = acknowledgement.unchanged;
         let mut dispatches = self
             .storage
-            .acknowledge_dispatch(acknowledgement.dispatch_id, acknowledgement.native_id)
+            .acknowledge_dispatch(
+                acknowledgement.dispatch_id,
+                acknowledgement.native_id,
+                acknowledgement.parts,
+            )
             .await?;
         if let Some(dispatch) = dispatch {
             if let Some(note) = self.resync_settled(&routing, &dispatch, unchanged).await? {

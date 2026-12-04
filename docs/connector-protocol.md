@@ -39,6 +39,10 @@ connection dies silently; the SDKs keep retrying with backoff until then.
 - `MessageCreateEvent` — raw `chat_id`, optional `thread_id`/`chat_title`,
   `platform_message_id`, `sender`, optional `participant`/`sender_name`,
   text/attachments, optional native `reply_to_platform_message_id`.
+  `participant` is set on a message one member of a group wrote, so its
+  copies name the author (plan 098): WhatsApp groups, Telegram basic groups
+  and supergroups (a member writing as a channel included). A direct chat's
+  message and a channel's post carry none.
   `sender_account` names the sender as the connector's `owner_ids` name
   accounts, when that differs from `sender` (Telegram: the plain user id).
   The owner's reply whose whole text is one emoji is their reaction on the
@@ -171,7 +175,13 @@ connection dies silently; the SDKs keep retrying with backoff until then.
   end with no outcome as missed. Leave out calls the account placed itself.
 - `Acknowledgement` — echoes the `dispatch_id`, supplies the resulting native
   `platform_message_id`, and sets `thread_id` only when the dispatch provisioned
-  a new thread.
+  a new thread. `part_message_ids` (plan 098) are the other native messages
+  the send made for the same copy: the label message a WhatsApp sticker
+  replies to, Telegram's sticker label. The core records them with the copy,
+  so a reply quoting one resolves to the message, its echo is ignored, and a
+  delete of the copy names them. Go connectors report one with
+  `coreclient.RecordPart(ctx, id)` on the context their send was given; Rust
+  connectors return them in `Delivery::parts`.
 - `IdentityMigrated` — old/new chat (and optional thread) ids when a platform
   changes a live conversation's address (e.g. WhatsApp phone-to-LID). The new
   address becomes canonical; both stay resolvable.
@@ -222,8 +232,18 @@ connection dies silently; the SDKs keep retrying with backoff until then.
   being in another of its topics, which Telegram quotes as a message from
   elsewhere (`reply_to_peer_id` and `top_msg_id`) so the copy stays in its
   topic.
+  `by_owner` (plan 098) says the author is one of the owner's accounts
+  (`owner_ids` on the source connector). With `participant` set, a copy names
+  its sender (`🗣️: name`, the name falling back to the participant id), and a
+  note or a post never does. A connector whose own account is the owner's
+  (WhatsApp, Instagram) leaves the owner's copies unlabelled, since they
+  already come from the owner there; Telegram labels them, its session not
+  being assumed to be the owner's account. The Go connectors share the rule
+  as `rendering.SenderLabel`, the Rust ones as `wuphf_connector::sender_label`.
 - `MessageEditDispatch` / `MessageDeleteDispatch` — the target copy's native
-  id.
+  id. An edit carries the author as the create did (`participant`,
+  `sender_name`, `by_owner`) and re-renders the label by the same rule. A
+  delete lists the copy's `target_part_message_ids`, revoked with it.
 - `MarkReadDispatch` (plan 087 phase 4b) — mark the target chat read up to
   its newest message: the core sends it ahead of the owner's send into a
   chat whose `[chats]` blocks say `mark_read = ["on_send"]`, and on a

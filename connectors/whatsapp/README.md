@@ -23,6 +23,10 @@ Implemented:
   messages, the text on the first), stickers carrying `[sticker_metadata]`
   (animated ones from other platforms converted through the core's
   `media.convert`), replies quoting the real author, edits and deletes
+- sender labels (plan 098): a group member's message from another platform
+  names its author above the text or caption (`*🗣️: Alice*`); a sticker or
+  audio follows a short label message it replies to, deleted with it. The
+  owner's own messages carry none, as this account is the owner's
 - WhatsApp group participant normalization, and phone-to-LID identity
   migration reported to the core so both addresses resolve to one
   conversation
