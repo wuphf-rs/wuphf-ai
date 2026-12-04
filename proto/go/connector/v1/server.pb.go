@@ -192,9 +192,13 @@ type ReplyContext struct {
 	// when false. Platforms that address a quote by author, as WhatsApp does,
 	// attribute it to the wrong person without this.
 	AuthoredByBridge bool `protobuf:"varint,7,opt,name=authored_by_bridge,json=authoredByBridge,proto3" json:"authored_by_bridge,omitempty"`
-	// The chat the quoted copy lives in at this platform, when it is not the
-	// target chat (plan 083: a group message quoted in a member's DM, a story
-	// quoted in its poster's chat). WhatsApp puts it in ContextInfo.remoteJid.
+	// The chat the quoted copy lives in at this platform, when the copy is not
+	// at the target endpoint (plan 083: a group message quoted in a member's DM,
+	// a story quoted in its poster's chat). WhatsApp puts it in
+	// ContextInfo.remoteJid. It may be the target chat itself, the copy being in
+	// another of its topics: Telegram then quotes it as a message from elsewhere
+	// (reply_to_peer_id and top_msg_id), or the forum files the copy under the
+	// quoted message's topic.
 	ChatId        *string `protobuf:"bytes,8,opt,name=chat_id,json=chatId,proto3,oneof" json:"chat_id,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache

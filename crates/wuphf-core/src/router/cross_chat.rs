@@ -74,7 +74,10 @@ where
                 .await?;
             let mut quote =
                 ReplyContext::quoting(parent.clone(), copy.native_id, authored_by_bridge);
-            if endpoint.chat_id != target.chat_id {
+            // A copy elsewhere (another chat, or another topic of the
+            // target's chat) is named, so the connector quotes it as a
+            // message from elsewhere rather than threading the reply there.
+            if endpoint.chat_id != target.chat_id || endpoint.thread_id != target.thread_id {
                 quote.chat_id = Some(endpoint.chat_id);
             }
             return Ok(CrossChatQuote::Quote(quote));

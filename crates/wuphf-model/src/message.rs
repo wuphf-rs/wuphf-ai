@@ -274,9 +274,11 @@ pub struct ReplyContext {
     /// participant alongside the quoted id) attribute it wrongly without this.
     #[serde(default)]
     pub authored_by_bridge: bool,
-    /// The chat the quoted copy lives in at the target platform, when it is
-    /// not the target chat (plan 083: a group message quoted in a DM, a story
-    /// quoted in its poster's chat).
+    /// The chat the quoted copy lives in at the target platform, when the copy
+    /// is not at the target endpoint (plan 083: a group message quoted in a
+    /// DM, a story quoted in its poster's chat). It may be the target chat
+    /// itself: the copy is then in another of its topics (a Telegram forum),
+    /// which the connector must quote as a message from elsewhere.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub chat_id: Option<String>,
 }

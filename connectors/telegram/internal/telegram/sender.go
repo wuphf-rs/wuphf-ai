@@ -124,8 +124,16 @@ func (s Sender) SendMessage(ctx context.Context, dispatch *wuphfpb.MessageCreate
 	if dispatch.GetSystemNote() {
 		senderName, participant, nativeReplyID = "", "", ""
 	}
-	// A quote of another topic must not take the copy there.
-	ctx = withReplyTopic(ctx, topicRoot)
+	// A quote from another topic or chat must not take the copy there (see
+	// reply_topic.go); one whose chat cannot be resolved goes unquoted.
+	var quotedFrom tg.InputPeerClass
+	if chat := dispatch.GetReplyContext().GetChatId(); nativeReplyID != "" && chat != "" {
+		if quotedFrom, err = s.peers.InputPeer(ctx, chat); err != nil {
+			s.peers.logger.Warn().Err(err).Str("chat", chat).Msg("cannot resolve a quoted message's chat; sending without the quote")
+			quotedFrom, nativeReplyID = nil, ""
+		}
+	}
+	ctx = withReplyPlace(ctx, topicRoot, quotedFrom)
 
 	builder := s.sender.To(peer).CloneBuilder()
 	target := sendTarget{peer: peer}

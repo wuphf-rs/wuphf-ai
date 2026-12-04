@@ -5143,7 +5143,8 @@ async fn bob_quotes(
     routed(core.ingest(event).await.unwrap()).0
 }
 
-/// The Telegram copy of a quoting send: what it quotes, in which chat.
+/// The Telegram copy of a quoting send: what it quotes, in which chat (named
+/// for a copy in another topic).
 fn telegram_quote(dispatches: &[Dispatch]) -> (String, Option<String>) {
     assert_eq!(dispatches.len(), 1, "{dispatches:#?}");
     assert_eq!(dispatches[0].to.address.thread_id.as_deref(), Some("200"));
@@ -5162,7 +5163,10 @@ fn telegram_quote(dispatches: &[Dispatch]) -> (String, Option<String>) {
 async fn a_reply_to_a_story_is_mirrored_quoting_the_storys_copy() {
     let core = story_feed().await;
     let dispatches = bob_quotes(&core, STATUS, "wa-story").await;
-    assert_eq!(telegram_quote(&dispatches), ("tg-story".into(), None));
+    assert_eq!(
+        telegram_quote(&dispatches),
+        ("tg-story".into(), Some(MIRROR_CHAT.into()))
+    );
 }
 
 /// "Reply privately" to a group message: mirrored into the member's topic
@@ -5173,7 +5177,10 @@ async fn a_private_reply_to_a_group_message_is_mirrored_quoting_it() {
     mirror_into_topic(&core, GROUP, BOB, "wa-group", "100", "tg-group").await;
     mirror_into_topic(&core, BOB, BOB, "wa-bob", "200", "tg-bob").await;
     let dispatches = bob_quotes(&core, GROUP, "wa-group").await;
-    assert_eq!(telegram_quote(&dispatches), ("tg-group".into(), None));
+    assert_eq!(
+        telegram_quote(&dispatches),
+        ("tg-group".into(), Some(MIRROR_CHAT.into()))
+    );
 }
 
 #[tokio::test]

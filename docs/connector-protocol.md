@@ -217,6 +217,11 @@ connection dies silently; the SDKs keep retrying with backoff until then.
   label and replying to nothing (a thread's root is fine). The core records no
   copy for it, so nothing can reply to it or bridge it back; a connector that
   cannot send its attachments sends the text and acknowledges.
+  A reply context's `chat_id` names the chat the quoted copy is in when it
+  is not at the target endpoint; it may be the target chat itself, the copy
+  being in another of its topics, which Telegram quotes as a message from
+  elsewhere (`reply_to_peer_id` and `top_msg_id`) so the copy stays in its
+  topic.
 - `MessageEditDispatch` / `MessageDeleteDispatch` — the target copy's native
   id.
 - `MarkReadDispatch` (plan 087 phase 4b) — mark the target chat read up to
