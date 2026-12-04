@@ -22,6 +22,12 @@ declares that the connector stamps a chat's disappearing-messages timer on what
 it sends and reports the timers it observes; the core fills
 `MessageCreateDispatch.disappearing` only for connectors that declare it. Set
 it on both sides (the core's entry and the connector's own config) together.
+`max_thread_title` and `topic_icons` (plan 099) describe the account, not its
+configuration, so they are left out of that match. `max_thread_title` is the
+longest thread title the platform takes, in UTF-16 code units (0: no limit).
+`topic_icons` are the plain emoji it may set as a thread icon (none: no icons,
+or the connector checks them itself). The core shortens names and drops icons
+by them.
 
 `OpenSession` requires the connector's token as `authorization: Bearer <token>`.
 The core reads each connector's token from the environment variable its
@@ -36,9 +42,10 @@ connection dies silently; the SDKs keep retrying with backoff until then.
 
 ## Client frames (connector → core)
 
-- `MessageCreateEvent` — raw `chat_id`, optional `thread_id`/`chat_title`,
-  `platform_message_id`, `sender`, optional `participant`/`sender_name`,
-  text/attachments, optional native `reply_to_platform_message_id`.
+- `MessageCreateEvent` — raw `chat_id`, optional `thread_id`/`chat_name`
+  (see [Chat names](#chat-names)), `platform_message_id`, `sender`, optional
+  `participant`/`sender_name`, text/attachments, optional native
+  `reply_to_platform_message_id`.
   `sender_account` names the sender as the connector's `owner_ids` name
   accounts, when that differs from `sender` (Telegram: the plain user id).
   The owner's reply whose whole text is one emoji is their reaction on the
@@ -64,9 +71,9 @@ connection dies silently; the SDKs keep retrying with backoff until then.
   absent field leaves what the core knows unchanged.
   - `disappearing`: with a setting timestamp on both the stored and the
     reported timer the newer wins; otherwise the later report wins.
-  - `title` is the chat's **display title**, exactly the string the connector
-    sends as `MessageCreateEvent.chat_title` (tags included, e.g. `[G] …`). A
-    change renames the mirror thread; it is never a note.
+  - `name` is the chat's name as parts ([Chat names](#chat-names)), as
+    `MessageCreateEvent.chat_name` carries it. When the core's render of it
+    changes, the mirror thread is renamed; it is never a note.
   - `description`: an empty string means the description was cleared.
   - `posting { messages, reactions, private_replies }`: what this account may
     do in the chat (plan 083), reported as a snapshot (WhatsApp: on every
@@ -96,7 +103,8 @@ connection dies silently; the SDKs keep retrying with backoff until then.
     none. A rule's chat filter or a `[chats]` block naming the community covers
     its member chats, present and future; the info card names it. Report it
     in the snapshot, on a first sighting and when the chat is linked to or
-    unlinked from one; the display title then reads `[G] Community › Group`.
+    unlinked from one. The group's `name.community` names it too, so the
+    default template reads `[G] Community › Group`.
     Never a note.
   - `avatar { id, media_id }`: `id` is the platform's picture id, empty when the
     picture was removed. `media_id` names the picture the connector uploaded to
@@ -145,8 +153,9 @@ connection dies silently; the SDKs keep retrying with backoff until then.
   (`❤️ 120 · 👍 34`, most first); a later edit of the post keeps it. Posts
   older than `channels.counts_max_age_days` are not updated.
 - `ChatListEvent` (plan 088) — every chat the account can see, mirrored or
-  not (`ListedChat`: `chat_id`, `title`, `kind` direct / group / channel /
-  community), so the settings panel's chat pickers offer them all. Send a
+  not (`ListedChat`: `chat_id` and `name`, the chat's [name](#chat-names)),
+  so the settings panel's chat pickers offer them all, named as their topics
+  would be. Send a
   full list after each registration, in pages sharing a fresh `list_id`; the
   page with `last` ends it, and the core forgets the connector's chats no page
   of it named. An event without a `list_id` adds or renames chats and forgets
@@ -204,8 +213,8 @@ connection dies silently; the SDKs keep retrying with backoff until then.
 
 - `MessageCreateDispatch` — addressed by `target_chat_id`/`target_thread_id`,
   with reply context and attachments. If a threaded mirror has no thread yet it
-  carries `provision_thread { container, title }`; the connector creates the
-  thread, sends, and reports the new thread id in the acknowledgement. How the
+  carries `provision_thread { container, title, icon }`; the connector
+  creates the thread (with the icon, when it has one), sends, and reports the new thread id in the acknowledgement. How the
   copy is rendered (attachments as files, text spillover) is the connector's
   own configuration; the dispatch carries content only. `disappearing` is the
   target chat's timer as the core knew it when the send was routed: absent when
@@ -323,9 +332,14 @@ connection dies silently; the SDKs keep retrying with backoff until then.
   now sends none; the core asks again at the next poll (WhatsApp:
   `GetNewsletterMessageUpdates`).
 - `MessageRetitleDispatch` — `target_chat_id`/`target_thread_id` plus the new
-  `title`, sent when a source conversation is renamed so the mirror thread's
-  title tracks it. Carries no message; the connector renames the thread and
-  acknowledges with the thread id.
+  `title`, sent when the core's render of a source chat's name changes: the
+  chat was renamed, or the owner changed a template (paced, one every 3
+  seconds). `icon` (plan 099), when present, is the thread's icon: an emoji,
+  or empty for none; absent leaves it. Carries no message; the connector
+  renames the thread and acknowledges with the thread id.
+- `DescribeChats` (plan 099) — `request_id` and `chat_ids`: the core asks for
+  these chats' [names](#chat-names), for chats mirrored without parts and
+  before a `/resync`. Answer with a `ChatNames` frame.
 - `ChatStateDispatch` — bring the target chat (or thread) to this `pinned` /
   `mute` / `archived` state; absent fields are left alone. Acknowledge with the
   target chat id. A field the connector cannot apply (a mute on a Telegram bot
@@ -337,6 +351,45 @@ connection dies silently; the SDKs keep retrying with backoff until then.
 
 Dispatches remain pending until acknowledged with the same `dispatch_id`; a
 reconnecting connector is redelivered its outstanding work.
+
+## Chat names
+
+A connector sends a chat's name as parts, a `ChatName` (plan 099). The core
+renders the mirror topic's name from those parts with the owner's templates
+(`[topics]`, see the wiki's Configuration page). A connector adds no tags of
+its own.
+
+- `kind`: `direct`, `group`, `channel`, `community`, `status` or `calls`.
+- `title`: the chat's own name. That is a group's subject, a channel's name,
+  an Instagram thread's title, or a Telegram chat's title (a person's full
+  name in a direct chat). It is empty for a WhatsApp direct chat.
+- `saved`, `push`, `business`, `number`, `username`: the person in a direct
+  chat. These are their address-book name, the name they set, their business
+  name, their phone number and their handle. Each is empty when unknown.
+- `community`: the community a group belongs to (WhatsApp).
+
+Send the parts with every `MessageCreateEvent`, `ChatUpdate` and
+`ListedChat`, filled with whatever the platform knows at the time. The core
+keeps a chat's last parts in its profile, and renames the topic when the
+render changes.
+
+`DescribeChats` asks for chats' names again, in two cases:
+
+- chats the core mirrors without parts, because they were mirrored before
+  plan 099. Each is asked once, when its connector connects.
+- a chat before a `/resync`. The core waits up to 20 seconds for the answer,
+  then renames from what it has.
+
+Answer with `ChatNames { request_id, chats }`, one `ChatNameEntry { chat_id,
+name }` per chat the connector can name:
+
+- Look each chat up afresh, dropping any cached name first, so that a rename
+  or a newly saved contact shows.
+- Leave out chats you cannot name.
+
+The SDKs answer through a `Describer` (Go `coreclient.Options.Describer`,
+Rust `Options::describer`). It runs on its own task, so a slow lookup holds
+up nothing else.
 
 ## Text spans
 

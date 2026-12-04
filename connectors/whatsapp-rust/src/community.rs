@@ -7,7 +7,7 @@ use whatsapp_rust::wacore::stanza::groups::GroupNotificationAction;
 use whatsapp_rust::{GroupMetadata, Jid};
 use wuphf_proto::connector as pb;
 
-use crate::names::tagged;
+use crate::names::titled;
 use crate::normalize::bare_id;
 
 /// Joins a community's name and its group's in a title.
@@ -25,9 +25,22 @@ pub(crate) fn community_name(community: Option<&str>, group: &str) -> String {
     }
 }
 
-/// A group's display title: "[G] Group", or "[G] Community › Group".
-pub(crate) fn group_title(group: &str, community: Option<&str>) -> Option<String> {
-    tagged("G", &community_name(community, group))
+/// A group's name as parts (plan 099): its subject, the community it belongs
+/// to, and the community kind for a community itself. `None` without a
+/// subject.
+pub(crate) fn group_name(
+    group: &str,
+    community: Option<&str>,
+    is_community: bool,
+) -> Option<pb::ChatName> {
+    let kind = if is_community {
+        pb::ChatKind::Community
+    } else {
+        pb::ChatKind::Group
+    };
+    let mut name = titled(kind, group)?;
+    name.community = community.unwrap_or_default().trim().to_owned();
+    Some(name)
 }
 
 /// The community a group is linked to; none for a group in none and for a
@@ -74,16 +87,24 @@ mod tests {
     }
 
     #[test]
-    fn a_group_in_a_community_is_titled_under_it() {
+    fn a_group_in_a_community_is_named_under_it() {
+        let shown = |name: Option<pb::ChatName>| name.map(|name| crate::names::shown(&name));
         assert_eq!(
-            group_title("Garden", Some("Neighbours")).as_deref(),
+            shown(group_name("Garden", Some("Neighbours"), false)).as_deref(),
             Some("[G] Neighbours › Garden")
         );
-        assert_eq!(group_title("Garden", None).as_deref(), Some("[G] Garden"));
         assert_eq!(
-            group_title("Garden", Some("")).as_deref(),
+            shown(group_name("Garden", None, false)).as_deref(),
             Some("[G] Garden")
         );
+        assert_eq!(
+            shown(group_name("Garden", Some(""), false)).as_deref(),
+            Some("[G] Garden")
+        );
+        let community = group_name("Neighbours", None, true).unwrap();
+        assert_eq!(community.kind(), pb::ChatKind::Community);
+        assert_eq!(crate::names::shown(&community), "[G] Neighbours");
+        assert_eq!(group_name(" ", None, false), None);
     }
 
     #[test]

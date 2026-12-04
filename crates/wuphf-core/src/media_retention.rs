@@ -259,6 +259,7 @@ mod tests {
             },
             endpoints: Vec::new(),
             title: None,
+            icon: None,
             introduced: false,
         };
         core.storage

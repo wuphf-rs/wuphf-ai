@@ -21,7 +21,7 @@ func TestABioIsReportedLiveWithTheDMTitle(t *testing.T) {
 	}
 	event := nextChatUpdate(t, inputs)
 	update := event.GetUpdates()[0]
-	if event.GetSnapshot() || update.GetChatId() != person.String() || update.GetAbout() != "Out hiking" || update.GetTitle() != "[P] Bob" {
+	if event.GetSnapshot() || update.GetChatId() != person.String() || update.GetAbout() != "Out hiking" || shown(update.GetName()) != "[P] Bob" {
 		t.Fatalf("event = %v, want a live bio with the DM's title", event)
 	}
 
@@ -61,7 +61,7 @@ func TestANumberChangeMovesTheChatThenReportsIt(t *testing.T) {
 	}
 	event := nextChatUpdate(t, inputs)
 	update := event.GetUpdates()[0]
-	if event.GetSnapshot() || update.GetChatId() != newPN.String() || update.GetTitle() != "[P] Bob" ||
+	if event.GetSnapshot() || update.GetChatId() != newPN.String() || shown(update.GetName()) != "[P] Bob" ||
 		update.GetNumberChange().GetOldNumber() != "15550001" || update.GetNumberChange().GetNewNumber() != "15550002" {
 		t.Fatalf("event = %v, want the change reported on the new number", event)
 	}

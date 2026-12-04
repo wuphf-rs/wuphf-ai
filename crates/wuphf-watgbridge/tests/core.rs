@@ -120,7 +120,7 @@ fn event(connector: &str, chat: &str, thread: Option<&str>, payload: EventKind) 
         source: SourceAddress {
             connector_id: ConnectorId(connector.into()),
             address: ChatAddress::new(chat, thread.map(str::to_owned)),
-            chat_title: None,
+            chat_name: None,
         },
         payload,
     }

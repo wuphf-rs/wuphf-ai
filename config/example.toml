@@ -11,9 +11,9 @@
 # `:`, `#`, `%` or spaces.
 #
 # Runtime settings (`notify`, `chats`, `rules`, `chat_state`, `stories`,
-# `channels`, `media_retention`) can also be changed while the core runs, from a
-# settings panel or `wuphf-server settings`: stored overrides win over this
-# file, and unsetting one goes back to it.
+# `channels`, `media_retention`, `topics`) can also be changed while the core
+# runs, from a settings panel or `wuphf-server settings`: stored overrides win
+# over this file, and unsetting one goes back to it.
 
 # The address the core's gRPC services listen on (connectors, providers, the
 # observer, the settings service).
@@ -460,6 +460,15 @@ stories = false
 # The chat's media is never purged, neither by age nor by the total size cap
 # (plan 096).
 # keep_media = false
+
+# The name of the chat's mirror topics (plan 099), a template like those in
+# `[topics.names]`, instead of its kind's. Text without placeholders pins a
+# fixed name.
+# topic_name = ""
+
+# The icon of the chat's mirror topics (plan 099), one emoji from the topic
+# connector's icon set, instead of its kind's; empty for none.
+# topic_icon = ""
 [chats.family]
 
 # The chat, in any of its address forms: a source chat, its mirror topic (with
@@ -584,6 +593,15 @@ receive_only = true
 # The chat's media is never purged, neither by age nor by the total size cap
 # (plan 096).
 # keep_media = false
+
+# The name of the chat's mirror topics (plan 099), a template like those in
+# `[topics.names]`, instead of its kind's. Text without placeholders pins a
+# fixed name.
+# topic_name = ""
+
+# The icon of the chat's mirror topics (plan 099), one emoji from the topic
+# connector's icon set, instead of its kind's; empty for none.
+# topic_icon = ""
 [chats.whatsapp]
 
 # The chat, in any of its address forms: a source chat, its mirror topic (with
@@ -709,6 +727,15 @@ keep_mirror_deletes = true
 # (plan 096).
 # keep_media = false
 
+# The name of the chat's mirror topics (plan 099), a template like those in
+# `[topics.names]`, instead of its kind's. Text without placeholders pins a
+# fixed name.
+# topic_name = ""
+
+# The icon of the chat's mirror topics (plan 099), one emoji from the topic
+# connector's icon set, instead of its kind's; empty for none.
+# topic_icon = ""
+
 # Pin, mute and archive sync between a source chat and its mirror topic
 # (Telegram: a pinned topic, the topic's notifications, a closed topic). Muting
 # a topic needs a Telegram user session (a bot's notify settings mean nothing).
@@ -806,6 +833,72 @@ keep_mirror_deletes = true
 # address plus `.minisig`.
 # Default: "https://raw.githubusercontent.com/wuphf-rs/wuphf-ai/main/release/notices.toml".
 # feed_url = "https://raw.githubusercontent.com/wuphf-rs/wuphf-ai/main/release/notices.toml"
+
+# How mirror topics are named and iconed (plan 099): a template per kind of
+# chat, and an icon per kind. A `[chats]` block's `topic_name` and `topic_icon`
+# change them for one chat, a community or a connector. Changing one renames the
+# topics it covers, one every 3 seconds.
+[topics]
+
+# The name of each kind of chat's topics: a template (Jinja, as minijinja runs
+# it). It may use `name` (the chat's best name: a person's saved name, else
+# `Business (Business)`, else `Push (number)`, else the number; a group's or
+# channel's own name), `saved`, `push`, `business`, `number`, `username`,
+# `community`, `platform`, `connector` and `kind`, each empty when unknown, as
+# in `{% if number %}{{ number }}{% endif %}`. Empty takes the default shown.
+[topics.names]
+
+# A person's direct chat.
+# Default: "[P] {{ name }}".
+# direct = "[P] {{ name }}"
+
+# A group (`community` names the community it belongs to).
+# Default: "[G] {% if community %}{{ community }} › {% endif %}{{ name }}".
+# group = "[G] {% if community %}{{ community }} › {% endif %}{{ name }}"
+
+# A channel (WhatsApp).
+# Default: "[C] {{ name }}".
+# channel = "[C] {{ name }}"
+
+# A community's own chat (WhatsApp).
+# Default: "[G] {{ name }}".
+# community = "[G] {{ name }}"
+
+# The Status topic, where stories are mirrored.
+# Default: "📢 Status".
+# status = "📢 Status"
+
+# The Calls topic, where calls are noted.
+# Default: "📞 Calls".
+# calls = "📞 Calls"
+
+# The icon of each kind of chat's topics: one emoji from the icon set of the
+# connector the topics are on (Telegram's topic icons). Empty for none.
+[topics.icons]
+
+# A person's direct chat.
+# Default: "".
+# direct = ""
+
+# A group.
+# Default: "".
+# group = ""
+
+# A channel.
+# Default: "".
+# channel = ""
+
+# A community's own chat.
+# Default: "".
+# community = ""
+
+# The Status topic.
+# Default: "".
+# status = ""
+
+# The Calls topic.
+# Default: "".
+# calls = ""
 
 # Remote functions (see docs/connector-protocol.md, "Remote functions").
 # Providers dial the core and serve named functions; connectors call them. A

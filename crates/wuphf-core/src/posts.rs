@@ -435,6 +435,7 @@ pub(crate) fn target_of(endpoint: &Endpoint) -> Target {
         connector_id: endpoint.connector_id.clone(),
         address: endpoint.address(),
         create_thread: None,
+        create_thread_icon: None,
     }
 }
 

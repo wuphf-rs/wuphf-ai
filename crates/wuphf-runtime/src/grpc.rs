@@ -10,14 +10,16 @@ use tokio::sync::{mpsc, oneshot};
 use tokio_stream::{Stream, wrappers::ReceiverStream};
 use tonic::{Request, Response, Status};
 use uuid::Uuid;
+use wuphf_core::ThreadFactsBook;
 use wuphf_model::{
     Action, Attachment, AttachmentKind, CallPhase, CallReport, ChatActivity, ChatAddress,
-    ChatCommunity, ChatListPage, ChatPosting, ChatUpdate, Connector, ConnectorCapabilities,
-    ConnectorId, ConnectorInput, ConnectorOutput, DeleteMode, DirectoryChatKind, DisappearingTimer,
-    DispatchAck, DispatchFailed, EditMode, Event, EventKind, InboundWork, ListedChat, MediaId,
-    MediaKind, MuteState, NewMessage, NoticeKind, NumberChange, ParticipantChange,
-    ParticipantChangeKind, Platform, PresenceHint, ReactionCount, ReactorReaction, ReceiptKind,
-    Rendering, ReplyContext, ReportedAvatar, SourceAddress, SpanTarget, StickerPack, TextSpan,
+    ChatCommunity, ChatKind, ChatListPage, ChatName, ChatPosting, ChatUpdate, Connector,
+    ConnectorCapabilities, ConnectorId, ConnectorInput, ConnectorOutput, DeleteMode,
+    DisappearingTimer, DispatchAck, DispatchFailed, EditMode, Event, EventKind, InboundWork,
+    ListedChat, MediaId, MediaKind, MuteState, NewMessage, NoticeKind, NumberChange,
+    ParticipantChange, ParticipantChangeKind, Platform, PresenceHint, ReactionCount,
+    ReactorReaction, ReceiptKind, Rendering, ReplyContext, ReportedAvatar, SourceAddress,
+    SpanTarget, StickerPack, TextSpan, ThreadFacts,
 };
 use wuphf_proto::connector as pb;
 use wuphf_proto::connector::connector_transport_server::ConnectorTransport;
@@ -30,6 +32,9 @@ pub struct GrpcConnectorService {
     /// Where live sessions' commands are offered and run; `None` ignores the
     /// commands connectors declare.
     commands: Option<Arc<LiveSessions>>,
+    /// Where what each connector reports about its threads is recorded
+    /// (plan 099); `None` records nothing.
+    thread_facts: Option<Arc<ThreadFactsBook>>,
 }
 
 impl GrpcConnectorService {
@@ -41,7 +46,15 @@ impl GrpcConnectorService {
             tokens,
             settings: None,
             commands: None,
+            thread_facts: None,
         }
+    }
+
+    /// Record what each connector reports about its threads at registration
+    /// (plan 099): the longest title and the icons it may use.
+    pub fn with_thread_facts(mut self, thread_facts: Arc<ThreadFactsBook>) -> Self {
+        self.thread_facts = Some(thread_facts);
+        self
     }
 
     /// Offer the commands live sessions declare, and run them on their
@@ -74,16 +87,25 @@ impl ConnectorTransport for GrpcConnectorService {
             .message()
             .await?
             .ok_or_else(|| Status::invalid_argument("registration frame required"))?;
-        let (registration, declaration, commands, tools) = match first.body {
+        let (registration, declaration, commands, tools, thread_facts) = match first.body {
             Some(pb::client_frame::Body::Registration(mut registration)) => {
                 // The declaration is not part of the connector's identity: the
                 // hub matches the rest against the configured entry.
                 let declaration = registration.settings.take();
                 let commands = std::mem::take(&mut registration.commands);
                 let tools = std::mem::take(&mut registration.tools);
+                // Neither are its thread facts: the platform decides them.
+                let thread_facts = registration
+                    .capabilities
+                    .as_mut()
+                    .map(|capabilities| ThreadFacts {
+                        max_title: capabilities.max_thread_title,
+                        icons: std::mem::take(&mut capabilities.topic_icons),
+                    })
+                    .unwrap_or_default();
                 let registration = registration_from_proto(registration)
                     .map_err(|error| Status::invalid_argument(error.to_string()))?;
-                (registration, declaration, commands, tools)
+                (registration, declaration, commands, tools, thread_facts)
             }
             _ => return Err(Status::invalid_argument("first frame must be registration")),
         };
@@ -134,6 +156,9 @@ impl ConnectorTransport for GrpcConnectorService {
                 %error,
                 "could not register the connector's settings",
             );
+        }
+        if let Some(book) = &self.thread_facts {
+            book.record(connector_id.clone(), thread_facts);
         }
         let ConnectorConnection { input, mut output } = connection;
         // Lives as long as the outgoing task, so the session's commands are
@@ -251,7 +276,7 @@ fn input_from_proto(
                     required_string(event.chat_id, "chat_id")?,
                     event.thread_id,
                 ),
-                chat_title: event.chat_title,
+                chat_name: event.chat_name.map(chat_name_from_proto).transpose()?,
             },
             payload: EventKind::NewMessage(NewMessage {
                 native_id: required_string(event.platform_message_id, "platform_message_id")?,
@@ -282,7 +307,7 @@ fn input_from_proto(
                     required_string(event.chat_id, "chat_id")?,
                     event.thread_id,
                 ),
-                chat_title: None,
+                chat_name: None,
             },
             payload: EventKind::Edit {
                 native_id: required_string(event.platform_message_id, "platform_message_id")?,
@@ -297,7 +322,7 @@ fn input_from_proto(
                     required_string(event.chat_id, "chat_id")?,
                     event.thread_id,
                 ),
-                chat_title: None,
+                chat_name: None,
             },
             payload: EventKind::Delete {
                 native_id: required_string(event.platform_message_id, "platform_message_id")?,
@@ -387,6 +412,20 @@ fn input_from_proto(
                     .collect::<Result<_, WireError>>()?,
             })))
         }
+        Some(pb::client_frame::Body::ChatNames(answer)) => {
+            Ok(ConnectorInput::Work(Box::new(InboundWork::ChatNames {
+                connector_id: connector_id.clone(),
+                request_id: answer.request_id,
+                names: answer
+                    .chats
+                    .into_iter()
+                    .filter_map(|entry| {
+                        let name = entry.name.map(chat_name_from_proto)?;
+                        Some(name.map(|name| (entry.chat_id, name)))
+                    })
+                    .collect::<Result<_, WireError>>()?,
+            })))
+        }
         Some(pb::client_frame::Body::ReadRequest(event)) => Ok(ConnectorInput::event(Event {
             source: SourceAddress {
                 connector_id: connector_id.clone(),
@@ -394,7 +433,7 @@ fn input_from_proto(
                     required_string(event.chat_id, "chat_id")?,
                     event.thread_id,
                 ),
-                chat_title: None,
+                chat_name: None,
             },
             payload: EventKind::ReadRequest {
                 native_id: required_string(event.platform_message_id, "platform_message_id")?,
@@ -408,7 +447,7 @@ fn input_from_proto(
                     required_string(event.chat_id, "chat_id")?,
                     event.thread_id,
                 ),
-                chat_title: None,
+                chat_name: None,
             },
             payload: EventKind::ChatPresence {
                 actor: required_string(event.actor, "actor")?,
@@ -438,7 +477,7 @@ fn input_from_proto(
                         required_string(event.chat_id, "chat_id")?,
                         event.thread_id,
                     ),
-                    chat_title: None,
+                    chat_name: None,
                 },
                 payload: EventKind::Reaction {
                     native_id: required_string(event.platform_message_id, "platform_message_id")?,
@@ -457,7 +496,7 @@ fn input_from_proto(
                     required_string(event.chat_id, "chat_id")?,
                     event.thread_id,
                 ),
-                chat_title: None,
+                chat_name: None,
             },
             payload: EventKind::ReactionSet {
                 native_id: required_string(event.platform_message_id, "platform_message_id")?,
@@ -478,7 +517,7 @@ fn input_from_proto(
             source: SourceAddress {
                 connector_id: connector_id.clone(),
                 address: ChatAddress::new(required_string(event.chat_id, "chat_id")?, None),
-                chat_title: None,
+                chat_name: None,
             },
             payload: EventKind::ReactionSummary {
                 native_id: required_string(event.platform_message_id, "platform_message_id")?,
@@ -511,7 +550,7 @@ fn input_from_proto(
                         required_string(event.chat_id, "chat_id")?,
                         event.thread_id,
                     ),
-                    chat_title: None,
+                    chat_name: None,
                 },
                 payload: EventKind::Receipt {
                     native_id: required_string(event.platform_message_id, "platform_message_id")?,
@@ -565,9 +604,11 @@ fn output_to_proto(output: ConnectorOutput) -> pb::ServerFrame {
                         target_chat_id: target.address.chat_id,
                         target_thread_id: target.address.thread_id,
                         // A thread is always created inside the target chat.
-                        provision_thread: target
-                            .create_thread
-                            .map(|title| pb::ProvisionThread { container, title }),
+                        provision_thread: target.create_thread.map(|title| pb::ProvisionThread {
+                            container,
+                            title,
+                            icon: target.create_thread_icon,
+                        }),
                         sender: message.author_id,
                         participant: message.participant,
                         text: message.text,
@@ -636,9 +677,11 @@ fn output_to_proto(output: ConnectorOutput) -> pb::ServerFrame {
                         dispatch_id,
                         target_chat_id: target.address.chat_id,
                         target_thread_id: target.address.thread_id,
-                        provision_thread: target
-                            .create_thread
-                            .map(|title| pb::ProvisionThread { container, title }),
+                        provision_thread: target.create_thread.map(|title| pb::ProvisionThread {
+                            container,
+                            title,
+                            icon: target.create_thread_icon,
+                        }),
                         sender: String::new(),
                         participant: None,
                         text: Some(text),
@@ -700,12 +743,13 @@ fn output_to_proto(output: ConnectorOutput) -> pb::ServerFrame {
                     target_thread_id: target.address.thread_id,
                     activity: activity_to_proto(activity) as i32,
                 }),
-                Action::RenameThread { title, .. } => {
+                Action::RenameThread { title, icon } => {
                     pb::server_frame::Body::MessageRetitle(pb::MessageRetitleDispatch {
                         dispatch_id,
                         target_chat_id: target.address.chat_id,
                         target_thread_id: target.address.thread_id.unwrap_or_default(),
                         title,
+                        icon,
                     })
                 }
                 Action::React {
@@ -792,7 +836,7 @@ fn chat_update_from_proto(update: pb::ChatUpdate) -> Result<ChatUpdate, WireErro
     Ok(ChatUpdate {
         chat_id: required_string(update.chat_id, "chat_id")?,
         disappearing: update.disappearing.map(timer_from_proto),
-        title: update.title,
+        name: update.name.map(chat_name_from_proto).transpose()?,
         description: update.description,
         avatar: update
             .avatar
@@ -1079,19 +1123,37 @@ fn parse_uuid(value: &str, name: &str) -> Result<Uuid, WireError> {
 }
 
 fn listed_chat_from_proto(chat: pb::ListedChat) -> Result<ListedChat, WireError> {
-    let kind = match pb::ChatKind::try_from(chat.kind) {
-        Ok(pb::ChatKind::Direct) => DirectoryChatKind::Direct,
-        Ok(pb::ChatKind::Group) => DirectoryChatKind::Group,
-        Ok(pb::ChatKind::Channel) => DirectoryChatKind::Channel,
-        Ok(pb::ChatKind::Community) => DirectoryChatKind::Community,
-        Ok(pb::ChatKind::Unspecified) | Err(_) => {
-            return Err(WireError(format!("listed chat kind {} unknown", chat.kind)));
-        }
-    };
     Ok(ListedChat {
         chat_id: required_string(chat.chat_id, "chat_id")?,
-        title: chat.title,
+        name: chat_name_from_proto(
+            chat.name
+                .ok_or_else(|| WireError("listed chat name required".into()))?,
+        )?,
+    })
+}
+
+/// A chat's name as parts (plan 099). Its kind is required: it picks the
+/// template.
+fn chat_name_from_proto(name: pb::ChatName) -> Result<ChatName, WireError> {
+    let kind = match pb::ChatKind::try_from(name.kind) {
+        Ok(pb::ChatKind::Direct) => ChatKind::Direct,
+        Ok(pb::ChatKind::Group) => ChatKind::Group,
+        Ok(pb::ChatKind::Channel) => ChatKind::Channel,
+        Ok(pb::ChatKind::Community) => ChatKind::Community,
+        Ok(pb::ChatKind::Status) => ChatKind::Status,
+        Ok(pb::ChatKind::Unspecified) | Err(_) => {
+            return Err(WireError(format!("chat name kind {} unknown", name.kind)));
+        }
+    };
+    Ok(ChatName {
         kind,
+        title: name.title,
+        saved: name.saved,
+        push: name.push,
+        business: name.business,
+        number: name.number,
+        username: name.username,
+        community: name.community,
     })
 }
 
@@ -1114,6 +1176,7 @@ mod tests {
                 endpoint_id: EndpointId::new(),
                 connector_id: ConnectorId("telegram".into()),
                 address: ChatAddress::new("tg-chat", None),
+                create_thread_icon: create_thread.as_ref().map(|_| "👥".to_owned()),
                 create_thread,
             },
             ConversationId::new(),
@@ -1231,7 +1294,82 @@ mod tests {
             Some(pb::ProvisionThread {
                 container: "tg-chat".into(),
                 title: "Priya".into(),
+                icon: Some("👥".into()),
             })
+        );
+    }
+
+    /// Plan 099: a rename carries the topic's icon; one stored before plan
+    /// 099 carries none, so the connector leaves the icon alone.
+    #[test]
+    fn a_rename_carries_its_icon() {
+        let rename = |icon: Option<&str>| Action::RenameThread {
+            title: "👥 Family".into(),
+            icon: icon.map(str::to_owned),
+        };
+        for (icon, wire) in [(Some("👥"), Some("👥")), (Some(""), Some("")), (None, None)] {
+            let pb::server_frame::Body::MessageRetitle(retitle) =
+                body(dispatch(rename(icon), None))
+            else {
+                panic!("a rename is a MessageRetitle frame");
+            };
+            assert_eq!(retitle.title, "👥 Family");
+            assert_eq!(retitle.icon.as_deref(), wire);
+        }
+    }
+
+    /// Plan 099: a `DescribeChats` answer reaches the core in connector
+    /// order, as inbound work; an entry without a name is left out.
+    #[test]
+    fn chat_names_cross_the_wire() {
+        let named = pb::ChatNameEntry {
+            chat_id: "1@s.whatsapp.net".into(),
+            name: Some(pb::ChatName {
+                kind: pb::ChatKind::Direct as i32,
+                push: "Al".into(),
+                number: "1555".into(),
+                ..pb::ChatName::default()
+            }),
+        };
+        let unnamed = pb::ChatNameEntry {
+            chat_id: "2@g.us".into(),
+            name: None,
+        };
+        let names = work(pb::client_frame::Body::ChatNames(pb::ChatNames {
+            request_id: "describe-1".into(),
+            chats: vec![named, unnamed],
+        }));
+        assert_eq!(
+            names,
+            InboundWork::ChatNames {
+                connector_id: whatsapp(),
+                request_id: "describe-1".into(),
+                names: vec![(
+                    "1@s.whatsapp.net".into(),
+                    ChatName {
+                        push: "Al".into(),
+                        number: "1555".into(),
+                        ..ChatName::new(ChatKind::Direct)
+                    },
+                )],
+            }
+        );
+        // A name of no kind cannot be templated.
+        let kindless = pb::client_frame::Body::ChatNames(pb::ChatNames {
+            request_id: "describe-2".into(),
+            chats: vec![pb::ChatNameEntry {
+                chat_id: "3@g.us".into(),
+                name: Some(pb::ChatName::default()),
+            }],
+        });
+        assert!(
+            input_from_proto(
+                pb::ClientFrame {
+                    body: Some(kindless)
+                },
+                &whatsapp()
+            )
+            .is_err()
         );
     }
 
@@ -1352,8 +1490,11 @@ mod tests {
     fn a_chat_list_page_crosses_the_wire() {
         let chat = |chat_id: &str, kind: pb::ChatKind| pb::ListedChat {
             chat_id: chat_id.into(),
-            title: "Family".into(),
-            kind: kind as i32,
+            name: Some(pb::ChatName {
+                kind: kind as i32,
+                title: "Family".into(),
+                ..pb::ChatName::default()
+            }),
         };
         let page = work(pb::client_frame::Body::ChatList(pb::ChatListEvent {
             chats: vec![chat("1@g.us", pb::ChatKind::Group)],
@@ -1366,8 +1507,7 @@ mod tests {
                 connector_id: whatsapp(),
                 chats: vec![ListedChat {
                     chat_id: "1@g.us".into(),
-                    title: "Family".into(),
-                    kind: DirectoryChatKind::Group,
+                    name: ChatName::titled(ChatKind::Group, "Family"),
                 }],
                 page: Some(ChatListPage {
                     list_id: "l1".into(),
@@ -1495,7 +1635,11 @@ mod tests {
         let frame = pb::client_frame::Body::ChatUpdate(pb::ChatUpdateEvent {
             updates: vec![pb::ChatUpdate {
                 chat_id: "1@g.us".into(),
-                title: Some("[G] Family".into()),
+                name: Some(pb::ChatName {
+                    kind: pb::ChatKind::Group as i32,
+                    title: "Family".into(),
+                    ..pb::ChatName::default()
+                }),
                 description: Some(String::new()),
                 avatar: Some(pb::ChatAvatar {
                     id: "pic-1".into(),
@@ -1533,7 +1677,7 @@ mod tests {
                 connector_id: whatsapp(),
                 snapshot: true,
                 updates: vec![ChatUpdate {
-                    title: Some("[G] Family".into()),
+                    name: Some(ChatName::titled(ChatKind::Group, "Family")),
                     description: Some(String::new()),
                     avatar: Some(ReportedAvatar {
                         id: "pic-1".into(),
@@ -1639,6 +1783,7 @@ mod tests {
             Some(pb::ProvisionThread {
                 container: "tg-chat".into(),
                 title: "[G] Family".into(),
+                icon: Some("👥".into()),
             })
         );
         // An ordinary send is never a note.
@@ -1778,12 +1923,12 @@ mod tests {
 
     #[test]
     fn a_create_event_carries_its_timer() {
-        let frame = pb::client_frame::Body::MessageCreate(pb::MessageCreateEvent {
+        let frame = pb::client_frame::Body::MessageCreate(Box::new(pb::MessageCreateEvent {
             sticker_pack: None,
             spans: Default::default(),
             chat_id: "1@s.whatsapp.net".into(),
             thread_id: None,
-            chat_title: None,
+            chat_name: None,
             platform_message_id: "wa-1".into(),
             sender: "1@s.whatsapp.net".into(),
             participant: None,
@@ -1798,7 +1943,7 @@ mod tests {
             }),
             sender_account: None,
             reply_to_chat_id: None,
-        });
+        }));
         let InboundWork::Event(event) = work(frame) else {
             panic!("a create is an event");
         };
@@ -1904,6 +2049,7 @@ mod tests {
                 supports_threads: false,
                 supports_topic_create: false,
                 supports_disappearing_timers: true,
+                ..pb::Capabilities::default()
             }),
             settings: None,
             commands: Vec::new(),

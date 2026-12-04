@@ -447,6 +447,7 @@ mod tests {
                 connector_id: ConnectorId("telegram-main".into()),
                 address: ChatAddress::new("telegram:channel:100", None),
                 create_thread: None,
+                create_thread_icon: None,
             },
             ConversationId::new(),
             Action::Note {

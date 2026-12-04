@@ -626,6 +626,7 @@ async fn grpc_transport_delivers_dispatch_to_registered_connector() {
                 supports_threads: true,
                 supports_topic_create: true,
                 supports_disappearing_timers: false,
+                ..pb::Capabilities::default()
             }),
         ))
         .await
@@ -650,13 +651,13 @@ async fn grpc_transport_delivers_dispatch_to_registered_connector() {
         .into_inner();
     whatsapp_tx
         .send(pb::ClientFrame {
-            body: Some(pb::client_frame::Body::MessageCreate(
+            body: Some(pb::client_frame::Body::MessageCreate(Box::new(
                 pb::MessageCreateEvent {
                     sticker_pack: None,
                     spans: Default::default(),
                     chat_id: "wa-chat".into(),
                     thread_id: None,
-                    chat_title: None,
+                    chat_name: None,
                     platform_message_id: "wa-grpc".into(),
                     sender: "wire".into(),
                     participant: None,
@@ -669,7 +670,7 @@ async fn grpc_transport_delivers_dispatch_to_registered_connector() {
                     sender_account: None,
                     reply_to_chat_id: None,
                 },
-            )),
+            ))),
         })
         .await
         .unwrap();
@@ -739,7 +740,7 @@ fn source_event(
         source: wuphf_model::SourceAddress {
             connector_id,
             address,
-            chat_title: None,
+            chat_name: None,
         },
         payload: EventKind::NewMessage(NewMessage {
             sticker_pack: None,
@@ -993,7 +994,7 @@ async fn observer_service_sends_media_ids_and_tags_the_client() {
                 source: wuphf_model::SourceAddress {
                     connector_id: ConnectorId(WA.into()),
                     address: ChatAddress::new("wa-chat", None),
-                    chat_title: None,
+                    chat_name: None,
                 },
                 payload: EventKind::NewMessage(NewMessage {
                     sticker_pack: None,
@@ -1074,6 +1075,7 @@ fn telegram_dispatch() -> Dispatch {
             connector_id: ConnectorId(TG.into()),
             address: ChatAddress::new("tg-chat", None),
             create_thread: None,
+            create_thread_icon: None,
         },
         wuphf_model::ConversationId::new(),
         Action::Delete {
@@ -1291,6 +1293,7 @@ async fn open_telegram_session(
                 supports_threads: true,
                 supports_topic_create: true,
                 supports_disappearing_timers: false,
+                ..pb::Capabilities::default()
             }),
         ))
         .await
@@ -1526,6 +1529,7 @@ async fn a_reported_timer_reaches_the_whatsapp_send_over_grpc() {
                 supports_threads: false,
                 supports_topic_create: false,
                 supports_disappearing_timers: true,
+                ..pb::Capabilities::default()
             }),
         ))
         .await
@@ -1547,6 +1551,7 @@ async fn a_reported_timer_reaches_the_whatsapp_send_over_grpc() {
                 supports_threads: true,
                 supports_topic_create: true,
                 supports_disappearing_timers: false,
+                ..pb::Capabilities::default()
             }),
         ))
         .await
@@ -1592,13 +1597,13 @@ async fn a_reported_timer_reaches_the_whatsapp_send_over_grpc() {
 
     telegram_tx
         .send(pb::ClientFrame {
-            body: Some(pb::client_frame::Body::MessageCreate(
+            body: Some(pb::client_frame::Body::MessageCreate(Box::new(
                 pb::MessageCreateEvent {
                     sticker_pack: None,
                     spans: Default::default(),
                     chat_id: "tg-chat".into(),
                     thread_id: Some("topic".into()),
-                    chat_title: None,
+                    chat_name: None,
                     platform_message_id: "tg-reply".into(),
                     sender: "owner".into(),
                     participant: None,
@@ -1611,7 +1616,7 @@ async fn a_reported_timer_reaches_the_whatsapp_send_over_grpc() {
                     sender_account: None,
                     reply_to_chat_id: None,
                 },
-            )),
+            ))),
         })
         .await
         .unwrap();

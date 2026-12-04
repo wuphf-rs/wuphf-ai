@@ -1,6 +1,7 @@
-//! Chat titles and person names, formatted like the Go connector's
-//! `ChatNamer` (`connectors/whatsapp/internal/whatsapp/names.go`): a `[G]`, `[P]`
-//! or `[C]` tag, then the group subject, the person's name or the channel's.
+//! Chat names as parts (plan 099) and person names, like the Go connector's
+//! `ChatNamer` (`connectors/whatsapp/internal/whatsapp/names.go`): a group's
+//! subject, a person's names and number, a channel's name. The core renders
+//! the topic names; nothing here tags or decorates one.
 //!
 //! People are named from the connector's own contacts table (saved full
 //! names from contact syncs, push names from messages and history syncs).
@@ -19,6 +20,7 @@ use whatsapp_rust::{Jid, Server};
 use crate::chats::{forms_of, lid_pn};
 use crate::contacts::{ContactNames, Contacts};
 use crate::groups::GroupDirectory;
+use wuphf_proto::connector as pb;
 
 /// A person as the connector can name them: the phone number (or the id when
 /// no number is known) and the names on record.
@@ -35,13 +37,13 @@ impl Person {
     }
 }
 
-/// Resolves the titles the core names mirror threads with, and the names of
+/// Resolves the names the core names mirror threads from, and the names of
 /// people. Group subjects are cached in the shared [`GroupDirectory`]; names
 /// come from the [`Contacts`] table.
 pub struct ChatTitles {
     groups: Arc<GroupDirectory>,
     contacts: Arc<Contacts>,
-    /// Channel titles by channel JID, with when they were fetched.
+    /// Channel names by channel JID, with when they were fetched.
     channels: Mutex<HashMap<String, (String, Instant)>>,
 }
 
@@ -49,13 +51,19 @@ pub struct ChatTitles {
 /// connector's title TTL: a renamed channel is picked up after that.
 const CHANNEL_TTL: Duration = Duration::from_secs(5 * 60);
 
-/// The story feed's title (plan 094), the same in the Go connector.
-pub const STATUS_TITLE: &str = "📢 Status";
+/// The story feed's name (plan 094): its topic is named by the core's
+/// status template (plan 099).
+pub fn status_name() -> pb::ChatName {
+    pb::ChatName {
+        kind: pb::ChatKind::Status.into(),
+        ..Default::default()
+    }
+}
 
-/// The title of a broadcast chat: the story feed's, and none for a broadcast
+/// The name of a broadcast chat: the story feed's, and none for a broadcast
 /// list (its messages go to each person's direct chat).
-pub fn broadcast_title(chat: &Jid) -> Option<String> {
-    crate::posting::is_status_broadcast(chat).then(|| STATUS_TITLE.to_owned())
+pub fn broadcast_name(chat: &Jid) -> Option<pb::ChatName> {
+    crate::posting::is_status_broadcast(chat).then(status_name)
 }
 
 impl ChatTitles {
@@ -75,27 +83,49 @@ impl ChatTitles {
         &self.groups
     }
 
-    /// The chat's title, or `None` when nothing names the chat yet (the core
-    /// then keeps the title it has).
-    pub async fn title(&self, client: &Client, info: &MessageInfo) -> Option<String> {
+    /// The chat's name as parts, or `None` when nothing names the chat yet
+    /// (the core then keeps the name it has).
+    pub async fn name(&self, client: &Client, info: &MessageInfo) -> Option<pb::ChatName> {
         let chat = info.source.chat.to_non_ad();
+        self.name_of(client, &chat, info.source.is_from_me).await
+    }
+
+    /// `chat`'s name as parts; `is_from_me` as for [`dm_name`].
+    pub async fn name_of(
+        &self,
+        client: &Client,
+        chat: &Jid,
+        is_from_me: bool,
+    ) -> Option<pb::ChatName> {
         match chat.server {
-            Server::Group => self.groups.identity(client, &chat).await?.0,
-            Server::Pn | Server::Lid => self.dm_title(client, &chat, info.source.is_from_me).await,
-            Server::Newsletter => self.channel_title(client, &chat).await,
-            Server::Broadcast => broadcast_title(&chat),
+            Server::Group => self.groups.identity(client, chat).await?.0,
+            Server::Pn | Server::Lid => self.dm_name(client, chat, is_from_me).await,
+            Server::Newsletter => self.channel_name(client, chat).await,
+            Server::Broadcast => broadcast_name(chat),
             _ => None,
         }
     }
 
-    /// A channel's `[C] <name>`, from WhatsApp, reused for [`CHANNEL_TTL`].
-    /// A miss reads every followed channel (the one query an Android client
-    /// can read, [`crate::channels`]) and keeps each one's title. A failed
-    /// lookup names nothing (logged); only a non-empty title is cached.
-    async fn channel_title(&self, client: &Client, channel: &Jid) -> Option<String> {
+    /// Drop what is cached about `chat`, so its name is looked up afresh
+    /// (plan 099: the core asks before a /resync).
+    pub fn forget(&self, chat: &Jid) {
+        match chat.server {
+            Server::Group => self.groups.forget(chat),
+            Server::Newsletter => {
+                self.channels.lock().unwrap().remove(&chat.to_string());
+            }
+            _ => {}
+        }
+    }
+
+    /// A channel's name, from WhatsApp, reused for [`CHANNEL_TTL`]. A miss
+    /// reads every followed channel (the one query an Android client can
+    /// read, [`crate::channels`]) and keeps each one's name. A failed lookup
+    /// names nothing (logged); only a non-empty name is cached.
+    async fn channel_name(&self, client: &Client, channel: &Jid) -> Option<pb::ChatName> {
         let key = channel.to_string();
         if let Some(title) = fresh(self.channels.lock().unwrap().get(&key), Instant::now()) {
-            return Some(title);
+            return titled(pb::ChatKind::Channel, &title);
         }
         let followed = match crate::channels::subscribed(client).await {
             Ok(followed) => followed,
@@ -108,18 +138,25 @@ impl ChatTitles {
         let now = Instant::now();
         let mut cached = self.channels.lock().unwrap();
         for followed in &followed {
-            if let Some(title) = tagged("C", &followed.name) {
-                cached.insert(followed.jid.to_string(), (title, now));
+            let title = followed.name.trim();
+            if !title.is_empty() {
+                cached.insert(followed.jid.to_string(), (title.to_owned(), now));
             }
         }
-        cached.get(&key).map(|(title, _)| title.clone())
+        let (title, _) = cached.get(&key)?;
+        titled(pb::ChatKind::Channel, title)
     }
 
-    /// A DM's title from the contacts table. `is_from_me` says the owner's
-    /// side is the one speaking, so a bare number is no title.
-    pub async fn dm_title(&self, client: &Client, chat: &Jid, is_from_me: bool) -> Option<String> {
+    /// A DM's name from the contacts table. `is_from_me` says the owner's
+    /// side is the one speaking, so a bare number is no name.
+    pub async fn dm_name(
+        &self,
+        client: &Client,
+        chat: &Jid,
+        is_from_me: bool,
+    ) -> Option<pb::ChatName> {
         let person = self.person(client, chat, None).await;
-        dm_title(is_from_me, &person.number, &person.names)
+        dm_name(is_from_me, &person.number, &person.names)
     }
 
     /// Look a person up under their JID, its other (phone or LID) form when
@@ -161,29 +198,70 @@ pub fn number_of(jid: &Jid, mapping: Option<(&str, &str)>, phone: Option<&Jid>) 
     jid.user.to_string()
 }
 
-/// A DM's title: the contact's name for either side when a saved or push
+/// A DM's name: the contact's names for either side when a saved or push
 /// name is known (so a DM the owner starts is named too); the number when
 /// the other party wrote and nothing else is known; otherwise `None`. A
-/// title appears only from real data, so a restart never renames a thread
-/// to something worse.
-pub fn dm_title(is_from_me: bool, number: &str, names: &ContactNames) -> Option<String> {
+/// name appears only from real data, so a restart never renames a thread to
+/// something worse.
+pub fn dm_name(is_from_me: bool, number: &str, names: &ContactNames) -> Option<pb::ChatName> {
     if is_from_me && !names.is_named() {
         return None;
     }
-    tagged("P", &format_person_name(number, names))
+    Some(person_parts(number, names))
 }
 
-/// Prefix a chat title with its kind (`[G]` group, `[P]` private) so a mirror
-/// thread shows what it bridges. An empty title names nothing.
+/// A person's name as parts (plan 099): what [`format_person_name`] joins
+/// into one string, for the core to render. whatsapp-rust knows no business
+/// names; a first name alone is not shown, as there.
+pub fn person_parts(number: &str, names: &ContactNames) -> pb::ChatName {
+    let part = |name: &Option<String>| {
+        name.as_deref()
+            .map(str::trim)
+            .unwrap_or_default()
+            .to_owned()
+    };
+    pb::ChatName {
+        kind: pb::ChatKind::Direct.into(),
+        saved: part(&names.full_name),
+        push: part(&names.push_name),
+        number: number.to_owned(),
+        ..Default::default()
+    }
+}
+
 /// A cached title still within [`CHANNEL_TTL`] at `now`.
 fn fresh(entry: Option<&(String, Instant)>, now: Instant) -> Option<String> {
     let (title, fetched_at) = entry?;
     (now.duration_since(*fetched_at) < CHANNEL_TTL).then(|| title.clone())
 }
 
-pub fn tagged(kind: &str, title: &str) -> Option<String> {
+/// A name as one plain string, for a notice: a person as
+/// [`format_person_name`] joins them, anything else its title (in its
+/// community).
+pub fn display(name: &pb::ChatName) -> String {
+    if name.kind() == pb::ChatKind::Direct && !name.number.is_empty() {
+        let names = ContactNames {
+            full_name: (!name.saved.is_empty()).then(|| name.saved.clone()),
+            first_name: None,
+            push_name: (!name.push.is_empty()).then(|| name.push.clone()),
+        };
+        return format_person_name(&name.number, &names);
+    }
+    crate::community::community_name(
+        (!name.community.is_empty()).then_some(name.community.as_str()),
+        &name.title,
+    )
+}
+
+/// A chat named by its own title (a group, a channel); `None` when the title
+/// is empty.
+pub fn titled(kind: pb::ChatKind, title: &str) -> Option<pb::ChatName> {
     let title = title.trim();
-    (!title.is_empty()).then(|| format!("[{kind}] {title}"))
+    (!title.is_empty()).then(|| pb::ChatName {
+        kind: kind.into(),
+        title: title.to_owned(),
+        ..Default::default()
+    })
 }
 
 /// A person by descending specificity, like the Go `formatPersonName`
@@ -205,9 +283,40 @@ pub fn format_person_name(number: &str, names: &ContactNames) -> String {
     }
 }
 
+/// A name as the core's default topic templates render it (plan 099), so
+/// the tests read as the topic names this connector gave before.
+#[cfg(test)]
+pub(crate) fn shown(name: &pb::ChatName) -> String {
+    let person = || match (
+        name.saved.as_str(),
+        name.push.as_str(),
+        name.number.as_str(),
+    ) {
+        (saved, _, _) if !saved.is_empty() => saved.to_owned(),
+        (_, push, number) if !push.is_empty() && !number.is_empty() => format!("{push} ({number})"),
+        (_, push, _) if !push.is_empty() => push.to_owned(),
+        (_, _, number) if !number.is_empty() => number.to_owned(),
+        _ => name.title.clone(),
+    };
+    match name.kind() {
+        pb::ChatKind::Direct => format!("[P] {}", person()),
+        pb::ChatKind::Group if !name.community.is_empty() => {
+            format!("[G] {} › {}", name.community, name.title)
+        }
+        pb::ChatKind::Group | pb::ChatKind::Community => format!("[G] {}", name.title),
+        pb::ChatKind::Channel => format!("[C] {}", name.title),
+        pb::ChatKind::Status => "📢 Status".to_owned(),
+        pb::ChatKind::Unspecified => name.title.clone(),
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    fn shown_dm(is_from_me: bool, names: &ContactNames) -> Option<String> {
+        dm_name(is_from_me, "1555", names).map(|name| shown(&name))
+    }
 
     fn names(full: Option<&str>, push: Option<&str>) -> ContactNames {
         ContactNames {
@@ -241,46 +350,48 @@ mod tests {
     #[test]
     fn the_story_feed_is_titled_and_a_broadcast_list_is_not() {
         let status: Jid = "status@broadcast".parse().unwrap();
-        assert_eq!(broadcast_title(&status).as_deref(), Some("📢 Status"));
+        let feed = broadcast_name(&status).unwrap();
+        assert_eq!(
+            (feed.kind(), shown(&feed).as_str()),
+            (pb::ChatKind::Status, "📢 Status")
+        );
         let list: Jid = "1234567890@broadcast".parse().unwrap();
-        assert_eq!(broadcast_title(&list), None);
+        assert_eq!(broadcast_name(&list), None);
     }
 
     #[test]
-    fn an_empty_title_is_not_tagged() {
-        assert_eq!(tagged("G", ""), None);
-        assert_eq!(
-            tagged("P", "Alice (1555)").as_deref(),
-            Some("[P] Alice (1555)")
-        );
-        assert_eq!(tagged("G", "Family").as_deref(), Some("[G] Family"));
+    fn an_empty_title_names_nothing() {
+        assert_eq!(titled(pb::ChatKind::Group, " "), None);
+        let family = titled(pb::ChatKind::Group, " Family ").unwrap();
+        assert_eq!(family.title, "Family");
+        assert_eq!(shown(&family), "[G] Family");
     }
 
     #[test]
     fn a_dm_is_named_from_the_contact_on_either_side() {
         assert_eq!(
-            dm_title(false, "1555", &names(Some("Alice Smith"), None)).as_deref(),
+            shown_dm(false, &names(Some("Alice Smith"), None)).as_deref(),
             Some("[P] Alice Smith")
         );
         assert_eq!(
-            dm_title(false, "1555", &names(None, Some("Ali"))).as_deref(),
+            shown_dm(false, &names(None, Some("Ali"))).as_deref(),
             Some("[P] Ali (1555)")
         );
         assert_eq!(
-            dm_title(false, "1555", &ContactNames::default()).as_deref(),
+            shown_dm(false, &ContactNames::default()).as_deref(),
             Some("[P] 1555")
         );
         // A DM the owner starts is named after the known contact.
         assert_eq!(
-            dm_title(true, "1555", &names(Some("Alice Smith"), None)).as_deref(),
+            shown_dm(true, &names(Some("Alice Smith"), None)).as_deref(),
             Some("[P] Alice Smith")
         );
         assert_eq!(
-            dm_title(true, "1555", &names(None, Some("Ali"))).as_deref(),
+            shown_dm(true, &names(None, Some("Ali"))).as_deref(),
             Some("[P] Ali (1555)")
         );
         // Nothing known: never the bare number from the owner's side.
-        assert_eq!(dm_title(true, "1555", &ContactNames::default()), None);
+        assert_eq!(dm_name(true, "1555", &ContactNames::default()), None);
     }
 
     #[test]
@@ -294,18 +405,19 @@ mod tests {
     }
 
     #[test]
-    fn a_channel_title_is_tagged_c() {
-        assert_eq!(tagged("C", " News "), Some("[C] News".to_owned()));
-        assert_eq!(tagged("C", "  "), None);
+    fn a_channel_is_named_by_its_name() {
+        let news = titled(pb::ChatKind::Channel, " News ").unwrap();
+        assert_eq!(shown(&news), "[C] News");
+        assert_eq!(titled(pb::ChatKind::Channel, "  "), None);
     }
 
     #[test]
     fn a_channel_title_is_reused_until_it_expires() {
         let fetched = Instant::now();
-        let entry = ("[C] News".to_owned(), fetched);
+        let entry = ("News".to_owned(), fetched);
         assert_eq!(
             fresh(Some(&entry), fetched + Duration::from_secs(60)).as_deref(),
-            Some("[C] News")
+            Some("News")
         );
         assert_eq!(fresh(Some(&entry), fetched + CHANNEL_TTL), None);
         assert_eq!(fresh(None, fetched), None);

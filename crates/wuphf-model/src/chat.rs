@@ -41,10 +41,13 @@ pub struct ChatProfile {
     /// `None` until a timer is learned.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub disappearing: Option<DisappearingTimer>,
-    /// The display title, exactly as the connector sends it with messages
-    /// (tags included).
+    /// The display title connectors sent before plan 099 (tags included):
+    /// read only while `name` is unknown, never written any more.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub title: Option<String>,
+    /// The chat's name as parts (plan 099), from its messages and updates.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub name: Option<ChatName>,
     /// The group description or chat about text. `Some("")` when known to be
     /// empty.
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -84,6 +87,7 @@ impl ChatProfile {
             chat_id: chat_id.into(),
             disappearing: None,
             title: None,
+            name: None,
             description: None,
             avatar: None,
             participant_count: None,
@@ -305,9 +309,9 @@ pub struct ChatUpdate {
     pub chat_id: String,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub disappearing: Option<DisappearingTimer>,
-    /// The display title, exactly as the connector sends it with messages.
+    /// The chat's name as parts (plan 099), as its messages carry it.
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub title: Option<String>,
+    pub name: Option<ChatName>,
     /// Empty means cleared.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub description: Option<String>,

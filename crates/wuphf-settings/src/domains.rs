@@ -14,9 +14,11 @@ pub const CHAT: &str = "wuphf.chat";
 pub const CONNECTOR: &str = "wuphf.connector";
 /// A rule id.
 pub const RULE: &str = "wuphf.rule";
+/// A topic icon (plan 099): one emoji from a topic connector's icon set.
+pub const TOPIC_ICON: &str = "wuphf.topic_icon";
 
 /// Every domain, to register on the settings panel.
-pub fn all() -> [Domain; 3] {
+pub fn all() -> [Domain; 4] {
     [
         Domain {
             noun: ("chat", "chats"),
@@ -39,7 +41,27 @@ pub fn all() -> [Domain; 3] {
             many: "the rule ids",
             ..Domain::new(RULE, parse_rule)
         },
+        Domain {
+            noun: ("icon", "icons"),
+            one: "the topic icon, one emoji",
+            many: "the topic icons",
+            example: Some("👥"),
+            unknown: unknown_icon,
+            ..Domain::new(TOPIC_ICON, parse_icon)
+        },
     ]
+}
+
+/// One emoji.
+fn parse_icon(text: &str) -> Option<Value> {
+    let icon = text.trim();
+    wuphf_core::check_icon("", icon)
+        .is_ok()
+        .then(|| Value::String(icon.to_owned()))
+}
+
+fn unknown_icon(word: &str) -> String {
+    format!("`{word}` is not one emoji: pick an icon from the list")
 }
 
 /// A chat reference in its canonical text form.
@@ -68,7 +90,7 @@ mod tests {
 
     #[test]
     fn chats_parse_to_their_canonical_form() {
-        let [chat, connector, rule] = all();
+        let [chat, connector, rule, icon] = all();
         assert_eq!(
             (chat.parse)(" whatsapp-main:a%23b#7 "),
             Some(Value::String("whatsapp-main:a%23b#7".into()))
@@ -80,6 +102,8 @@ mod tests {
         );
         assert_eq!((connector.parse)("tele:gram"), None);
         assert_eq!((rule.parse)("a.b"), None);
+        assert_eq!((icon.parse)(" 👥 "), Some(Value::String("👥".into())));
+        assert_eq!((icon.parse)("G"), None);
     }
 
     /// The config types name domains as literals (`#[botconf(domain =

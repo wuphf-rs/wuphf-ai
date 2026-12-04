@@ -111,8 +111,10 @@ mod tests {
         (0..n)
             .map(|i| pb::ListedChat {
                 chat_id: format!("{i}@g.us"),
-                title: String::new(),
-                kind: pb::ChatKind::Group.into(),
+                name: Some(pb::ChatName {
+                    kind: pb::ChatKind::Group.into(),
+                    ..pb::ChatName::default()
+                }),
             })
             .collect()
     }

@@ -11,12 +11,12 @@ import (
 	"go.mau.fi/whatsmeow/types/events"
 )
 
-// ChatNamer resolves a human-readable title for a chat so the core can label a
-// freshly provisioned mirror thread. The chat kind (group, newsletter, contact)
-// is derived from the JID, so callers need not classify it. Implementations are
-// expected to cache, as it is queried per inbound message.
+// ChatNamer names a chat as parts (plan 099), so the core can name its mirror
+// thread. The chat kind (group, newsletter, contact) is derived from the JID,
+// so callers need not classify it. Implementations are expected to cache, as
+// it is queried per inbound message.
 type ChatNamer interface {
-	ChatTitle(ctx context.Context, chat types.JID) string
+	ChatName(ctx context.Context, chat types.JID) *wuphfpb.ChatName
 	// PersonName resolves a sender's display name for a mirror header. The
 	// pushHint is the push name carried on the triggering message.
 	PersonName(ctx context.Context, jid types.JID, pushHint string) string
@@ -206,7 +206,7 @@ func (n Normalizer) handle(ctx context.Context, message *events.Message, broadca
 	// ahead of the message, so a mirror topic the message creates starts
 	// with a complete info card.
 	if n.profiles != nil {
-		if sighting := n.profiles.firstSighting(ctx, message.Info.Chat, event.GetChatId(), event.GetChatTitle()); sighting != nil {
+		if sighting := n.profiles.firstSighting(ctx, message.Info.Chat, event.GetChatId(), event.GetChatName()); sighting != nil {
 			if err := n.sendChatUpdates(ctx, []*wuphfpb.ChatUpdate{sighting}, true); err != nil {
 				return err
 			}
@@ -507,9 +507,7 @@ func (n Normalizer) normalize(ctx context.Context, message *events.Message) (*wu
 		TimestampMs:       message.Info.Timestamp.UnixMilli(),
 	}
 	if n.namer != nil {
-		if title := n.namer.ChatTitle(ctx, message.Info.Chat); title != "" {
-			event.ChatTitle = &title
-		}
+		event.ChatName = n.namer.ChatName(ctx, message.Info.Chat)
 	}
 	// The participant is set for every chat kind but a channel: mirror
 	// targets label a message with its author only when a participant is
@@ -724,8 +722,8 @@ func (n Normalizer) HandleGroupInfo(ctx context.Context, evt *events.GroupInfo) 
 	}
 	if evt.Name != nil || community != nil {
 		n.forgetTitle(evt.JID)
-		if title := n.groupTitle(ctx, evt); title != "" {
-			update.Title = &title
+		if name := n.groupName(ctx, evt); name != nil {
+			update.Name = name
 			changed = true
 		}
 	}
@@ -769,19 +767,19 @@ func (n Normalizer) HandleGroupInfo(ctx context.Context, evt *events.GroupInfo) 
 	return n.sendChatUpdates(ctx, []*wuphfpb.ChatUpdate{update}, false)
 }
 
-// groupTitle is the group's display title after a notification: read again
-// (in its community, plan 085), or the notification's new name alone when
-// it cannot be.
-func (n Normalizer) groupTitle(ctx context.Context, evt *events.GroupInfo) string {
+// groupName is the group's name after a notification: read again (in its
+// community, plan 085), or the notification's new name alone when it cannot
+// be.
+func (n Normalizer) groupName(ctx context.Context, evt *events.GroupInfo) *wuphfpb.ChatName {
 	if n.namer != nil {
-		if title := n.namer.ChatTitle(ctx, evt.JID); title != "" {
-			return title
+		if name := n.namer.ChatName(ctx, evt.JID); name != nil {
+			return name
 		}
 	}
 	if evt.Name != nil {
-		return tagged("G", evt.Name.Name)
+		return titledName(wuphfpb.ChatKind_CHAT_KIND_GROUP, evt.Name.Name)
 	}
-	return ""
+	return nil
 }
 
 // participantChange reports one membership event. The actor (absent for an
@@ -817,7 +815,7 @@ func (n Normalizer) HandlePicture(ctx context.Context, evt *events.Picture) erro
 	return n.sendChatUpdates(ctx, []*wuphfpb.ChatUpdate{update}, false)
 }
 
-// HandleNameChange reports a direct chat's title again after the person's
+// HandleNameChange reports a direct chat's name again after the person's
 // saved name, push name or business name changed, so the mirror topic is
 // renamed. A change from a full app-state sync is a snapshot.
 func (n Normalizer) HandleNameChange(ctx context.Context, person types.JID, snapshot bool) error {
@@ -831,13 +829,13 @@ func (n Normalizer) HandleNameChange(ctx context.Context, person types.JID, snap
 	}
 	person = person.ToNonAD()
 	n.forgetTitle(person)
-	title := n.namer.ChatTitle(ctx, person)
-	if title == "" {
+	name := n.namer.ChatName(ctx, person)
+	if name == nil {
 		return nil
 	}
 	return n.sendChatUpdates(ctx, []*wuphfpb.ChatUpdate{{
 		ChatId: n.canonical(ctx, person).String(),
-		Title:  &title,
+		Name:   name,
 	}}, snapshot)
 }
 
@@ -866,9 +864,7 @@ func (n Normalizer) HandleHistorySync(ctx context.Context, evt *events.HistorySy
 			ChatId:       n.canonical(ctx, jid).String(),
 			Disappearing: timer,
 		}
-		if title := n.historyTitle(ctx, jid, conversation.GetName()); title != "" {
-			update.Title = &title
-		}
+		update.Name = n.historyName(ctx, jid, conversation.GetName())
 		pinned := conversation.GetPinned() > 0
 		archived := conversation.GetArchived()
 		update.Pinned = &pinned
@@ -879,18 +875,18 @@ func (n Normalizer) HandleHistorySync(ctx context.Context, evt *events.HistorySy
 	return n.sendChatUpdates(ctx, updates, true)
 }
 
-// historyTitle is a history-sync conversation's display title: a group's
-// synced name, tagged, without a group-info call per chat (a sync holds
-// hundreds); a direct chat's title from the local contact store, which
-// already holds the sync's push names.
-func (n Normalizer) historyTitle(ctx context.Context, jid types.JID, name string) string {
+// historyName is a history-sync conversation's name: a group's synced
+// subject, without a group-info call per chat (a sync holds hundreds); a
+// direct chat's person from the local contact store, which already holds
+// the sync's push names. Nil when nothing names it.
+func (n Normalizer) historyName(ctx context.Context, jid types.JID, name string) *wuphfpb.ChatName {
 	if jid.Server == types.GroupServer {
-		return tagged("G", name)
+		return titledName(wuphfpb.ChatKind_CHAT_KIND_GROUP, name)
 	}
 	if n.namer == nil {
-		return ""
+		return nil
 	}
-	return n.namer.ChatTitle(ctx, jid)
+	return n.namer.ChatName(ctx, jid)
 }
 
 // replyChatID is the chat a reply quotes from, when it is another chat than

@@ -15,6 +15,7 @@ import (
 	"github.com/wuphf-rs/wuphf-ai/connectors/shared/chatdir"
 	"github.com/wuphf-rs/wuphf-ai/connectors/shared/setup"
 	"github.com/wuphf-rs/wuphf-ai/connectors/whatsapp/internal/config"
+	wuphfpb "github.com/wuphf-rs/wuphf-ai/proto/go/connector/v1"
 	"go.mau.fi/whatsmeow"
 	"go.mau.fi/whatsmeow/appstate"
 	"go.mau.fi/whatsmeow/store/sqlstore"
@@ -237,6 +238,9 @@ type accountChat struct {
 	id    string
 	title string
 	kind  chatdir.Kind
+	// name is the chat's name as parts, as the core's chat list takes it
+	// (plan 099).
+	name *wuphfpb.ChatName
 }
 
 // accountChats are the account's chats (see directoryChats), by title; shared
@@ -245,7 +249,7 @@ func accountChats(groups []*types.GroupInfo, contacts map[types.JID]types.Contac
 	newsletters []*types.NewsletterMetadata, canonical func(types.JID) types.JID) []accountChat {
 	var out []accountChat
 	seen := map[string]bool{}
-	add := func(jid types.JID, title string, kind chatdir.Kind) {
+	add := func(jid types.JID, title string, name *wuphfpb.ChatName, kind chatdir.Kind) {
 		id := canonical(jid.ToNonAD()).String()
 		if seen[id] {
 			return
@@ -254,7 +258,10 @@ func accountChats(groups []*types.GroupInfo, contacts map[types.JID]types.Contac
 		if strings.TrimSpace(title) == "" {
 			title = jid.User
 		}
-		out = append(out, accountChat{id: id, title: title, kind: kind})
+		if name == nil {
+			name = titledName(listedKind(kind), title)
+		}
+		out = append(out, accountChat{id: id, title: title, kind: kind, name: name})
 	}
 	names := groupNames(groups)
 	for _, group := range groups {
@@ -266,16 +273,16 @@ func accountChats(groups []*types.GroupInfo, contacts map[types.JID]types.Contac
 		if parent := parentOf(group); !parent.IsEmpty() {
 			community = names(parent)
 		}
-		add(group.JID, communityName(community, group.Name), kind)
+		add(group.JID, communityName(community, group.Name), groupName(group, names), kind)
 	}
 	for jid, contact := range contacts {
 		if strings.TrimSpace(contact.FullName) == "" && strings.TrimSpace(contact.BusinessName) == "" {
 			continue
 		}
-		add(jid, formatPersonName(jid, contact, ""), chatdir.Direct)
+		add(jid, formatPersonName(jid, contact, ""), personParts(jid, contact, ""), chatdir.Direct)
 	}
 	for _, newsletter := range newsletters {
-		add(newsletter.ID, newsletter.ThreadMeta.Name.Text, chatdir.Channel)
+		add(newsletter.ID, newsletter.ThreadMeta.Name.Text, nil, chatdir.Channel)
 	}
 	slices.SortFunc(out, func(a, b accountChat) int {
 		return cmp.Or(cmp.Compare(strings.ToLower(a.title), strings.ToLower(b.title)), cmp.Compare(a.id, b.id))

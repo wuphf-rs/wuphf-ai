@@ -25,7 +25,7 @@ use botconf_grpc::proto::settings_server::SettingsServer;
 use botconf_grpc::{Authorizer, Operation, Principal, SettingsService};
 use botconf_panel::{
     ActOutcome, Context, DataInput, DataPage, DataSource, DataViewer, Name, Names, Panel,
-    SectionAction,
+    Previewer, SectionAction,
 };
 use serde_json::Value;
 use std::collections::{HashMap, HashSet};
@@ -36,7 +36,10 @@ use std::sync::Arc;
 use tonic::Status;
 use tonic::metadata::MetadataMap;
 use tracing::warn;
-use wuphf_model::{ChatAddress, ChatRef, ConnectorId, DirectoryChatKind, ListedChat, ObservedChat};
+use wuphf_core::render_chat_name;
+use wuphf_model::{
+    ChatAddress, ChatKind, ChatName, ChatRef, ConnectorId, ListedChat, ObservedChat,
+};
 use wuphf_settings::{PanelTokenStore, SettingsStore, WuphfSchema, domains};
 use wuphf_storage::{
     ChatProfileStore, ObservationStore, PanelTokens, StorageResult, TopologyStore,
@@ -55,7 +58,8 @@ pub const PANEL_COMMAND: &str = "wuphf";
 /// panel, whose long buttons' handles are kept in `storage` so they survive a
 /// restart, behind [`WuphfAuthorizer`], with [`WuphfNames`] naming the
 /// references. A connector's section also offers the commands its live
-/// session declared (`commands`, plan 058).
+/// session declared (`commands`, plan 058). `preview` describes a change
+/// before the panel stores it (plan 099: the topics it renames).
 pub fn settings_server<S>(
     settings: Arc<SettingsStore>,
     storage: Arc<S>,
@@ -63,6 +67,7 @@ pub fn settings_server<S>(
     observer_token: Option<String>,
     commands: Arc<LiveSessions>,
     pages: Option<(&str, Arc<dyn DataSource>)>,
+    preview: Option<Previewer>,
 ) -> SettingsServer<SettingsService<WuphfSchema>>
 where
     S: ObservationStore + TopologyStore + ChatProfileStore + PanelTokens,
@@ -78,6 +83,10 @@ where
     // button.
     let panel = match pages {
         Some((title, source)) => panel.data(title, SharedPages(source)),
+        None => panel,
+    };
+    let panel = match preview {
+        Some(preview) => panel.preview(move |call| preview(call)),
         None => panel,
     };
     SettingsService::new(
@@ -272,12 +281,12 @@ where
         connector: &ConnectorId,
         address: &ChatAddress,
     ) -> StorageResult<Option<String>> {
+        let routing = Arc::clone(&self.store.current().derived.routing);
         let listed = self
             .storage
             .known_chat(connector, &address.chat_id)
             .await?
-            .map(|chat| chat.title)
-            .filter(|title| !title.is_empty());
+            .and_then(|chat| render_chat_name(&routing, connector, &chat.name));
         match listed {
             Some(title) => Ok(Some(title)),
             None => self.observed_title(connector, address).await,
@@ -330,7 +339,10 @@ where
     async fn picker_chats(&self) -> StorageResult<Vec<PickerChat>> {
         let observed = self.storage.list_observed_chats().await?;
         let listed = self.storage.list_known_chats().await?;
-        let mut chats = merge_picker_chats(observed, listed);
+        let routing = Arc::clone(&self.store.current().derived.routing);
+        let mut chats = merge_picker_chats(observed, listed, |connector, name| {
+            render_chat_name(&routing, connector, name)
+        });
         let offered: HashSet<(ConnectorId, String)> = chats
             .iter()
             .map(|chat| (chat.connector_id.clone(), chat.chat_id.clone()))
@@ -455,6 +467,18 @@ where
                     .map(|id| (Value::String(id.clone()), name(id.clone())))
                     .collect()
             }
+            // The icons the connected topic connectors may use (plan 099).
+            domains::TOPIC_ICON => self
+                .store
+                .schema()
+                .thread_facts()
+                .icons()
+                .into_iter()
+                .filter(|icon| keep(icon))
+                .skip(offset)
+                .take(limit)
+                .map(|icon| (Value::String(icon.clone()), name(icon)))
+                .collect(),
             _ => Vec::new(),
         }
     }
@@ -529,10 +553,12 @@ impl PickerChat {
 
 /// The chats with messages (most recent first, titled by the connector's
 /// list when it names them), then the listed chats without messages (by
-/// connector, then title). Each chat once.
+/// connector, then title). Each chat once. A listed chat is titled as its
+/// topic would be (`render`, plan 099).
 fn merge_picker_chats(
     observed: Vec<ObservedChat>,
     listed: Vec<(ConnectorId, ListedChat)>,
+    render: impl Fn(&ConnectorId, &ChatName) -> Option<String>,
 ) -> Vec<PickerChat> {
     let mut titles: HashMap<(ConnectorId, String), String> = HashMap::new();
     let mut listed_only = Vec::new();
@@ -542,15 +568,16 @@ fn merge_picker_chats(
         .collect();
     for (connector_id, chat) in listed {
         let key = (connector_id.clone(), chat.chat_id.clone());
+        let title = render(&connector_id, &chat.name);
         if observed_ids.contains(&key) {
-            if !chat.title.is_empty() {
-                titles.insert(key, chat.title);
+            if let Some(title) = title {
+                titles.insert(key, title);
             }
             continue;
         }
         listed_only.push(PickerChat {
-            direct_listed_only: chat.kind == DirectoryChatKind::Direct,
-            title: (!chat.title.is_empty()).then_some(chat.title),
+            direct_listed_only: chat.name.kind == ChatKind::Direct,
+            title,
             chat_id: chat.chat_id,
             connector_id,
         });
@@ -581,6 +608,8 @@ where
                 domains::CONNECTOR => self.connector_name(id).map(name),
                 // Rules are keyed by id; nothing nicer exists.
                 domains::RULE => Some(name(id.to_owned())),
+                // An icon is its own name.
+                domains::TOPIC_ICON => Some(name(id.to_owned())),
                 domains::CHAT => {
                     let chat = ChatRef::from_str(id).ok()?;
                     match self.chat_name(&chat).await {

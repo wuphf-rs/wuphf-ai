@@ -86,9 +86,7 @@ func (r postingReporter) Snapshot(ctx context.Context) error {
 				Posting:   groupPosting(group, r.directory.OwnPN(), r.directory.OwnLID()),
 				Community: groupCommunity(group, names),
 			}
-			if title := groupTitle(group, names); title != "" {
-				update.Title = &title
-			}
+			update.Name = groupName(group, names)
 			updates = append(updates, update)
 		}
 	}
@@ -99,9 +97,7 @@ func (r postingReporter) Snapshot(ctx context.Context) error {
 			update := &wuphfpb.ChatUpdate{ChatId: channel.ID.String(), Posting: newsletterPosting(channel)}
 			// A channel's rename sends no event: its name rides here, so each
 			// connect renames the topic of a renamed channel.
-			if title := tagged("C", channel.ThreadMeta.Name.Text); title != "" {
-				update.Title = &title
-			}
+			update.Name = titledName(wuphfpb.ChatKind_CHAT_KIND_CHANNEL, channel.ThreadMeta.Name.Text)
 			updates = append(updates, update)
 		}
 	}

@@ -4,7 +4,7 @@ use std::collections::BTreeMap;
 use std::{path::PathBuf, sync::Arc, time::Duration};
 use tonic::transport::Server;
 use tonic::transport::server::TcpIncoming;
-use wuphf_core::Core;
+use wuphf_core::{Core, ThreadFactsBook};
 use wuphf_functions::{FunctionHub, GrpcFunctionService, GrpcProviderService};
 use wuphf_proto::connector as pb;
 use wuphf_proto::connector::connector_transport_server::ConnectorTransportServer;
@@ -31,6 +31,7 @@ use wuphf_runtime::{
     post_pages::{DataPages, PostPages},
     settings_auth::settings_server,
     startups::{Started, StartupNotices},
+    topic_preview,
 };
 use wuphf_settings::{LiveRouting, WuphfSchema};
 
@@ -89,6 +90,10 @@ enum Command {
     Settings {
         #[arg(long, default_value = "config/example.toml")]
         config: PathBuf,
+        /// Store a change without asking first, even one that renames mirror
+        /// topics (`set --yes <key> <value>`).
+        #[arg(long, short = 'y', global = true)]
+        yes: bool,
         #[command(subcommand)]
         action: settings::SettingsSubcommand,
     },
@@ -183,7 +188,11 @@ async fn main() -> Result<()> {
         Command::Functions {
             command: FunctionsCommand::List { address },
         } => list_functions(address).await,
-        Command::Settings { config, action } => settings::run(&config, action).await,
+        Command::Settings {
+            config,
+            yes,
+            action,
+        } => settings::run(&config, action, yes).await,
         Command::Setup { config, env_file } => setup::run(config, env_file),
         Command::Export {
             config,
@@ -230,7 +239,15 @@ async fn serve(path: PathBuf) -> Result<()> {
     // Held while the core runs, so an offline import never writes under it.
     let _database_lock = backup::lock_database(&backup::database_url(&path)?)
         .context("lock the core's database (is another core, or an import, using it?)")?;
-    let (storage, settings) = settings::open(&path, WuphfSchema::new()).await?;
+    // What each connector reports about its threads (plan 099): recorded at
+    // registration, read by the core (topic names' length and icons) and the
+    // settings (which icons may be set).
+    let thread_facts = Arc::new(ThreadFactsBook::default());
+    let (storage, settings) = settings::open(
+        &path,
+        WuphfSchema::new().with_thread_facts(Arc::clone(&thread_facts)),
+    )
+    .await?;
     // Connectors declaring their own settings get a section in the store
     // (stored declarations were restored by `open`).
     let connector_settings = Arc::new(ConnectorSettings::new(
@@ -271,13 +288,16 @@ async fn serve(path: PathBuf) -> Result<()> {
     // The live connector sessions: the commands they declare, offered on their
     // sections in the settings panel, and the health probes (plan 079).
     let sessions = Arc::new(LiveSessions::default());
-    let (runtime, channels, observer) = Runtime::channelled(
-        Arc::new(Core::new(
+    let core = Arc::new(
+        Core::new(
             Arc::clone(&storage),
             LiveRouting::new(Arc::clone(&settings)),
-        )),
-        128,
+        )
+        .with_thread_facts(Arc::clone(&thread_facts)),
     );
+    // Plan 099: the panel previews a change that renames topics.
+    let previewer = topic_preview::previewer(Arc::clone(&core), Arc::clone(&settings));
+    let (runtime, channels, observer) = Runtime::channelled(core, 128);
     // New releases are told to the owner through the notice targets.
     update::spawn_check(&configuration.updates, &path, runtime.owner_sender());
     // Plan 097: what changed in this release, once, then the developer's
@@ -363,6 +383,7 @@ async fn serve(path: PathBuf) -> Result<()> {
         observer_token_value.clone(),
         Arc::clone(&sessions),
         Some((HEALTH_ENTRY, pages)),
+        Some(previewer),
     );
     let health_service = HealthTransportServer::with_interceptor(
         GrpcHealthService::new(Arc::clone(&health)),
@@ -386,8 +407,14 @@ async fn serve(path: PathBuf) -> Result<()> {
     // every minute; each chat is polled every channels.counts_poll_minutes.
     let reaction_task = story_sender
         .spawn_reaction_polls(Arc::clone(&sessions), std::time::Duration::from_secs(60));
-    // `/resync all` (plan 091): one topic rename every 3 s.
-    let resync_task = story_sender.spawn_title_resyncs(std::time::Duration::from_secs(3));
+    // Topic renames (`/resync`, plan 091; template changes, plan 099) and
+    // the connectors' chat-name lookups: one of each every 3 s.
+    let resync_task =
+        story_sender.spawn_title_resyncs(Arc::clone(&sessions), wuphf_core::RENAME_EVERY);
+    // Topic names follow the templates (reconciled now and on every settings
+    // change) and each connector is asked, when it connects, for the names
+    // of chats mirrored before plan 099.
+    let names_task = story_sender.spawn_topic_names(Arc::clone(&sessions), Arc::clone(&settings));
     // Media retention (plan 096): orphans and the media `media_retention` no
     // longer keeps, swept every 15 minutes.
     let media_task = spawn_media_sweeps(
@@ -413,7 +440,8 @@ async fn serve(path: PathBuf) -> Result<()> {
         .add_service(ConnectorTransportServer::new(
             GrpcConnectorService::new(handle, connector_tokens)
                 .with_settings(connector_settings)
-                .with_commands(sessions),
+                .with_commands(sessions)
+                .with_thread_facts(thread_facts),
         ))
         .add_service(MediaTransportServer::with_interceptor(
             media_service,
@@ -443,6 +471,7 @@ async fn serve(path: PathBuf) -> Result<()> {
     story_task.abort();
     reaction_task.abort();
     resync_task.abort();
+    names_task.abort();
     media_task.abort();
     notes_task.abort();
     notices_task.abort();

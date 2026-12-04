@@ -317,7 +317,10 @@ mod tests {
             source: SourceAddress {
                 connector_id: ConnectorId("whatsapp".into()),
                 address: ChatAddress::new(chat, None),
-                chat_title: Some("Chat".into()),
+                chat_name: Some(wuphf_model::ChatName::titled(
+                    wuphf_model::ChatKind::Group,
+                    "Chat",
+                )),
             },
             payload: EventKind::NewMessage(NewMessage {
                 sticker_pack: None,

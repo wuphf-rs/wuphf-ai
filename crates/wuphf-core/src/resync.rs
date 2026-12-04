@@ -1,12 +1,15 @@
-//! `/resync` (plan 091): put a mirror topic's name back to the title the core
-//! has for its conversation, even when the core thinks it unchanged (a rename
-//! that failed, a topic renamed by hand). The owner types it in a mirror
-//! topic; `/resync all` does every mirror topic of that forum, one rename
-//! per [`Core::next_resync`] call, which the runtime paces so a forum's
-//! renames never queue ahead of its messages at once. The command is never
-//! routed and is deleted where it was typed.
+//! `/resync` (plan 091): put a mirror topic's name back to what the core
+//! names it, even when the core thinks it unchanged (a rename that failed, a
+//! topic renamed by hand). The owner types it in a mirror topic; `/resync
+//! all` does every mirror topic of that forum. Since plan 099 the source
+//! connector is first asked for the chat's name parts (`DescribeChats`), so a
+//! contact saved since or a number learned since shows up; the rename follows
+//! its answer, or 20 seconds without one. Requests and renames are handed out
+//! one per [`Core::next_describe`] and [`Core::next_resync`] call, which the
+//! runtime paces so a forum's renames never queue ahead of its messages at
+//! once. The command is never routed and is deleted where it was typed.
 
-use std::collections::{HashMap, HashSet, VecDeque};
+use std::collections::HashSet;
 use std::sync::Arc;
 
 use wuphf_model::{
@@ -16,6 +19,7 @@ use wuphf_model::{
 use wuphf_storage::Storage;
 
 use crate::commands::owner_command;
+use crate::naming::ThreadName;
 use crate::posts::target_of;
 use crate::{Core, CoreError, RoutingConfig};
 
@@ -44,17 +48,6 @@ pub(crate) fn resync_command(text: &str) -> Option<Resync> {
     })
 }
 
-/// The topics waiting for a `/resync all` rename, each once, and the renames
-/// a `/resync` sent that answer in their topic when they change nothing. In
-/// memory: a restart forgets them, and the owner sends the command again.
-#[derive(Default)]
-pub(crate) struct ResyncQueue {
-    order: VecDeque<EndpointId>,
-    queued: HashSet<EndpointId>,
-    /// A `/resync`'s rename, by dispatch, with the title it set.
-    awaiting: HashMap<DispatchId, String>,
-}
-
 /// The reply in a topic whose conversation has no name yet.
 const NO_NAME: &str = "No name known for this chat yet: it gets one with its next message.";
 
@@ -74,40 +67,6 @@ fn reply(conversation: &Conversation, endpoint: &Endpoint, text: String) -> Disp
         },
         None,
     )
-}
-
-impl ResyncQueue {
-    fn push(&mut self, endpoint: EndpointId) {
-        if self.queued.insert(endpoint) {
-            self.order.push_back(endpoint);
-        }
-    }
-
-    fn pop(&mut self) -> Option<EndpointId> {
-        let endpoint = self.order.pop_front()?;
-        self.queued.remove(&endpoint);
-        Some(endpoint)
-    }
-}
-
-/// The rename that puts `endpoint`'s topic back to `conversation`'s title;
-/// `None` while the conversation has no title (its topic is named with the
-/// raw chat id) or the endpoint no topic.
-fn rename(conversation: &Conversation, endpoint: &Endpoint) -> Option<Dispatch> {
-    let title = conversation
-        .title
-        .as_deref()
-        .map(str::trim)
-        .filter(|title| !title.is_empty())?;
-    endpoint.thread_id.as_ref()?;
-    Some(Dispatch::new(
-        target_of(endpoint),
-        conversation.id,
-        Action::RenameThread {
-            title: title.to_owned(),
-        },
-        None,
-    ))
 }
 
 /// The delete of a command where it was typed. Always a revoke: a topic whose
@@ -177,43 +136,86 @@ where
         {
             return Ok(None);
         }
-        let mut dispatches = vec![command_delete(
-            &origin,
-            &conversation,
-            command_message,
-            native_id,
-        )];
+        let delete = command_delete(&origin, &conversation, command_message, native_id);
         match command {
-            Resync::Topic => match rename(&conversation, &origin) {
-                Some(rename) => {
-                    if let Action::RenameThread { title } = &rename.action {
-                        self.resyncs
-                            .lock()
-                            .unwrap()
-                            .awaiting
-                            .insert(rename.id, title.clone());
-                    }
-                    dispatches.push(rename);
-                }
-                None => dispatches.push(reply(&conversation, &origin, NO_NAME.to_owned())),
-            },
+            Resync::Topic => self.queue_resync(&conversation, Some(origin_endpoint)),
             Resync::Forum => {
                 let topics = self
                     .storage
                     .thread_endpoints(&origin.connector_id, &origin.chat_id)
                     .await?;
-                let mut queue = self.resyncs.lock().unwrap();
+                let mut seen = HashSet::new();
                 for topic in topics {
-                    queue.push(topic);
+                    let Some(conversation) = self.storage.conversation_for_endpoint(topic).await?
+                    else {
+                        continue;
+                    };
+                    if seen.insert(conversation.id) {
+                        self.queue_resync(&conversation, None);
+                    }
                 }
             }
         }
-        let (dispatches, blocked) = self.save_dispatches(routing, dispatches).await?;
+        let (dispatches, blocked) = self.save_dispatches(routing, vec![delete]).await?;
         Ok(Some(IngestOutcome::Routed {
             message_id: command_message.id,
             dispatches,
             blocked,
         }))
+    }
+
+    /// Rename `conversation`'s mirror threads to what the templates render
+    /// now (the stored name while nothing renders): with `force` even when
+    /// they already have it. `reply_at`, the topic a `/resync` was typed in,
+    /// hears "Already named …" when its rename changes nothing, or that no
+    /// name is known. The saved dispatches.
+    pub(crate) async fn rename_conversation(
+        &self,
+        routing: &Arc<RoutingConfig>,
+        conversation: Conversation,
+        force: bool,
+        reply_at: Option<EndpointId>,
+    ) -> Result<Vec<Dispatch>, CoreError> {
+        let rendered = self.render_conversation(routing, &conversation).await?;
+        if !force {
+            return match rendered {
+                Some(name) => {
+                    self.retitle_conversation(routing, conversation, &name)
+                        .await
+                }
+                None => Ok(Vec::new()),
+            };
+        }
+        let stored = conversation
+            .title
+            .as_deref()
+            .map(str::trim)
+            .filter(|title| !title.is_empty())
+            .map(|title| ThreadName {
+                title: title.to_owned(),
+                icon: conversation.icon.clone(),
+            });
+        let Some(name) = rendered.or(stored) else {
+            let Some(reply_at) = reply_at else {
+                return Ok(Vec::new());
+            };
+            let topic = self.storage.endpoint(reply_at).await?;
+            let note = reply(&conversation, &topic, NO_NAME.to_owned());
+            let (pending, _) = self.save_dispatches(routing, vec![note]).await?;
+            return Ok(pending);
+        };
+        let renames = self.apply_name(routing, conversation, &name).await?;
+        if let Some(reply_at) = reply_at {
+            let mut naming = self.naming.lock().unwrap();
+            for rename in &renames {
+                if rename.to.endpoint_id == reply_at
+                    && matches!(rename.action, Action::RenameThread { .. })
+                {
+                    naming.awaiting.insert(rename.id, name.title.clone());
+                }
+            }
+        }
+        Ok(renames)
     }
 
     /// A just-acknowledged `dispatch`'s answer in its topic: "Already named
@@ -225,7 +227,7 @@ where
         dispatch: &Dispatch,
         unchanged: bool,
     ) -> Result<Option<Dispatch>, CoreError> {
-        let Some(title) = self.resyncs.lock().unwrap().awaiting.remove(&dispatch.id) else {
+        let Some(title) = self.naming.lock().unwrap().awaiting.remove(&dispatch.id) else {
             return Ok(None);
         };
         if !unchanged {
@@ -242,42 +244,36 @@ where
 
     /// Stop waiting on a `/resync`'s rename that failed.
     pub(crate) fn forget_resync(&self, dispatch_id: DispatchId) {
-        self.resyncs.lock().unwrap().awaiting.remove(&dispatch_id);
+        self.naming.lock().unwrap().awaiting.remove(&dispatch_id);
     }
 
-    /// The next queued `/resync all` rename, saved and ready to send, or
-    /// `None` when none is waiting. Topics that are no longer a mirror, or
-    /// whose conversation has no title, are skipped.
-    pub async fn next_resync(&self) -> Result<Option<Dispatch>, CoreError> {
+    /// The next queued rename's dispatches (one per mirror thread of its
+    /// conversation), saved and ready to send; empty when none is waiting.
+    /// A conversation that is gone, or whose name did not change after all,
+    /// is skipped.
+    pub async fn next_resync(&self) -> Result<Vec<Dispatch>, CoreError> {
         let routing = self.routing.routing();
         loop {
-            let Some(endpoint_id) = self.resyncs.lock().unwrap().pop() else {
-                return Ok(None);
+            let Some(rename) = self.naming.lock().unwrap().pop_rename() else {
+                return Ok(Vec::new());
             };
-            let Some(conversation) = self.storage.conversation_for_endpoint(endpoint_id).await?
-            else {
-                continue;
-            };
-            let endpoint = self.storage.endpoint(endpoint_id).await?;
-            if !self
-                .with_routing(&routing)
-                .is_mirror(&conversation, &endpoint)
-            {
-                continue;
-            }
-            let Some(dispatch) = rename(&conversation, &endpoint) else {
+            let Some(conversation) = self.storage.conversation(rename.conversation).await? else {
                 continue;
             };
             // A rename held by a paused direction (plan 079) waits there:
             // this call's work is done either way.
-            let (pending, _) = self.save_dispatches(&routing, vec![dispatch]).await?;
-            return Ok(pending.into_iter().next());
+            let dispatches = self
+                .rename_conversation(&routing, conversation, rename.force, rename.reply_at)
+                .await?;
+            if !dispatches.is_empty() {
+                return Ok(dispatches);
+            }
         }
     }
 
-    /// How many topics wait for a `/resync all` rename.
+    /// How many renames and name requests wait.
     pub fn queued_resyncs(&self) -> usize {
-        self.resyncs.lock().unwrap().order.len()
+        self.naming.lock().unwrap().len()
     }
 }
 
@@ -293,19 +289,5 @@ mod tests {
         assert_eq!(resync_command("/resync please"), Some(Resync::Topic));
         assert_eq!(resync_command("/resyncing"), None);
         assert_eq!(resync_command("resync"), None);
-    }
-
-    #[test]
-    fn the_queue_holds_each_topic_once_in_order() {
-        let mut queue = ResyncQueue::default();
-        let (a, b) = (EndpointId::new(), EndpointId::new());
-        queue.push(a);
-        queue.push(b);
-        queue.push(a);
-        assert_eq!(queue.pop(), Some(a));
-        queue.push(a);
-        assert_eq!(queue.pop(), Some(b));
-        assert_eq!(queue.pop(), Some(a));
-        assert_eq!(queue.pop(), None);
     }
 }

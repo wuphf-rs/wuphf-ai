@@ -10,7 +10,7 @@ use std::net::SocketAddr;
 use wuphf_functions::FunctionsConfig;
 pub use wuphf_model::ChatTarget;
 use wuphf_model::{
-    ChatAddress, ChatFilter, ChatSettings, ChatStateDirection, ConnectorId, RuleKind,
+    ChatAddress, ChatFilter, ChatKind, ChatSettings, ChatStateDirection, ConnectorId, RuleKind,
 };
 use wuphf_update::config::UpdatesConfig;
 
@@ -28,7 +28,7 @@ const FILE_DESCRIPTION: &str = "Every key can be overridden by an environment va
      the first `:`, so chat ids may contain `:`. Inside the chat and the thread, write `#` \
      as `%23` and `%` as `%25`. Connector ids may not contain `:`, `#`, `%` or spaces.\n\n\
      Runtime settings (`notify`, `chats`, `rules`, `chat_state`, \
-     `stories`, `channels`, `media_retention`) can also be changed while the core \
+     `stories`, `channels`, `media_retention`, `topics`) can also be changed while the core \
      runs, from a settings panel or `wuphf-server settings`: stored overrides win over this \
      file, and unsetting one goes back to it.";
 
@@ -275,6 +275,13 @@ pub struct Configuration {
     /// trouble.
     #[serde(default)]
     pub notices: NoticesConfig,
+    /// How mirror topics are named and iconed (plan 099): a template per
+    /// kind of chat, and an icon per kind. A `[chats]` block's `topic_name`
+    /// and `topic_icon` change them for one chat, a community or a
+    /// connector. Changing one renames the topics it covers, one every 3
+    /// seconds.
+    #[serde(default)]
+    pub topics: TopicsConfig,
     #[serde(default)]
     pub functions: FunctionsConfig,
     #[serde(default)]
@@ -334,6 +341,149 @@ impl Default for StoriesConfig {
 
 fn default_true() -> bool {
     true
+}
+
+/// `[topics]` (plan 099): how mirror topics are named and iconed.
+#[derive(Debug, Clone, Default, Deserialize, Serialize, Describe)]
+pub struct TopicsConfig {
+    /// The name of each kind of chat's topics: a template (Jinja, as
+    /// minijinja runs it). It may use `name` (the chat's best name: a
+    /// person's saved name, else `Business (Business)`, else `Push
+    /// (number)`, else the number; a group's or channel's own name),
+    /// `saved`, `push`, `business`, `number`, `username`, `community`,
+    /// `platform`, `connector` and `kind`, each empty when unknown, as in
+    /// `{% if number %}{{ number }}{% endif %}`. Empty takes the default
+    /// shown.
+    #[serde(default)]
+    pub names: TopicNamesConfig,
+    /// The icon of each kind of chat's topics: one emoji from the icon set
+    /// of the connector the topics are on (Telegram's topic icons). Empty
+    /// for none.
+    #[serde(default)]
+    pub icons: TopicIconsConfig,
+}
+
+impl TopicsConfig {
+    /// The templates per kind, for the core.
+    pub fn names(&self) -> BTreeMap<ChatKind, String> {
+        let names = &self.names;
+        BTreeMap::from([
+            (ChatKind::Direct, names.direct.clone()),
+            (ChatKind::Group, names.group.clone()),
+            (ChatKind::Channel, names.channel.clone()),
+            (ChatKind::Community, names.community.clone()),
+            (ChatKind::Status, names.status.clone()),
+            (ChatKind::Calls, names.calls.clone()),
+        ])
+    }
+
+    /// The icons per kind, for the core.
+    pub fn icons(&self) -> BTreeMap<ChatKind, String> {
+        let icons = &self.icons;
+        BTreeMap::from([
+            (ChatKind::Direct, icons.direct.clone()),
+            (ChatKind::Group, icons.group.clone()),
+            (ChatKind::Channel, icons.channel.clone()),
+            (ChatKind::Community, icons.community.clone()),
+            (ChatKind::Status, icons.status.clone()),
+            (ChatKind::Calls, icons.calls.clone()),
+        ])
+    }
+}
+
+/// `[topics.names]`: a template per kind of chat.
+#[derive(Debug, Clone, Deserialize, Serialize, Describe)]
+pub struct TopicNamesConfig {
+    /// A person's direct chat.
+    #[serde(default = "default_direct_name")]
+    #[botconf(runtime, title = "Direct chat topics", panel = crate::schema::TOPIC_NAME)]
+    pub direct: String,
+    /// A group (`community` names the community it belongs to).
+    #[serde(default = "default_group_name")]
+    #[botconf(runtime, title = "Group topics", panel = crate::schema::TOPIC_NAME)]
+    pub group: String,
+    /// A channel (WhatsApp).
+    #[serde(default = "default_channel_name")]
+    #[botconf(runtime, title = "Channel topics", panel = crate::schema::TOPIC_NAME)]
+    pub channel: String,
+    /// A community's own chat (WhatsApp).
+    #[serde(default = "default_community_name")]
+    #[botconf(runtime, title = "Community topics", panel = crate::schema::TOPIC_NAME)]
+    pub community: String,
+    /// The Status topic, where stories are mirrored.
+    #[serde(default = "default_status_name")]
+    #[botconf(runtime, title = "Status topic", panel = crate::schema::TOPIC_NAME)]
+    pub status: String,
+    /// The Calls topic, where calls are noted.
+    #[serde(default = "default_calls_name")]
+    #[botconf(runtime, title = "Calls topic", panel = crate::schema::TOPIC_NAME)]
+    pub calls: String,
+}
+
+impl Default for TopicNamesConfig {
+    fn default() -> Self {
+        Self {
+            direct: default_direct_name(),
+            group: default_group_name(),
+            channel: default_channel_name(),
+            community: default_community_name(),
+            status: default_status_name(),
+            calls: default_calls_name(),
+        }
+    }
+}
+
+fn default_direct_name() -> String {
+    wuphf_core::default_name(ChatKind::Direct).to_owned()
+}
+
+fn default_group_name() -> String {
+    wuphf_core::default_name(ChatKind::Group).to_owned()
+}
+
+fn default_channel_name() -> String {
+    wuphf_core::default_name(ChatKind::Channel).to_owned()
+}
+
+fn default_community_name() -> String {
+    wuphf_core::default_name(ChatKind::Community).to_owned()
+}
+
+fn default_status_name() -> String {
+    wuphf_core::default_name(ChatKind::Status).to_owned()
+}
+
+fn default_calls_name() -> String {
+    wuphf_core::default_name(ChatKind::Calls).to_owned()
+}
+
+/// `[topics.icons]`: an icon per kind of chat, none by default.
+#[derive(Debug, Clone, Default, Deserialize, Serialize, Describe)]
+pub struct TopicIconsConfig {
+    /// A person's direct chat.
+    #[serde(default)]
+    #[botconf(runtime, title = "Direct chat icon", panel = crate::schema::TOPIC_ICON)]
+    pub direct: String,
+    /// A group.
+    #[serde(default)]
+    #[botconf(runtime, title = "Group icon", panel = crate::schema::TOPIC_ICON)]
+    pub group: String,
+    /// A channel.
+    #[serde(default)]
+    #[botconf(runtime, title = "Channel icon", panel = crate::schema::TOPIC_ICON)]
+    pub channel: String,
+    /// A community's own chat.
+    #[serde(default)]
+    #[botconf(runtime, title = "Community icon", panel = crate::schema::TOPIC_ICON)]
+    pub community: String,
+    /// The Status topic.
+    #[serde(default)]
+    #[botconf(runtime, title = "Status icon", panel = crate::schema::TOPIC_ICON)]
+    pub status: String,
+    /// The Calls topic.
+    #[serde(default)]
+    #[botconf(runtime, title = "Calls icon", panel = crate::schema::TOPIC_ICON)]
+    pub calls: String,
 }
 
 /// `[notices]`: the owner's notices that are not about trouble.

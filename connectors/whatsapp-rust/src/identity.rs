@@ -404,7 +404,7 @@ mod tests {
         let identity = Identity::default();
         let update = |chat_id: &str, title: &str| pb::ChatUpdate {
             chat_id: chat_id.into(),
-            title: Some(title.into()),
+            name: crate::names::titled(pb::ChatKind::Group, title),
             ..Default::default()
         };
         let group = pb::ChatUpdate {

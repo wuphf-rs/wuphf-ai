@@ -15,7 +15,7 @@ use wuphf_proto::connector as pb;
 
 use crate::channels::Channel;
 use crate::community;
-use crate::names::tagged;
+use crate::names::titled;
 use crate::normalize::bare_id;
 use crate::probe::{membership, own_users};
 use crate::status_audience;
@@ -122,9 +122,10 @@ pub(crate) async fn snapshot(client: &Client) -> Vec<pb::ChatUpdate> {
                 });
                 pb::ChatUpdate {
                     chat_id: bare_id(&group.id),
-                    title: community::group_title(
+                    name: community::group_name(
                         group.subject.as_deref().unwrap_or_default(),
                         community.map(|(_, name)| name),
+                        group.is_parent_group,
                     ),
                     posting: Some(group_posting(group, &own)),
                     community: Some(community::reported(community)),
@@ -150,7 +151,7 @@ pub(crate) async fn snapshot(client: &Client) -> Vec<pb::ChatUpdate> {
 fn channel_update(channel: &Channel) -> pb::ChatUpdate {
     pb::ChatUpdate {
         chat_id: bare_id(&channel.jid),
-        title: tagged("C", &channel.name),
+        name: titled(pb::ChatKind::Channel, &channel.name),
         posting: Some(newsletter_posting(channel.role.as_ref())),
         ..Default::default()
     }
@@ -202,9 +203,12 @@ mod tests {
     fn the_snapshot_names_each_channel() {
         let update = channel_update(&channel("Tech News"));
         assert_eq!(update.chat_id, "3@newsletter");
-        assert_eq!(update.title.as_deref(), Some("[C] Tech News"));
+        assert_eq!(
+            update.name.as_ref().map(crate::names::shown).as_deref(),
+            Some("[C] Tech News")
+        );
         assert!(update.posting.is_some());
-        assert_eq!(channel_update(&channel("  ")).title, None);
+        assert_eq!(channel_update(&channel("  ")).name, None);
     }
 
     fn metadata(announce: bool, me_admin: Option<bool>) -> GroupMetadata {

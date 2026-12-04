@@ -61,7 +61,7 @@ func (l chatLister) ListChats(ctx context.Context) ([]*wuphfpb.ListedChat, error
 	})
 	out := make([]*wuphfpb.ListedChat, 0, len(chats))
 	for _, chat := range chats {
-		out = append(out, &wuphfpb.ListedChat{ChatId: chat.id, Title: chat.title, Kind: listedKind(chat.kind)})
+		out = append(out, &wuphfpb.ListedChat{ChatId: chat.id, Name: chat.name})
 	}
 	return out, nil
 }

@@ -284,6 +284,33 @@ impl LiveSessions {
             .map_err(|_| format!("{connector} is busy"))
     }
 
+    /// Ask `connector` for the names of `chat_ids` as parts (plan 099).
+    /// Nothing is awaited: the answer comes back as a `ChatNames` frame on
+    /// the connector's ordered input.
+    pub fn describe_chats(
+        &self,
+        connector: &str,
+        request_id: &str,
+        chat_ids: Vec<String>,
+    ) -> Result<(), String> {
+        let frames = {
+            let live = self.live.lock().unwrap();
+            let Some(session) = live.get(connector) else {
+                return Err(format!("{connector} is not connected"));
+            };
+            session.frames.clone()
+        };
+        let frame = pb::ServerFrame {
+            body: Some(pb::server_frame::Body::Describe(pb::DescribeChats {
+                request_id: request_id.to_owned(),
+                chat_ids,
+            })),
+        };
+        frames
+            .try_send(frame)
+            .map_err(|_| format!("{connector} is busy"))
+    }
+
     /// A session's answer to a command; one nobody waits for any more is
     /// dropped.
     pub fn settle(&self, connector: &str, result: pb::CommandResult) {

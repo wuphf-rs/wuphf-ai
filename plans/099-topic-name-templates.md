@@ -308,3 +308,38 @@ message ChatName {
 - Renaming a source chat from its topic.
 - Reading the forum's topics to skip renames that are already right
   (plan 091's "not now").
+
+## Execution notes (2026-12-05)
+
+Done as designed, except:
+
+- **A migration after all.** `0031_known_chats_named.sql` empties
+  `known_chats`: the chats listed before held a tagged title and no parts.
+  Connectors list them again, with parts, when they connect. Conversations
+  and profiles needed none (P5). It is 0031 because plan 098, made on main
+  at the same time, takes 0030.
+- **botconf** (step 1) is botconf plan 020:
+  - `v0.19.0`: `Panel::preview` and `Action::Confirm`;
+  - `v0.19.1`: `SettingsStore::candidate`, the snapshot `set` would publish,
+    so the preview compares routing before and after a change.
+  - Both wuphf workspaces pin `v0.19.1`.
+- **The preview** (decision 18):
+  - It is `Core::topic_renames(candidate routing)`, the same comparison
+    reconcile queues, so its count is exact. It works for any key that can
+    rename topics (`topics.*`, `chats.*`).
+  - A change that renames no topic is stored without a preview.
+  - It lists the first three renames by current name, not the most
+    recently active chats: conversations record no activity time.
+  - `wuphf-server settings set` shows it and asks y/N; `--yes` skips that.
+- **Registration**: `max_thread_title` and `topic_icons` describe the
+  account, so they are kept out of the registration-equals-config check
+  (`ThreadFacts`, recorded in one shared `ThreadFactsBook`).
+- **Telegram as a source** now gets the default tags (`[G] Family`, not
+  `Family`). This shows only if a Telegram chat is mirrored into forum
+  topics.
+- **The observer TUI** shows a chat's display name (`{{ name }}`), not the
+  templated topic name.
+- `RENAME_EVERY` (3 s) names the pacer's interval for the core, the CLI and
+  the preview.
+- Release notes: `release/notes/0.6.0.md`. The proto change means the core
+  and connectors ship together, hence a minor version.

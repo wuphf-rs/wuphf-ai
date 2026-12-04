@@ -54,7 +54,6 @@ pub(crate) fn merge_disappearing(
 /// whether the profile itself changed and must be written.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub(crate) struct ProfileChanges {
-    pub title: Option<String>,
     pub description: Option<String>,
     pub avatar: Option<ChatAvatar>,
     pub about: Option<String>,
@@ -95,13 +94,11 @@ pub(crate) fn apply(
         changes.stored = true;
     }
 
-    if let Some(title) = &update.title
-        && profile.title.as_ref() != Some(title)
+    // A name is never a note: it renames the thread (plan 099).
+    if let Some(name) = &update.name
+        && profile.name.as_ref() != Some(name)
     {
-        if profile.title.is_some() {
-            changes.title = Some(title.clone());
-        }
-        profile.title = Some(title.clone());
+        profile.name = Some(name.clone());
         changes.stored = true;
     }
 
@@ -217,6 +214,7 @@ fn sha256_hex(bytes: &[u8]) -> String {
 fn fill_unknown(into: &mut ChatProfile, from: ChatProfile) {
     into.disappearing = into.disappearing.or(from.disappearing);
     into.title = into.title.take().or(from.title);
+    into.name = into.name.take().or(from.name);
     into.description = into.description.take().or(from.description);
     into.avatar = into.avatar.take().or(from.avatar);
     into.participant_count = into.participant_count.or(from.participant_count);
@@ -294,13 +292,15 @@ where
         let conversations = self
             .conversations_of_chat(connector_id, &update.chat_id)
             .await?;
-        // A title is never a note: it renames the thread, snapshots included,
-        // and only from the conversation's source chat.
-        if let Some(title) = update.title.as_deref() {
+        // A name is never a note: it renames the thread, snapshots included,
+        // and only from the conversation's source chat (plan 099).
+        if update.name.is_some() {
             for (conversation, endpoint) in &conversations {
-                if self.is_source_endpoint(conversation, *endpoint).await? {
+                if self.is_source_endpoint(conversation, *endpoint).await?
+                    && let Some(name) = self.render_conversation(routing, conversation).await?
+                {
                     dispatches.extend(
-                        self.retitle_conversation(routing, conversation.clone(), title)
+                        self.retitle_conversation(routing, conversation.clone(), &name)
                             .await?,
                     );
                 }

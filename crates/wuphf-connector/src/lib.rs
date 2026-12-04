@@ -11,6 +11,7 @@
 pub mod chat_list;
 mod client;
 pub mod commands;
+pub mod describe;
 mod functions;
 pub mod logging;
 mod media;
@@ -24,6 +25,7 @@ pub mod sticker_pack;
 pub use chat_list::ChatLister;
 pub use client::{Client, Options, PermanentFailureClassifier, SessionError};
 pub use commands::Commands;
+pub use describe::Describer;
 pub use functions::{
     FunctionError, FunctionsClient, MEDIA_CONVERT, MEDIA_CONVERT_MAJOR, MediaConvertArgs,
     MediaConvertResult, MediaConverter,

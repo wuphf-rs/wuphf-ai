@@ -11,9 +11,11 @@ import (
 	"google.golang.org/protobuf/proto"
 )
 
-// statusTitle names the story feed's mirror topic (plan 094), the same in the
-// Rust connector.
-const statusTitle = "📢 Status"
+// statusName names the story feed (plan 094): its topic is named by the
+// core's status template (plan 099).
+func statusName() *wuphfpb.ChatName {
+	return &wuphfpb.ChatName{Kind: wuphfpb.ChatKind_CHAT_KIND_STATUS}
+}
 
 // isStatusBroadcast reports whether chat is WhatsApp's story feed. A send to
 // it is posted as a story to every contact the status privacy allows, so the

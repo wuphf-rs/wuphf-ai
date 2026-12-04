@@ -20,6 +20,7 @@ use wuphf_proto::connector::connector_transport_client::ConnectorTransportClient
 
 use crate::chat_list::{self, ChatLister};
 use crate::commands::{self, Commands};
+use crate::describe::{self, Describer};
 use crate::probe::{self, Prober};
 use crate::sender::{Delivery, Failure, Sender};
 
@@ -75,6 +76,9 @@ pub struct Options {
     /// Lists the account's chats after each registration (see
     /// [`crate::chat_list`]). `None` lists none.
     pub chats: Option<Arc<dyn ChatLister>>,
+    /// Answers the core's requests for chat names (see [`crate::describe`],
+    /// plan 099). `None` names none.
+    pub describer: Option<Arc<dyn Describer>>,
 }
 
 #[derive(Debug, Error)]
@@ -173,6 +177,9 @@ impl Client {
                         supports_threads: self.opts.supports_threads,
                         supports_topic_create: self.opts.supports_topic_create,
                         supports_disappearing_timers: self.opts.supports_disappearing_timers,
+                        // No Rust connector hosts topics (plan 099).
+                        max_thread_title: 0,
+                        topic_icons: Vec::new(),
                     }),
                     settings: self.opts.settings.clone(),
                     commands: self
@@ -356,6 +363,18 @@ impl Client {
                     let frame = probe::answer(prober.as_ref(), probe).await;
                     if outbound.send(frame).await.is_err() {
                         warn!("the session ended before a probe's result was sent");
+                    }
+                });
+                Ok(())
+            }
+            // Also in a task: names are looked up on the platform (plan 099).
+            Some(pb::server_frame::Body::Describe(request)) => {
+                let describer = self.opts.describer.clone();
+                let outbound = outbound.clone();
+                tokio::spawn(async move {
+                    let frame = describe::answer(describer.as_ref(), request).await;
+                    if outbound.send(frame).await.is_err() {
+                        warn!("the session ended before chat names were sent");
                     }
                 });
                 Ok(())

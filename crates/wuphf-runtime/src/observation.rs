@@ -7,7 +7,7 @@
 use std::collections::HashMap;
 use std::sync::{Arc, Mutex};
 use tokio::sync::{broadcast, oneshot};
-use wuphf_model::{DispatchId, Event, EventKind, ObservedMessage, Platform};
+use wuphf_model::{ChatName, DispatchId, Event, EventKind, ObservedMessage, Platform};
 use wuphf_storage::{ObservationStore, StorageError};
 
 /// How many recent observed messages the live broadcast retains for a lagging
@@ -81,7 +81,10 @@ where
                 // live subscribers must see the same row.
                 Some(
                     self.storage
-                        .log_observed(observed, event.source.chat_title.clone())
+                        .log_observed(
+                            observed,
+                            event.source.chat_name.as_ref().map(ChatName::display),
+                        )
                         .await?,
                 )
             }
@@ -172,7 +175,9 @@ mod tests {
             source: SourceAddress {
                 connector_id: ConnectorId("whatsapp".into()),
                 address: ChatAddress::new(chat, None),
-                chat_title: title.map(Into::into),
+                chat_name: title.map(|title| {
+                    wuphf_model::ChatName::titled(wuphf_model::ChatKind::Group, title)
+                }),
             },
             payload: EventKind::NewMessage(NewMessage {
                 sticker_pack: None,
@@ -232,7 +237,7 @@ mod tests {
             source: SourceAddress {
                 connector_id: connector.clone(),
                 address: ChatAddress::new("alice", None),
-                chat_title: None,
+                chat_name: None,
             },
             payload: EventKind::Edit {
                 spans: Default::default(),
@@ -252,7 +257,7 @@ mod tests {
             source: SourceAddress {
                 connector_id: connector.clone(),
                 address: ChatAddress::new("alice", None),
-                chat_title: None,
+                chat_name: None,
             },
             payload: EventKind::Delete {
                 native_id: "a1".into(),
@@ -329,7 +334,7 @@ mod tests {
             source: SourceAddress {
                 connector_id: ConnectorId("whatsapp".into()),
                 address: ChatAddress::new("alice", None),
-                chat_title: None,
+                chat_name: None,
             },
             payload: EventKind::Edit {
                 spans: Default::default(),

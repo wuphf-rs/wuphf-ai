@@ -113,6 +113,10 @@ pub struct Target {
     /// acknowledgement. Used when a mirror conversation has no thread yet.
     #[serde(default)]
     pub create_thread: Option<String>,
+    /// The icon of the thread `create_thread` creates (plan 099), an emoji;
+    /// `None` for the platform's default.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub create_thread_icon: Option<String>,
 }
 
 /// What a dispatch does at its target.
@@ -196,8 +200,14 @@ pub enum Action {
     /// Rename an already-provisioned mirror thread when its source
     /// conversation's title changes. Carries no message because a rename is a
     /// conversation property, not a per-message operation; the thread is
-    /// addressed by the dispatch's [`Target`].
-    RenameThread { title: String },
+    /// addressed by the dispatch's [`Target`]. `icon` is the thread's icon
+    /// (plan 099): an emoji, `Some("")` for none, `None` (a rename stored
+    /// before plan 099) to leave it as it is.
+    RenameThread {
+        title: String,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        icon: Option<String>,
+    },
     /// A system note the core composed about the chat: an info card, or a
     /// change to the chat's profile. It is no logical message: acknowledging
     /// it records no copy, so nothing can reply to it or bridge it back.
@@ -365,6 +375,7 @@ mod tests {
             connector_id: ConnectorId("telegram".into()),
             address: ChatAddress::new("-100", None),
             create_thread: None,
+            create_thread_icon: None,
         }
     }
 
@@ -445,6 +456,7 @@ mod tests {
             (
                 Action::RenameThread {
                     title: "title".into(),
+                    icon: None,
                 },
                 false,
             ),
@@ -471,6 +483,7 @@ mod tests {
     fn new_dispatch_is_pending_unless_it_waits_for_a_message() {
         let action = || Action::RenameThread {
             title: "title".into(),
+            icon: None,
         };
         let ready = Dispatch::new(target(), ConversationId::new(), action(), None);
         assert!(ready.is_pending());

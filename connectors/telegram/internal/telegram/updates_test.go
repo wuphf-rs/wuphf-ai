@@ -78,8 +78,8 @@ func TestNormalizeSetsChatTitleFromEntities(t *testing.T) {
 	if err != nil || !ok {
 		t.Fatalf("normalize() ok=%v err=%v", ok, err)
 	}
-	if event.GetChatTitle() != "Project Chat" {
-		t.Fatalf("normalize() chat title = %q", event.GetChatTitle())
+	if name := event.GetChatName(); name.GetTitle() != "Project Chat" || name.GetKind() != wuphfpb.ChatKind_CHAT_KIND_GROUP {
+		t.Fatalf("normalize() chat name = %v", name)
 	}
 }
 

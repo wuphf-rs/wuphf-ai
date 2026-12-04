@@ -35,7 +35,7 @@ use crate::disappearing::{
 };
 use crate::groups::GroupFacts;
 use crate::identity::{Identity, migration};
-use crate::names::{ChatTitles, Person, dm_title, number_of, tagged};
+use crate::names::{ChatTitles, Person, dm_name, number_of, titled};
 use crate::normalize::{bare_id, frame};
 use crate::posting;
 use crate::probe::own_users;
@@ -133,7 +133,7 @@ impl ChatEvents {
     async fn group_update(&self, client: &Client, update: &GroupUpdate) -> Vec<pb::ChatUpdate> {
         if (matches!(*update.action, GroupNotificationAction::Subject { .. })
             || community::changes_community(&update.action))
-            && let Some((title, community)) = self
+            && let Some((name, community)) = self
                 .titles
                 .groups()
                 .identity(client, &update.group_jid)
@@ -141,7 +141,7 @@ impl ChatEvents {
         {
             return vec![pb::ChatUpdate {
                 chat_id: bare_id(&update.group_jid),
-                title,
+                name,
                 community: Some(community),
                 ..Default::default()
             }];
@@ -199,7 +199,7 @@ impl ChatEvents {
         vec![pb::ChatUpdate {
             chat_id: bare_id(&jid),
             avatar: Some(avatar),
-            title: self.dm_title(client, &jid).await,
+            name: self.dm_name(client, &jid).await,
             ..Default::default()
         }]
     }
@@ -219,7 +219,7 @@ impl ChatEvents {
         vec![pb::ChatUpdate {
             chat_id: bare_id(&jid),
             about: Some(update.status.clone()),
-            title: self.dm_title(client, &jid).await,
+            name: self.dm_name(client, &jid).await,
             ..Default::default()
         }]
     }
@@ -248,19 +248,19 @@ impl ChatEvents {
                 old_number: old_pn.user.to_string(),
                 new_number: new_pn.user.to_string(),
             }),
-            title: self.dm_title(client, &new_pn).await,
+            name: self.dm_name(client, &new_pn).await,
             ..Default::default()
         };
         self.send(client, vec![update], false).await;
     }
 
-    /// A person's DM title, `None` for a group or when nothing names them.
-    async fn dm_title(&self, client: &Client, jid: &Jid) -> Option<String> {
+    /// A person's DM name, `None` for a group or when nothing names them.
+    async fn dm_name(&self, client: &Client, jid: &Jid) -> Option<pb::ChatName> {
         if !matches!(jid.server, Server::Pn | Server::Lid) {
             return None;
         }
         let person = self.titles.person(client, jid, None).await;
-        dm_title(false, &person.number, &person.names)
+        dm_name(false, &person.number, &person.names)
     }
 
     /// A contact sync: store the saved names, then retitle the person's DM so
@@ -280,12 +280,12 @@ impl ChatEvents {
             .await;
         let phone = update.action.pn_jid.as_deref().and_then(user_jid);
         let person = self.titles.person(client, &jid, phone.as_ref()).await;
-        let Some(title) = dm_title(false, &person.number, &person.names) else {
+        let Some(name) = dm_name(false, &person.number, &person.names) else {
             return Vec::new();
         };
         vec![pb::ChatUpdate {
             chat_id: bare_id(&jid),
-            title: Some(title),
+            name: Some(name),
             ..Default::default()
         }]
     }
@@ -415,7 +415,7 @@ fn group_report(
         GroupNotificationAction::Subject { subject, .. } => {
             return Some(pb::ChatUpdate {
                 chat_id,
-                title: Some(tagged("G", subject)?),
+                name: Some(titled(pb::ChatKind::Group, subject)?),
                 ..Default::default()
             });
         }
@@ -475,28 +475,29 @@ pub fn history_report(
     contacts::store_push_names(conn, &push_names, at)?;
     let now_ms = at.saturating_mul(1000);
     Ok(history_updates(sync, |conversation, chat| {
-        let title = history_title(conn, conversation, chat).unwrap_or_else(|error| {
+        let name = history_name(conn, conversation, chat).unwrap_or_else(|error| {
             warn!(%error, chat = %chat, "could not read a WhatsApp contact name");
             None
         });
         pb::ChatUpdate {
-            title,
+            name,
             ..history_state(conversation, now_ms)
         }
     }))
 }
 
-/// A synced conversation's title: a group's name, or a DM's contact name.
-fn history_title(
+/// A synced conversation's name as parts: a group's subject, or a DM's
+/// contact.
+fn history_name(
     conn: &mut SqliteConnection,
     conversation: &wa::Conversation,
     chat: &Jid,
-) -> QueryResult<Option<String>> {
+) -> QueryResult<Option<pb::ChatName>> {
     match chat.server {
         Server::Group => Ok(conversation
             .name
             .as_deref()
-            .and_then(|name| tagged("G", name))),
+            .and_then(|name| titled(pb::ChatKind::Group, name))),
         Server::Pn | Server::Lid => {
             let mut forms = vec![bare_id(chat)];
             for other in [&conversation.pn_jid, &conversation.lid_jid]
@@ -512,9 +513,9 @@ fn history_title(
             let names = contacts::lookup(conn, &forms)?;
             let phone = conversation.pn_jid.as_deref().and_then(user_jid);
             let number = number_of(chat, None, phone.as_ref());
-            // A title only from real names: a bare number would rename a
+            // A name only from real names: a bare number would rename a
             // thread the core already named better.
-            Ok(dm_title(true, &number, &names))
+            Ok(dm_name(true, &number, &names))
         }
         _ => Ok(None),
     }
@@ -534,11 +535,11 @@ impl Sightings {
 }
 
 /// The snapshot a chat's first sighting reports, under each of `forms`: the
-/// title the message carries, a group's description, member count and
+/// name the message carries, a group's description, member count and
 /// community (plan 085), and the picture. Nothing when nothing is known.
 pub fn sighting_updates(
     forms: Vec<String>,
-    title: Option<String>,
+    title: Option<pb::ChatName>,
     group: Option<(&GroupFacts, pb::ChatCommunity)>,
     avatar: Option<pb::ChatAvatar>,
 ) -> Vec<pb::ChatUpdate> {
@@ -549,7 +550,7 @@ pub fn sighting_updates(
         .into_iter()
         .map(|chat_id| pb::ChatUpdate {
             chat_id,
-            title: title.clone(),
+            name: title.clone(),
             description: group.as_ref().map(|(facts, _)| facts.description.clone()),
             participant_count: group.as_ref().map(|(facts, _)| facts.participant_count),
             community: group.as_ref().map(|(_, community)| community.clone()),
@@ -714,7 +715,7 @@ mod tests {
             update,
             Some(pb::ChatUpdate {
                 chat_id: "123@g.us".into(),
-                title: Some("[G] Family".into()),
+                name: titled(pb::ChatKind::Group, "Family"),
                 ..Default::default()
             })
         );
@@ -816,7 +817,7 @@ mod tests {
                 ]
             );
             assert_eq!(with_actor.chat_id, "123@g.us");
-            assert_eq!(with_actor.title, None);
+            assert_eq!(with_actor.name, None);
             assert_eq!(with_actor.participant_count, None);
 
             let without_actor = report(action, None).unwrap();
@@ -982,7 +983,12 @@ mod tests {
         let titles = history_report(&mut conn, &sync, 1)
             .unwrap()
             .into_iter()
-            .map(|update| (update.chat_id, update.title))
+            .map(|update| {
+                (
+                    update.chat_id,
+                    update.name.as_ref().map(crate::names::shown),
+                )
+            })
             .collect::<Vec<_>>();
         assert_eq!(
             titles,
@@ -1051,6 +1057,7 @@ mod tests {
             participant_count: 4,
             disappearing_seconds: 0,
             community: None,
+            is_community: false,
         };
         let avatar = pb::ChatAvatar {
             id: "pic-1".into(),
@@ -1059,13 +1066,13 @@ mod tests {
         assert_eq!(
             sighting_updates(
                 vec!["123@g.us".into()],
-                Some("[G] Family".into()),
+                titled(pb::ChatKind::Group, "Family"),
                 Some((&facts, community::reported(None))),
                 Some(avatar.clone()),
             ),
             [pb::ChatUpdate {
                 chat_id: "123@g.us".into(),
-                title: Some("[G] Family".into()),
+                name: titled(pb::ChatKind::Group, "Family"),
                 description: Some("Our family".into()),
                 participant_count: Some(4),
                 community: Some(pb::ChatCommunity::default()),
@@ -1075,7 +1082,13 @@ mod tests {
         );
         let dm = sighting_updates(
             vec!["8888@lid".into(), "1555@s.whatsapp.net".into()],
-            Some("[P] Bob (1555)".into()),
+            Some(crate::names::person_parts(
+                "1555",
+                &crate::contacts::ContactNames {
+                    push_name: Some("Bob".into()),
+                    ..Default::default()
+                },
+            )),
             None,
             Some(avatars::removed()),
         );

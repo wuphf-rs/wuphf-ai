@@ -25,7 +25,7 @@ func TestTheChatListHasTheWholeInbox(t *testing.T) {
 	if len(chats) != 3 {
 		t.Fatalf("chats = %v", chats)
 	}
-	if chats[0].GetTitle() != "T1" || chats[0].GetKind() != wuphfpb.ChatKind_CHAT_KIND_DIRECT {
+	if chats[0].GetName().GetTitle() != "T1" || chats[0].GetName().GetKind() != wuphfpb.ChatKind_CHAT_KIND_DIRECT {
 		t.Fatalf("first chat = %v", chats[0])
 	}
 
@@ -38,7 +38,7 @@ func TestTheChatListHasTheWholeInbox(t *testing.T) {
 
 func TestGroupThreadsAreListedAsGroups(t *testing.T) {
 	chats := listedChats([]ListedThread{{ChatID: "9", Title: " Crew ", IsGroup: true}})
-	if chats[0].GetKind() != wuphfpb.ChatKind_CHAT_KIND_GROUP || chats[0].GetTitle() != "Crew" {
+	if chats[0].GetName().GetKind() != wuphfpb.ChatKind_CHAT_KIND_GROUP || chats[0].GetName().GetTitle() != "Crew" {
 		t.Fatalf("chat = %v", chats[0])
 	}
 }

@@ -190,6 +190,7 @@ async fn migration_0014_merges_replica_sets_into_conversations() {
             source: source("wa-1"),
             endpoints: vec![wa, tg],
             title: Some("Priya".into()),
+            icon: None,
             introduced: false,
         },
         Conversation {
@@ -198,6 +199,7 @@ async fn migration_0014_merges_replica_sets_into_conversations() {
             source: source("wa-2"),
             endpoints: vec![standalone],
             title: None,
+            icon: None,
             introduced: false,
         },
     ];
@@ -621,6 +623,32 @@ async fn migration_0029_adds_the_announcements_table() {
     assert!(sqlx::query(insert).execute(&pool).await.is_err());
 }
 
+/// 0031 (plan 099) drops the known chats listed with tagged titles: each
+/// connector lists its chats again, with names as parts, when it connects.
+/// (0030 is plan 098's, made on another branch at the same time.)
+#[tokio::test]
+async fn migration_0031_drops_the_known_chats_listed_with_titles() {
+    let pool = database_before(31).await;
+    insert_dispatches(&pool, &DISPATCHES_BEFORE_0019).await;
+    sqlx::query(
+        "INSERT INTO known_chats (connector_id, chat_id, payload, list_id)
+         VALUES ('whatsapp', '1@g.us', ?, NULL)",
+    )
+    .bind(r#"{"chat_id":"1@g.us","title":"[G] Family","kind":"group"}"#)
+    .execute(&pool)
+    .await
+    .unwrap();
+
+    MIGRATOR.run(&pool).await.unwrap();
+
+    assert_dispatches(&pool).await;
+    let left: i64 = sqlx::query_scalar("SELECT COUNT(*) FROM known_chats")
+        .fetch_one(&pool)
+        .await
+        .unwrap();
+    assert_eq!(left, 0);
+}
+
 /// 0028 (plan 096) backfills each message media row's conversation from its
 /// message, and leaves every stored blob unpurged.
 #[tokio::test]
@@ -908,6 +936,7 @@ fn target(create_thread: Option<String>) -> Target {
         connector_id: ConnectorId("telegram".into()),
         address: ChatAddress::new("-100", Some("7".into())),
         create_thread,
+        create_thread_icon: None,
     }
 }
 
@@ -970,6 +999,7 @@ fn sample_dispatches() -> Vec<Dispatch> {
             3,
             Action::RenameThread {
                 title: "Alice (renamed)".into(),
+                icon: None,
             },
             DispatchState::Pending,
         ),

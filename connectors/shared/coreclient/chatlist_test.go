@@ -14,7 +14,7 @@ import (
 func listedChats(n int) []*wuphfpb.ListedChat {
 	chats := make([]*wuphfpb.ListedChat, n)
 	for i := range chats {
-		chats[i] = &wuphfpb.ListedChat{ChatId: fmt.Sprintf("%d@g.us", i), Kind: wuphfpb.ChatKind_CHAT_KIND_GROUP}
+		chats[i] = &wuphfpb.ListedChat{ChatId: fmt.Sprintf("%d@g.us", i), Name: &wuphfpb.ChatName{Kind: wuphfpb.ChatKind_CHAT_KIND_GROUP}}
 	}
 	return chats
 }

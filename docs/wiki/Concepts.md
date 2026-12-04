@@ -61,6 +61,13 @@ topic goes to the WhatsApp chat.
 A rule's id is how its conversations remember it. Renaming a rule starts new
 topics; editing it in place keeps the existing ones.
 
+A topic is named after its source chat. Connectors report the chat's name as
+parts (a group's subject, a person's saved name, push name and number), and
+the core fills them into your template for the chat's kind: `[P] Alice` by
+default, or whatever `[topics]` says (see
+[Configuration](Configuration.md#topics-topic-names-and-icons)). When the
+chat is renamed, or you change a template, the topic is renamed too.
+
 ## One chat, many addresses
 
 WhatsApp reaches one contact by a phone number and by a hidden LID, and

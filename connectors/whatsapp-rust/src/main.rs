@@ -16,6 +16,7 @@ mod commands;
 mod community;
 mod config;
 mod contacts;
+mod describe;
 mod device;
 mod disappearing;
 mod errors;
@@ -70,7 +71,7 @@ use crate::groups::GroupDirectory;
 use crate::identity::Identity;
 use crate::linking::Linking;
 use crate::sender::WhatsAppSender;
-use crate::session::{CurrentContacts, CurrentResync, LinkedClient, Shared};
+use crate::session::{CurrentContacts, CurrentResync, CurrentTitles, LinkedClient, Shared};
 use crate::supervise::{Stop, supervise};
 use crate::wa_client::LiveClient;
 
@@ -201,6 +202,7 @@ async fn main() -> anyhow::Result<()> {
     ));
     let resync = CurrentResync::default();
     let contacts = CurrentContacts::default();
+    let titles = CurrentTitles::default();
     let unread = Arc::new(unread::UnreadLog::default());
 
     let core_client = wuphf_connector::Client::new(wuphf_connector::Options {
@@ -229,6 +231,11 @@ async fn main() -> anyhow::Result<()> {
             linked.clone(),
             contacts.clone(),
             Arc::clone(&identity),
+        ))),
+        // Chat names as parts, when the core asks (plan 099).
+        describer: Some(Arc::new(describe::WhatsAppNames::new(
+            linked.clone(),
+            titles.clone(),
         ))),
     });
     // With the flag off the sender stamps only what the core sends: no group
@@ -321,6 +328,7 @@ async fn main() -> anyhow::Result<()> {
         resync_all: AtomicBool::new(cli.resync_app_state),
         resync,
         contacts,
+        titles,
         unread,
         typing,
         identity,

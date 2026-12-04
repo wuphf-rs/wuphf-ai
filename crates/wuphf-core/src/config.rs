@@ -9,6 +9,7 @@ use wuphf_model::{
 };
 
 use crate::chat_settings::ChatSettingsTable;
+use crate::topic_name::{TopicTemplateError, TopicTemplates, check_icon, check_template};
 
 /// The rule set plus connector metadata that drives address resolution and
 /// thread provisioning. Shared by the core and the router.
@@ -33,6 +34,8 @@ pub struct RoutingConfig {
     channels: ChannelsSettings,
     /// When stored media loses its bytes (plan 096).
     media_retention: MediaRetentionSettings,
+    /// How mirror topics are named and iconed (plan 099).
+    topics: TopicTemplates,
 }
 
 /// The `stories` settings (plan 084). A story is a message of a feed chat: one
@@ -149,6 +152,8 @@ pub enum RoutingConfigError {
         block: String,
         connector: ConnectorId,
     },
+    #[error(transparent)]
+    TopicTemplate(#[from] TopicTemplateError),
 }
 
 /// The end of a rule that an inbound address matched.
@@ -172,7 +177,19 @@ impl RoutingConfig {
             stories: StoriesSettings::default(),
             channels: ChannelsSettings::default(),
             media_retention: MediaRetentionSettings::default(),
+            topics: TopicTemplates::default(),
         }
+    }
+
+    /// Declare how mirror topics are named and iconed (`[topics]`, plan 099).
+    pub fn with_topics(mut self, topics: TopicTemplates) -> Self {
+        self.topics = topics;
+        self
+    }
+
+    /// The `[topics]` templates and icons.
+    pub fn topics(&self) -> &TopicTemplates {
+        &self.topics
     }
 
     /// Declare the owner's ids on each connector. Without them only a
@@ -312,6 +329,18 @@ impl RoutingConfig {
                     block: block.name.clone(),
                     connector: connector.clone(),
                 });
+            }
+            if let Some(template) = &block.settings.topic_name {
+                check_template(&format!("chats.{}.topic_name", block.name), template)?;
+            }
+            if let Some(icon) = block
+                .settings
+                .topic_icon
+                .as_deref()
+                .map(str::trim)
+                .filter(|icon| !icon.is_empty())
+            {
+                check_icon(&format!("chats.{}.topic_icon", block.name), icon)?;
             }
         }
         Ok(())

@@ -336,6 +336,70 @@ delete_mode = "tombstone"       # revoke or tombstone
   `chat_state.chats` were moved here; a file that still has them is refused
   with where each went, and stored overrides of them are moved for you.
 
+### `[topics]`: topic names and icons
+
+Connectors report a chat's name as parts. The core names each mirror topic by
+filling in the template for the chat's kind. The defaults give the names
+wuphf has always used:
+
+```toml
+[topics.names]
+direct = "[P] {{ name }}"
+group = "[G] {% if community %}{{ community }} › {% endif %}{{ name }}"
+channel = "[C] {{ name }}"
+community = "[G] {{ name }}"
+status = "📢 Status"
+calls = "📞 Calls"
+
+[topics.icons]                  # none by default
+# group = "👥"
+# direct = "👤"
+```
+
+Templates are [minijinja](https://docs.rs/minijinja) (Jinja). The variables:
+
+| Variable | What it holds |
+|---|---|
+| `name` | The chat's display name. For a person: the saved name, else `Business (Business)`, else `Push name (number)`, else the number. For anything else: its title. |
+| `saved`, `push`, `business`, `number`, `username` | A person's saved name, the name they set, their business name, their phone number and their handle. |
+| `community` | The community a WhatsApp group belongs to. |
+| `platform`, `connector`, `kind` | The source chat's platform (`whatsapp`), connector id and kind. |
+
+For example:
+
+```toml
+[topics.names]
+direct = "👤 {{ name }}"
+group = '{% if platform == "instagram" %}📸 {% endif %}{{ name }}'
+```
+
+A part the connector doesn't know is empty, so `{% if number %}…{% endif %}`
+works. An unknown variable or a syntax error is refused when you save. If a
+template renders blank, the default for its kind is used instead. Telegram
+cuts names at 128 characters, ending them with "…".
+
+An icon is one emoji. Telegram accepts only the emoji of its own topic-icon
+set; the Telegram connector reports that set, and the panel offers it. An
+icon outside the set is refused.
+
+A `[chats]` block can name its own chats' topics. `topic_name` and
+`topic_icon` cascade like every `[chats]` setting (the chat's block first,
+see above), and `[topics]` comes last:
+
+```toml
+[chats.family]
+chat = "whatsapp-main:120363011111111111@g.us"
+topic_name = "👪 {{ name }}"
+topic_icon = ""                 # empty: no icon, whatever [topics.icons] says
+```
+
+When a template or icon changes, only the topics whose name changes are
+renamed, one every 3 seconds. Before saving such a change, the panel and
+`wuphf-server settings set` show how many topics it renames, with a few of
+them, and ask you to confirm (`settings set --yes` skips the question).
+`/resync` in a topic asks the source for the chat's current name, then
+renames the topic.
+
 ### `[media_retention]`: how long media is kept
 
 The core keeps a copy of every photo, video, voice note, sticker and file it
@@ -466,7 +530,7 @@ chats = ["whatsapp-main:120363012345678901@g.us"]
 
 These change while everything runs, without a restart:
 
-- the core's `rules`, `notify`, `chats`, `chat_state`, `stories`,
+- the core's `rules`, `notify`, `chats`, `chat_state`, `topics`, `stories`,
   `channels`, `media_retention` and `notices`;
 - each connector's runtime keys (`log_level`, `[rendering]`,
   `[sticker_metadata]`, `media_convert_timeout_ms`), under
@@ -484,6 +548,11 @@ A change is checked like the file and stored in the database as an override.
   `set`, `unset`, `add`, `remove`. This edits the database directly, and also
   works while the core is down. Afterwards, `settings reload` (with
   `WUPHF_OBSERVER_TOKEN`) tells a running core to pick the change up.
+
+A change that would rename mirror topics (a `[topics]` template or icon, or a
+chat's `topic_name` / `topic_icon`) is shown before it is saved: how many
+topics it renames, and a few of them. The panel asks with 💾 Save / ✖️
+Cancel; `settings set` asks y/N, unless you pass `--yes`.
 
 Everything else (`listen`, `database_url`, the connectors, tokens,
 `[functions]`, `[updates]`) is read at startup: change the file and restart.

@@ -140,6 +140,8 @@ func (c Connector) Run(ctx context.Context) error {
 			Settings:            runtime.Declaration,
 			Prober:              prober{threads: ig.threads},
 			Chats:               chatLister{pager: client, viewer: ownUserID, mailbox: mailbox, threads: ig.threads},
+			// Chat names as parts, when the core asks (plan 099).
+			Describer: describer{threads: ig.threads},
 		}, logger).Run(ctx, NewSender(client, ig.threads), inputs)
 	}()
 	// The stream starts after the core consumer, so a burst of replayed

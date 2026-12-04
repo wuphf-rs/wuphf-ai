@@ -26,8 +26,8 @@ type recordingNamer struct {
 	forgotten []string
 }
 
-func (r *recordingNamer) ChatTitle(_ context.Context, chat types.JID) string {
-	return r.titles[chat.String()]
+func (r *recordingNamer) ChatName(_ context.Context, chat types.JID) *wuphfpb.ChatName {
+	return untagged(r.titles[chat.String()])
 }
 
 func (r *recordingNamer) PersonName(_ context.Context, jid types.JID, pushHint string) string {
@@ -103,7 +103,7 @@ func TestHandleGroupInfoReportsNameTopicAndMembers(t *testing.T) {
 		Topic: &types.GroupTopic{Topic: "Weekend plans"},
 	})
 	update := event.GetUpdates()[0]
-	if event.GetSnapshot() || update.GetChatId() != "123@g.us" || update.GetTitle() != "[G] Family" ||
+	if event.GetSnapshot() || update.GetChatId() != "123@g.us" || shown(update.GetName()) != "[G] Family" ||
 		update.GetDescription() != "Weekend plans" {
 		t.Fatalf("event = %v, want a live tagged title and the topic", event)
 	}
@@ -212,7 +212,7 @@ func TestContactEventsRetitleTheDM(t *testing.T) {
 		t.Fatal(err)
 	}
 	event := nextChatUpdate(t, inputs)
-	if event.GetSnapshot() || event.GetUpdates()[0].GetChatId() != person.String() || event.GetUpdates()[0].GetTitle() != "[P] Bob" {
+	if event.GetSnapshot() || event.GetUpdates()[0].GetChatId() != person.String() || shown(event.GetUpdates()[0].GetName()) != "[P] Bob" {
 		t.Fatalf("event = %v, want a live retitle of the DM", event)
 	}
 	if len(namer.forgotten) != 1 || namer.forgotten[0] != person.String() {
@@ -259,9 +259,9 @@ func TestHistorySyncReportsTitlesAsSnapshot(t *testing.T) {
 		t.Fatal("a history sync is a snapshot")
 	}
 	updates := event.GetUpdates()
-	if updates[0].GetTitle() != "[G] Family" || updates[1].Title != nil || updates[2].GetTitle() != "[P] Bob" {
+	if shown(updates[0].GetName()) != "[G] Family" || updates[1].Name != nil || shown(updates[2].GetName()) != "[P] Bob" {
 		t.Fatalf("titles = %q %v %q, want the tagged group name, none, the DM's title",
-			updates[0].GetTitle(), updates[1].Title, updates[2].GetTitle())
+			shown(updates[0].GetName()), updates[1].Name, shown(updates[2].GetName()))
 	}
 }
 
@@ -300,7 +300,7 @@ func TestFirstSightingSendsOneSnapshotBeforeTheMessage(t *testing.T) {
 		t.Fatalf("the first frame is not a snapshot: %v", snapshot)
 	}
 	update := snapshot.GetUpdates()[0]
-	if update.GetChatId() != "123@g.us" || update.GetTitle() != "[G] Family" || update.GetDescription() != "Weekend plans" ||
+	if update.GetChatId() != "123@g.us" || shown(update.GetName()) != "[G] Family" || update.GetDescription() != "Weekend plans" ||
 		update.GetParticipantCount() != 12 || update.GetAvatar().GetMediaId() != "media-1" {
 		t.Fatalf("snapshot = %v, want title, topic, 12 members and the picture", update)
 	}

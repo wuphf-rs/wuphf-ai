@@ -58,6 +58,7 @@ async fn with_a_conversation(storage: &InMemoryStorage) {
             },
             endpoints: Vec::new(),
             title: None,
+            icon: None,
             introduced: false,
         })
         .await

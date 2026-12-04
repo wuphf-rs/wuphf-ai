@@ -188,7 +188,7 @@ func (n *Normalizer) emitCreate(ctx context.Context, threadKey int64, message *s
 	sender := strconv.FormatInt(message.SenderFBID, 10)
 	event := &wuphfpb.MessageCreateEvent{
 		ChatId:            formatThreadKey(threadKey),
-		ChatTitle:         n.threads.ChatTitle(threadKey),
+		ChatName:          n.threads.ChatName(threadKey),
 		PlatformMessageId: message.ID,
 		Sender:            sender,
 		Participant:       &sender,

@@ -7,15 +7,17 @@
 //! service.
 
 use anyhow::{Context, Result};
-use botconf::cli::SettingsAction;
+use botconf::cli::{KeyValue, SettingsAction};
 use botconf_grpc::proto::{
     ExportRequest, ImportRequest, ReloadRequest, settings_client::SettingsClient,
 };
 use clap::Subcommand;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
+use wuphf_core::Core;
 use wuphf_runtime::connector_settings::ConnectorSettings;
 use wuphf_runtime::plugin_settings::PluginSettings;
+use wuphf_runtime::topic_preview;
 use wuphf_settings::{Configuration, SettingsStorage, SettingsStore, WuphfSchema};
 use wuphf_storage::SqliteStorage;
 
@@ -93,6 +95,34 @@ pub(crate) async fn open(
 pub(crate) struct LocalOutcome {
     pub(crate) output: String,
     pub(crate) changed: bool,
+}
+
+/// What a local `set` would do to the topics (plan 099): the panel's preview,
+/// or `None` for any other action and a change that renames none. The
+/// value is read as `set` reads it.
+pub(crate) async fn preview_local(
+    storage: Arc<SqliteStorage>,
+    store: &SettingsStore,
+    action: &SettingsAction,
+) -> Option<String> {
+    let SettingsAction::Set(KeyValue { key, value }) = action else {
+        return None;
+    };
+    // No server is started: the core only renders names from the database.
+    let core = Core::new(storage, Arc::clone(&store.current().derived.routing));
+    let value = botconf::parse_value(&value.join(" "));
+    topic_preview::describe(&core, store, key, value).await
+}
+
+/// Asks `question` on the terminal: true for `y` or `yes`, false for any
+/// other answer and when nothing can be read.
+fn confirm(question: &str) -> Result<bool> {
+    use std::io::Write;
+    eprint!("{question} [y/N] ");
+    std::io::stderr().flush()?;
+    let mut answer = String::new();
+    std::io::stdin().read_line(&mut answer)?;
+    Ok(matches!(answer.trim().to_lowercase().as_str(), "y" | "yes"))
 }
 
 /// Runs a local action against `store`.
@@ -193,11 +223,19 @@ pub(crate) async fn reload(address: String, token: Option<String>) -> Result<Str
     ))
 }
 
-/// `wuphf settings`, from the command line.
-pub(crate) async fn run(config: &Path, command: SettingsSubcommand) -> Result<()> {
+/// `wuphf settings`, from the command line. A `set` that would rename mirror
+/// topics shows which and asks first, unless `yes`.
+pub(crate) async fn run(config: &Path, command: SettingsSubcommand, yes: bool) -> Result<()> {
     match command {
         SettingsSubcommand::Local(action) => {
-            let (_storage, store) = open(config, WuphfSchema::new()).await?;
+            let (storage, store) = open(config, WuphfSchema::new()).await?;
+            if !yes && let Some(preview) = preview_local(storage, &store, &action).await {
+                println!("{preview}");
+                if !confirm("Save it?")? {
+                    eprintln!("Not saved. Pass --yes to save without asking.");
+                    return Ok(());
+                }
+            }
             let outcome = run_local(&store, action).await?;
             println!("{}", outcome.output);
             if outcome.changed {

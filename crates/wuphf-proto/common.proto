@@ -27,6 +27,13 @@ message Capabilities {
   // sticker_pack, with its stickers) only to connectors that declare it;
   // others get the message's text alone.
   bool supports_sticker_packs = 4;
+  // The longest thread title the platform takes, in UTF-16 code units
+  // (Telegram: 128); 0 means no limit. The core shortens a longer name with
+  // an ellipsis (plan 099).
+  uint32 max_thread_title = 5;
+  // The emoji this account may use as a thread's icon (plan 099; Telegram:
+  // its default topic-icon set). The core refuses any other icon.
+  repeated string topic_icons = 6;
 }
 
 // A chat's disappearing-messages timer, a platform-neutral chat property.

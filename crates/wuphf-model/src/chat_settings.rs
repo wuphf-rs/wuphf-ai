@@ -158,6 +158,13 @@ chat_settings! {
     #[serde(deserialize_with = "switch")]
     #[cfg_attr(feature = "describe", botconf(kind = botconf::describe::ValueKind::Bool))]
     keep_media: bool,
+    /// The name of the chat's mirror topics (plan 099), a template like
+    /// those in `[topics.names]`, instead of its kind's. Text without
+    /// placeholders pins a fixed name.
+    topic_name: String,
+    /// The icon of the chat's mirror topics (plan 099), one emoji from the
+    /// topic connector's icon set, instead of its kind's; empty for none.
+    topic_icon: String,
 }
 
 /// Where a profile change (a bio, a picture) is posted (plan 092).
@@ -559,6 +566,8 @@ mod tests {
                 "picture_updates",
                 "media_max_age_days",
                 "keep_media",
+                "topic_name",
+                "topic_icon",
             ]
         );
     }

@@ -33,7 +33,7 @@ func TestDialogsAreListedByTheirReportedIDs(t *testing.T) {
 	}
 	for i, chat := range listedDialogs(entries) {
 		want := dialogs[i]
-		if chat.GetKind() != want.kind || chat.GetChatId() != formatPeer(want.peer) || chat.GetTitle() == "" {
+		if chat.GetName().GetKind() != want.kind || chat.GetChatId() != formatPeer(want.peer) || chat.GetName().GetTitle() == "" {
 			t.Fatalf("chat %d = %v", i, chat)
 		}
 	}

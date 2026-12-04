@@ -387,7 +387,7 @@ mod tests {
             source: SourceAddress {
                 connector_id: ConnectorId(connector.into()),
                 address: ChatAddress::new(chat, thread.map(str::to_owned)),
-                chat_title: Some("Status".into()),
+                chat_name: Some(wuphf_model::ChatName::new(wuphf_model::ChatKind::Status)),
             },
             payload: EventKind::NewMessage(NewMessage {
                 sticker_pack: None,

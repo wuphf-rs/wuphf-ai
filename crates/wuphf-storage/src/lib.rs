@@ -108,11 +108,13 @@ pub trait TopologyStore: Send + Sync + 'static {
         conversation_id: ConversationId,
         endpoint_id: EndpointId,
     ) -> StorageResult<()>;
-    /// Change only a conversation's title, leaving its endpoints untouched.
-    async fn set_conversation_title(
+    /// Change only a conversation's name, its mirror threads' title and icon
+    /// (plan 099), leaving its endpoints untouched.
+    async fn set_conversation_name(
         &self,
         conversation_id: ConversationId,
         title: &str,
+        icon: Option<&str>,
     ) -> StorageResult<()>;
     /// Record that the conversation's info card was created, leaving the rest
     /// of the conversation untouched.
@@ -123,6 +125,10 @@ pub trait TopologyStore: Send + Sync + 'static {
     /// Whether any conversation is stored: an import refuses a database that
     /// already bridges something (plan 093).
     async fn has_conversations(&self) -> StorageResult<bool>;
+    /// The conversations with at least one thread endpoint (a mirror topic
+    /// or a topic as source), each once, in no particular order: the ones
+    /// whose names the core reconciles (plan 099).
+    async fn threaded_conversations(&self) -> StorageResult<Vec<ConversationId>>;
 }
 
 /// Logical messages and their per-endpoint copies, plus inbound dedup and the

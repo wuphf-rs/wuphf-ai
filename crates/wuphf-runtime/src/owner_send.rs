@@ -9,16 +9,18 @@ use std::time::{SystemTime, UNIX_EPOCH};
 
 use std::collections::BTreeSet;
 use thiserror::Error;
+use tokio::sync::broadcast::error::RecvError;
 use tokio::sync::{mpsc, oneshot};
 use wuphf_core::{Core, CoreError, PostOutcome, Released};
 use wuphf_model::{
-    Action, Dispatch, HealthPause, OWNER_AUTHOR, ObservedDirection, ObservedMessage, OwnerMessage,
-    Platform,
+    Action, ConnectorId, Dispatch, HealthPause, OWNER_AUTHOR, ObservedDirection, ObservedMessage,
+    OwnerMessage, Platform,
 };
+use wuphf_settings::SettingsStore;
 use wuphf_storage::Storage;
 
 use crate::Observer;
-use crate::live_sessions::LiveSessions;
+use crate::live_sessions::{LiveSessions, SessionEvent};
 
 /// Accepts owner-authored sends and feeds them into the running delivery loop.
 pub struct OwnerMessageSender<S> {
@@ -158,21 +160,43 @@ where
         })
     }
 
-    /// Send the next topic rename a `/resync all` queued (plan 091), if any.
+    /// Send the next queued topic rename (plans 091 and 099): every rename
+    /// of one conversation's threads. Whether there was one.
     pub async fn resync_next(&self) -> Result<bool, OwnerSendError> {
-        match self.core.next_resync().await? {
-            Some(rename) => {
-                self.inject(rename).await?;
-                Ok(true)
-            }
-            None => Ok(false),
+        let renames = self.core.next_resync().await?;
+        let renamed = !renames.is_empty();
+        for rename in renames {
+            self.inject(rename).await?;
         }
+        Ok(renamed)
     }
 
-    /// Send one queued `/resync all` rename every `every`, until the task is
-    /// aborted: a forum's renames go out spaced, so they never hold up its
-    /// messages at once or run into the platform's rate limits.
-    pub fn spawn_title_resyncs(&self, every: std::time::Duration) -> tokio::task::JoinHandle<()> {
+    /// Ask the next queued `DescribeChats` (plan 099), if any. One whose
+    /// connector is away is given up at once. Whether there was one.
+    pub fn describe_next(&self, sessions: &LiveSessions) -> bool {
+        let Some(request) = self.core.next_describe(now_ms().max(0) as u64) else {
+            return false;
+        };
+        if let Err(reason) = sessions.describe_chats(
+            &request.connector_id.0,
+            &request.request_id,
+            request.chat_ids,
+        ) {
+            tracing::debug!(%reason, "chat names not asked");
+            self.core.describe_unsent(&request.request_id);
+        }
+        true
+    }
+
+    /// Send one queued topic rename and ask one chat's name every `every`,
+    /// until the task is aborted: a forum's renames and the connectors'
+    /// lookups go out spaced, so they never hold up its messages at once or
+    /// run into the platforms' rate limits.
+    pub fn spawn_title_resyncs(
+        &self,
+        sessions: Arc<LiveSessions>,
+        every: std::time::Duration,
+    ) -> tokio::task::JoinHandle<()> {
         let sender = self.clone();
         tokio::spawn(async move {
             let mut ticks = tokio::time::interval(every);
@@ -183,8 +207,66 @@ where
                     Err(OwnerSendError::RuntimeStopped) => return,
                     Err(error) => tracing::warn!(%error, "could not resync a topic name"),
                 }
+                sender.describe_next(&sessions);
             }
         })
+    }
+
+    /// Keep topic names in step (plan 099): reconcile them with the
+    /// templates now and after every settings change, and ask each connector
+    /// that connects for the names of its chats mirrored before it reported
+    /// names. Until the task is aborted.
+    pub fn spawn_topic_names(
+        &self,
+        sessions: Arc<LiveSessions>,
+        settings: Arc<SettingsStore>,
+    ) -> tokio::task::JoinHandle<()> {
+        let sender = self.clone();
+        tokio::spawn(async move {
+            let mut events = sessions.subscribe();
+            let mut changes = settings.subscribe();
+            sender.reconcile_names().await;
+            for connector in sessions.connected() {
+                sender.backfill_names(&connector).await;
+            }
+            loop {
+                tokio::select! {
+                    event = events.recv() => match event {
+                        Ok(SessionEvent::Attached(connector)) => {
+                            sender.backfill_names(&connector).await;
+                        }
+                        Ok(SessionEvent::Detached(_)) | Err(RecvError::Lagged(_)) => {}
+                        Err(RecvError::Closed) => return,
+                    },
+                    changed = changes.changed() => {
+                        if changed.is_err() {
+                            return;
+                        }
+                        sender.reconcile_names().await;
+                    }
+                }
+            }
+        })
+    }
+
+    async fn reconcile_names(&self) {
+        match self.core.reconcile_topic_names().await {
+            Ok(0) => {}
+            Ok(queued) => tracing::info!(queued, "topics to rename after a template change"),
+            Err(error) => tracing::warn!(%error, "could not reconcile topic names"),
+        }
+    }
+
+    async fn backfill_names(&self, connector: &str) {
+        match self
+            .core
+            .queue_name_backfill(&ConnectorId(connector.to_owned()))
+            .await
+        {
+            Ok(0) => {}
+            Ok(queued) => tracing::info!(connector, queued, "chat names to ask for"),
+            Err(error) => tracing::warn!(connector, %error, "could not queue chat names"),
+        }
     }
 
     /// Ask the connectors for the reaction counts due a poll (plan 085),

@@ -210,8 +210,15 @@ type Capabilities struct {
 	// sticker_pack, with its stickers) only to connectors that declare it;
 	// others get the message's text alone.
 	SupportsStickerPacks bool `protobuf:"varint,4,opt,name=supports_sticker_packs,json=supportsStickerPacks,proto3" json:"supports_sticker_packs,omitempty"`
-	unknownFields        protoimpl.UnknownFields
-	sizeCache            protoimpl.SizeCache
+	// The longest thread title the platform takes, in UTF-16 code units
+	// (Telegram: 128); 0 means no limit. The core shortens a longer name with
+	// an ellipsis (plan 099).
+	MaxThreadTitle uint32 `protobuf:"varint,5,opt,name=max_thread_title,json=maxThreadTitle,proto3" json:"max_thread_title,omitempty"`
+	// The emoji this account may use as a thread's icon (plan 099; Telegram:
+	// its default topic-icon set). The core refuses any other icon.
+	TopicIcons    []string `protobuf:"bytes,6,rep,name=topic_icons,json=topicIcons,proto3" json:"topic_icons,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
 }
 
 func (x *Capabilities) Reset() {
@@ -270,6 +277,20 @@ func (x *Capabilities) GetSupportsStickerPacks() bool {
 		return x.SupportsStickerPacks
 	}
 	return false
+}
+
+func (x *Capabilities) GetMaxThreadTitle() uint32 {
+	if x != nil {
+		return x.MaxThreadTitle
+	}
+	return 0
+}
+
+func (x *Capabilities) GetTopicIcons() []string {
+	if x != nil {
+		return x.TopicIcons
+	}
+	return nil
 }
 
 // A chat's disappearing-messages timer, a platform-neutral chat property.
@@ -1124,12 +1145,15 @@ var File_common_proto protoreflect.FileDescriptor
 
 const file_common_proto_rawDesc = "" +
 	"\n" +
-	"\fcommon.proto\x12\x12wuphf.connector.v1\"\xe5\x01\n" +
+	"\fcommon.proto\x12\x12wuphf.connector.v1\"\xb0\x02\n" +
 	"\fCapabilities\x12)\n" +
 	"\x10supports_threads\x18\x01 \x01(\bR\x0fsupportsThreads\x122\n" +
 	"\x15supports_topic_create\x18\x02 \x01(\bR\x13supportsTopicCreate\x12@\n" +
 	"\x1csupports_disappearing_timers\x18\x03 \x01(\bR\x1asupportsDisappearingTimers\x124\n" +
-	"\x16supports_sticker_packs\x18\x04 \x01(\bR\x14supportsStickerPacks\"u\n" +
+	"\x16supports_sticker_packs\x18\x04 \x01(\bR\x14supportsStickerPacks\x12(\n" +
+	"\x10max_thread_title\x18\x05 \x01(\rR\x0emaxThreadTitle\x12\x1f\n" +
+	"\vtopic_icons\x18\x06 \x03(\tR\n" +
+	"topicIcons\"u\n" +
 	"\x11DisappearingTimer\x12\x18\n" +
 	"\aseconds\x18\x01 \x01(\rR\aseconds\x120\n" +
 	"\x11setting_timestamp\x18\x02 \x01(\x03H\x00R\x10settingTimestamp\x88\x01\x01B\x14\n" +

@@ -33,14 +33,9 @@ func (l chatLister) ListChats(ctx context.Context) ([]*wuphfpb.ListedChat, error
 func listedChats(threads []ListedThread) []*wuphfpb.ListedChat {
 	out := make([]*wuphfpb.ListedChat, 0, len(threads))
 	for _, thread := range threads {
-		kind := wuphfpb.ChatKind_CHAT_KIND_DIRECT
-		if thread.IsGroup {
-			kind = wuphfpb.ChatKind_CHAT_KIND_GROUP
-		}
 		out = append(out, &wuphfpb.ListedChat{
 			ChatId: thread.ChatID,
-			Title:  strings.TrimSpace(thread.Title),
-			Kind:   kind,
+			Name:   threadName(strings.TrimSpace(thread.Title), thread.IsGroup, thread.Username),
 		})
 	}
 	return out
