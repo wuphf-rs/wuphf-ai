@@ -125,3 +125,32 @@ func TestNormalizeNamesTheSendersAccount(t *testing.T) {
 		t.Fatalf("sender = %q, account = %q", event.Sender, event.GetSenderAccount())
 	}
 }
+
+// What the helper bot posts in a bridged group (a post's preview, the panel
+// in a topic) is seen by the user session but never mirrored, nor its edits:
+// the bridge would refuse it as the owner's message into a receive-only chat.
+func TestNormalizeIgnoresTheHelperBotsMessagesAndEdits(t *testing.T) {
+	t.Parallel()
+	own := NewOwnAccounts()
+	normalizer := NewNormalizer(NewPeerCache(), make(chan *wuphfpb.ClientFrame), MediaCodec{}).WithOwnAccounts(own)
+	message := topicMessage(42, 12, 0)
+	if _, ok, _ := normalizer.normalize(context.Background(), tg.Entities{}, message); !ok {
+		t.Fatal("a user's message was ignored before the helper is known")
+	}
+
+	own.add(88)
+	if _, ok, err := normalizer.normalize(context.Background(), tg.Entities{}, message); err != nil || ok {
+		t.Fatalf("the helper's message was mirrored: ok=%v err=%v", ok, err)
+	}
+	if _, ok := normalizer.normalizeEdit(message); ok {
+		t.Fatal("the helper's edit was mirrored")
+	}
+	other := topicMessage(43, 12, 0)
+	other.SetFromID(&tg.PeerUser{UserID: 77})
+	if _, ok, _ := normalizer.normalize(context.Background(), tg.Entities{}, other); !ok {
+		t.Fatal("another user's message was ignored")
+	}
+	if _, ok := normalizer.normalizeEdit(other); !ok {
+		t.Fatal("another user's edit was ignored")
+	}
+}

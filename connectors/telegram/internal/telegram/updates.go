@@ -25,6 +25,9 @@ type Normalizer struct {
 	// packs, when set, turns `/pack` replies into whole sticker packs (plan
 	// 090).
 	packs *StickerPacks
+	// own, when set, are the connector's other accounts (the helper bot),
+	// whose messages are never mirrored.
+	own *OwnAccounts
 }
 
 // PanelRouter takes the messages that drive the settings panel: the panel
@@ -45,6 +48,12 @@ func NewNormalizer(
 // WithReactions returns the normalizer reporting reactions through reactions.
 func (n Normalizer) WithReactions(reactions *Reactions) Normalizer {
 	n.reactions = reactions
+	return n
+}
+
+// WithOwnAccounts returns the normalizer ignoring what own posted.
+func (n Normalizer) WithOwnAccounts(own *OwnAccounts) Normalizer {
+	n.own = own
 	return n
 }
 
@@ -191,7 +200,7 @@ func (n Normalizer) normalizeEdit(class tg.MessageClass) (*wuphfpb.MessageEditEv
 	if n.taken.has(formatPeer(message.PeerID), message.ID) {
 		return nil, false
 	}
-	if message.Out {
+	if message.Out || n.own.wrote(message) {
 		return nil, false
 	}
 	event := &wuphfpb.MessageEditEvent{
@@ -223,7 +232,7 @@ func (n Normalizer) normalize(
 		n.taken.add(formatPeer(message.PeerID), message.ID)
 		return nil, false, nil
 	}
-	if message.Out {
+	if message.Out || n.own.wrote(message) {
 		return nil, false, nil
 	}
 	if n.packs != nil && isPackCommand(message) {

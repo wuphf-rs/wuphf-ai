@@ -128,8 +128,9 @@ the topic you typed in, and the core obeys you if your Telegram user id is in
 `owner_ids`; anyone else gets no reply. In a group the helper needs privacy
 mode off (@BotFather → `/setprivacy` → Disable) or to be an admin to see a
 plain `/wuphf`; `/wuphf@<helper bot>` reaches it either way. It leaves the
-bridge account's own commands to the user session, and nothing it receives is
-mirrored: it is not the bridge account.
+bridge account's own commands to the user session. It is not the bridge
+account: nothing it receives is mirrored, and nothing it posts either (the
+panel, a post's preview), though the bridge account sees it in the group.
 
 ## Commands
 

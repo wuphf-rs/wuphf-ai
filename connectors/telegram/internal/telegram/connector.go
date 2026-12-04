@@ -112,7 +112,9 @@ func (c Connector) Run(ctx context.Context) error {
 	reactions := NewReactions(peers, c.logger)
 	// `/pack` replies send a sticker's whole set (plan 090).
 	packs := NewStickerPacks(peers, codec, c.logger)
-	dispatcher := NewNormalizer(peers, inputs, codec).WithPanel(panel).WithReactions(reactions).WithStickerPacks(packs).Dispatcher()
+	// What the helper bot posts in a bridged group is not mirrored.
+	own := NewOwnAccounts()
+	dispatcher := NewNormalizer(peers, inputs, codec).WithPanel(panel).WithReactions(reactions).WithStickerPacks(packs).WithOwnAccounts(own).Dispatcher()
 	// Presses of the settings panel's buttons (bot sessions). A bot also labels
 	// stickers with an inline button (see sendSticker); pressing it does
 	// nothing, but an unanswered press leaves the client spinning, so it is
@@ -149,7 +151,7 @@ func (c Connector) Run(ctx context.Context) error {
 			// Before the helper reads anything: the bridge account's own
 			// commands in groups are the user session's to answer.
 			chats.setBridge(bridge)
-			group.Go(func() error { return c.runHelper(ctx, panel, stickers, buttons, chats, panelClient, helperReady) })
+			group.Go(func() error { return c.runHelper(ctx, panel, stickers, buttons, chats, own, panelClient, helperReady) })
 		})
 	}
 	group.Go(func() error {
@@ -331,8 +333,9 @@ func resolveHelperBot(ctx context.Context, api *tg.Client, helper *tg.User) (tg.
 // runHelper runs the helper bot a user session shows the settings panel
 // through: it answers the panel's inline queries and its button presses, and
 // serves the bridge commands to owners in its private chats and in groups.
-// Once logged in it hands itself to the main session over ready.
-func (c Connector) runHelper(ctx context.Context, panel *Panel, stickers *InlineStickers, buttons *ReadButtons, chats *HelperChats, panelClient *botconf.Client, ready chan<- *gotd.Client) error {
+// Once logged in it names itself in own, so the session mirrors nothing it
+// posts, and hands itself to the main session over ready.
+func (c Connector) runHelper(ctx context.Context, panel *Panel, stickers *InlineStickers, buttons *ReadButtons, chats *HelperChats, own *OwnAccounts, panelClient *botconf.Client, ready chan<- *gotd.Client) error {
 	var helper *gotd.Client
 	dispatcher := newHelperDispatcher(panel, stickers, buttons, chats, func() *tg.Client { return helper.API() })
 	helper = gotd.NewClient(c.credentials.AppID, c.credentials.AppHash, gotd.Options{
@@ -347,6 +350,8 @@ func (c Connector) runHelper(ctx context.Context, panel *Panel, stickers *Inline
 		if err != nil {
 			return fmt.Errorf("settings panel helper bot: %w", err)
 		}
+		// Before it posts anything the session would see.
+		own.add(helperSelf.ID)
 		chats.start(panelClient, helper.API(), helperSelf.Username)
 		// Best effort: the command still works when the menu cannot be set.
 		if err := setCommandMenus(ctx, helper.API(), c.cfg.Panel.CommandName()); err != nil {
