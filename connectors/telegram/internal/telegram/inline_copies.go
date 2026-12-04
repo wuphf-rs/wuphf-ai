@@ -103,7 +103,7 @@ func (s *InlineStickers) SendCopy(ctx context.Context, peer tg.InputPeerClass, r
 		ID:       inlineCopyResultID,
 	}
 	if replyTo != 0 {
-		request.SetReplyTo(&tg.InputReplyToMessage{ReplyToMsgID: replyTo})
+		request.SetReplyTo(replyHeader(ctx, replyTo))
 	}
 	updates, err := route.user.MessagesSendInlineBotResult(ctx, request)
 	if err != nil {

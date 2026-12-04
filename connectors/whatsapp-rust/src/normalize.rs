@@ -535,6 +535,7 @@ fn normalize(
     if text.is_empty() && attachments.is_empty() {
         return None;
     }
+    let reply_to_chat_id = reply_chat(message, &chat);
     Some(frame(pb::client_frame::Body::MessageCreate(
         pb::MessageCreateEvent {
             sticker_pack: None,
@@ -558,9 +559,7 @@ fn normalize(
             disappearing: message_timer(message),
             // WhatsApp names its owner as the session account, not by owner_ids.
             sender_account: None,
-            // A quote of another chat (a reply to a story) is not mirrored as
-            // one yet (plan 083, out of scope).
-            reply_to_chat_id: None,
+            reply_to_chat_id,
             spans,
         },
     )))
@@ -621,6 +620,24 @@ fn mark_view_once(message: &wa::Message, base: &wa::Message, text: String) -> St
 fn reply_target(message: &wa::Message) -> Option<String> {
     let stanza_id = context_info(message)?.stanza_id.clone()?;
     (!stanza_id.is_empty()).then_some(stanza_id)
+}
+
+/// The chat a reply quotes from, when it is another chat than `chat` (plan
+/// 083): a group message replied to privately, a story replied to. Only a
+/// group, a broadcast (the story feed) or a channel is named: a person's
+/// address may be this very chat under its other form (phone number or
+/// LID), where the core would then miss the quote.
+fn reply_chat(message: &wa::Message, chat: &str) -> Option<String> {
+    let remote = context_info(message)?.remote_jid.as_deref()?;
+    let jid: whatsapp_rust::Jid = remote.parse().ok()?;
+    if !matches!(
+        jid.server,
+        Server::Group | Server::Broadcast | Server::Newsletter
+    ) {
+        return None;
+    }
+    let quoted = bare_id(&jid);
+    (quoted != chat).then_some(quoted)
 }
 
 /// The reply, mention and timer context of a message's content, read off the
@@ -1087,6 +1104,46 @@ mod tests {
         }));
         let event = create(normalize(&info(), &message, None, &Names::default(), &[]));
         assert_eq!(event.reply_to_platform_message_id.as_deref(), Some("wa-0"));
+    }
+
+    fn quoting(remote: &str) -> wa::Message {
+        wa::Message::text_with_context("sure", {
+            let mut built = wa::ContextInfo::default();
+            built.stanza_id = Some("wa-0".into());
+            built.remote_jid = Some(remote.into());
+            built
+        })
+    }
+
+    /// "Reply privately" to a group message, a reply to a story: the quote
+    /// names the chat it is from, so the core finds it there (plan 083).
+    #[test]
+    fn a_reply_quoting_a_group_or_a_story_names_its_chat() {
+        for remote in ["120363000000000009@g.us", "status@broadcast"] {
+            let event = create(normalize(
+                &info(),
+                &quoting(remote),
+                None,
+                &Names::default(),
+                &[],
+            ));
+            assert_eq!(event.reply_to_platform_message_id.as_deref(), Some("wa-0"));
+            assert_eq!(event.reply_to_chat_id.as_deref(), Some(remote));
+        }
+    }
+
+    /// A person's address may be this chat under its other form: the core
+    /// looks the quote up here.
+    #[test]
+    fn a_reply_quoting_a_person_names_no_chat() {
+        let event = create(normalize(
+            &info(),
+            &quoting("9@lid"),
+            None,
+            &Names::default(),
+            &[],
+        ));
+        assert_eq!(event.reply_to_chat_id, None);
     }
 
     #[test]

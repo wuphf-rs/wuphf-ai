@@ -58,6 +58,8 @@ type Sender struct {
 }
 
 func NewSender(api *tg.Client, peers *PeerCache, media MediaBroker, converter StickerConverter, runtime *settings.Live[config.Runtime], bot bool) Sender {
+	// A reply keeps to its own forum topic (see reply_topic.go).
+	api = tg.NewClient(replyTopics{next: api.Invoker()})
 	return Sender{
 		api:       api,
 		sender:    message.NewSender(api),
@@ -122,6 +124,8 @@ func (s Sender) SendMessage(ctx context.Context, dispatch *wuphfpb.MessageCreate
 	if dispatch.GetSystemNote() {
 		senderName, participant, nativeReplyID = "", "", ""
 	}
+	// A quote of another topic must not take the copy there.
+	ctx = withReplyTopic(ctx, topicRoot)
 
 	builder := s.sender.To(peer).CloneBuilder()
 	target := sendTarget{peer: peer}

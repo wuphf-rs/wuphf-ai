@@ -174,7 +174,7 @@ func (s *InlineStickers) send(
 		ID:       inlineStickerResultID,
 	}
 	if replyTo != 0 {
-		request.SetReplyTo(&tg.InputReplyToMessage{ReplyToMsgID: replyTo})
+		request.SetReplyTo(replyHeader(ctx, replyTo))
 	}
 	updates, err := route.user.MessagesSendInlineBotResult(ctx, request)
 	if err != nil {

@@ -6,8 +6,9 @@
 //! wait for one. Within one connector the quote is kept, naming the chat the
 //! quoted copy lives in; across connectors it is dropped. A message from a
 //! chat whose replies are private (a story) may be quoted only in its
-//! author's own chat: anywhere else the reply is refused, since it would show
-//! the story to someone else.
+//! author's own chat: anywhere else on its platform the reply is refused,
+//! since it would show the story to someone else. On another connector (the
+//! owner's Telegram mirror) it is quoted like any message.
 
 use super::{Router, RouterError};
 use crate::resolve::address_forms;
@@ -40,14 +41,18 @@ where
         let Some(conversation) = self.storage.conversation(parent.conversation_id).await? else {
             return Ok(CrossChatQuote::Plain);
         };
-        let private = self
-            .storage
-            .chat_profile(
-                &conversation.source.connector_id,
-                &conversation.source.address.chat_id,
-            )
-            .await?
-            .is_some_and(|profile| profile.private_replies());
+        // The story rule guards the story's own platform, where a quote
+        // would show it to someone else: the owner's mirrors (another
+        // connector) quote it like any message.
+        let private = conversation.source.connector_id == target.connector_id
+            && self
+                .storage
+                .chat_profile(
+                    &conversation.source.connector_id,
+                    &conversation.source.address.chat_id,
+                )
+                .await?
+                .is_some_and(|profile| profile.private_replies());
         if private && !self.is_authors_chat(parent, target).await? {
             return Ok(CrossChatQuote::Refuse(STORY_QUOTED_ELSEWHERE));
         }

@@ -46,6 +46,40 @@ func TestNormalizeGroupTextAndReply(t *testing.T) {
 	}
 }
 
+// "Reply privately" to a group message, a reply to a story: the quote names
+// the chat it is from (plan 083). A person's address names none: it may be
+// this chat under its other form.
+func TestNormalizeReplyNamesTheQuotedChat(t *testing.T) {
+	t.Parallel()
+	normalizer := NewNormalizer(make(chan *wuphfpb.ClientFrame), MediaCodec{}, nil, nil, nil, nil)
+	for remote, want := range map[string]string{
+		"123456789@g.us":   "123456789@g.us",
+		"status@broadcast": "status@broadcast",
+		"9988@lid":         "",
+		"":                 "",
+	} {
+		event, ok, err := normalizer.normalize(context.Background(), &events.Message{
+			Info: types.MessageInfo{
+				MessageSource: types.MessageSource{
+					Chat:   types.NewJID("9988", types.DefaultUserServer),
+					Sender: types.NewJID("9988", types.DefaultUserServer),
+				},
+				ID: "wa-1",
+			},
+			Message: &waE2E.Message{ExtendedTextMessage: &waE2E.ExtendedTextMessage{
+				Text:        proto.String("sure"),
+				ContextInfo: &waE2E.ContextInfo{StanzaID: proto.String("wa-parent"), RemoteJID: proto.String(remote)},
+			}},
+		})
+		if err != nil || !ok {
+			t.Fatalf("normalize() = %v, %v", ok, err)
+		}
+		if got := event.GetReplyToChatId(); got != want || event.GetReplyToPlatformMessageId() != "wa-parent" {
+			t.Fatalf("remote %q: reply chat = %q, want %q", remote, got, want)
+		}
+	}
+}
+
 type stubNamer struct{ title string }
 
 func (s stubNamer) ChatTitle(context.Context, types.JID) string { return s.title }

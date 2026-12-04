@@ -532,6 +532,7 @@ func (n Normalizer) normalize(ctx context.Context, message *events.Message) (*wu
 	if context := messageContext(message.Message); context != nil && context.GetStanzaID() != "" {
 		reply := context.GetStanzaID()
 		event.ReplyToPlatformMessageId = &reply
+		event.ReplyToChatId = replyChatID(context, event.ChatId)
 	}
 	return event, true, nil
 }
@@ -890,4 +891,26 @@ func (n Normalizer) historyTitle(ctx context.Context, jid types.JID, name string
 		return ""
 	}
 	return n.namer.ChatTitle(ctx, jid)
+}
+
+// replyChatID is the chat a reply quotes from, when it is another chat than
+// chat (plan 083): a group message replied to privately, a story replied to.
+// Only a group, a broadcast (the story feed) or a channel is named: a
+// person's address may be this very chat under its other form (phone number
+// or LID), where the core would then miss the quote.
+func replyChatID(context *waE2E.ContextInfo, chat string) *string {
+	remote, err := types.ParseJID(context.GetRemoteJID())
+	if err != nil {
+		return nil
+	}
+	switch remote.Server {
+	case types.GroupServer, types.BroadcastServer, types.NewsletterServer:
+	default:
+		return nil
+	}
+	quoted := remote.ToNonAD().String()
+	if quoted == chat {
+		return nil
+	}
+	return &quoted
 }

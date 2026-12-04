@@ -5128,6 +5128,54 @@ async fn quoting_a_group_message_in_a_members_dm_keeps_the_quote() {
     }
 }
 
+/// Bob's WhatsApp message in his DM quoting `quoted` of `quoted_chat`.
+async fn bob_quotes(
+    core: &Core<InMemoryStorage>,
+    quoted_chat: &str,
+    quoted: &str,
+) -> Vec<Dispatch> {
+    let mut event = event(WHATSAPP, BOB, "wa-bob-reply", Some(quoted));
+    if let EventKind::NewMessage(message) = &mut event.payload {
+        message.author_id = BOB.into();
+        message.participant = Some(BOB.into());
+        message.reply_to_chat_id = Some(quoted_chat.into());
+    }
+    routed(core.ingest(event).await.unwrap()).0
+}
+
+/// The Telegram copy of a quoting send: what it quotes, in which chat.
+fn telegram_quote(dispatches: &[Dispatch]) -> (String, Option<String>) {
+    assert_eq!(dispatches.len(), 1, "{dispatches:#?}");
+    assert_eq!(dispatches[0].to.address.thread_id.as_deref(), Some("200"));
+    match &dispatches[0].action {
+        Action::Send {
+            reply: Some(quote), ..
+        } => (quote.native_id.clone(), quote.chat_id.clone()),
+        other => panic!("expected a quoting send, got {other:?}"),
+    }
+}
+
+/// A contact's reply to a story: mirrored into the
+/// contact's topic quoting the story's copy (in the Status topic of the same
+/// forum). The story rule guards WhatsApp, not the owner's mirror.
+#[tokio::test]
+async fn a_reply_to_a_story_is_mirrored_quoting_the_storys_copy() {
+    let core = story_feed().await;
+    let dispatches = bob_quotes(&core, STATUS, "wa-story").await;
+    assert_eq!(telegram_quote(&dispatches), ("tg-story".into(), None));
+}
+
+/// "Reply privately" to a group message: mirrored into the member's topic
+/// quoting the group message's copy.
+#[tokio::test]
+async fn a_private_reply_to_a_group_message_is_mirrored_quoting_it() {
+    let core = mirror_everything();
+    mirror_into_topic(&core, GROUP, BOB, "wa-group", "100", "tg-group").await;
+    mirror_into_topic(&core, BOB, BOB, "wa-bob", "200", "tg-bob").await;
+    let dispatches = bob_quotes(&core, GROUP, "wa-group").await;
+    assert_eq!(telegram_quote(&dispatches), ("tg-group".into(), None));
+}
+
 #[tokio::test]
 async fn a_quote_of_another_chat_named_by_the_event_resolves_there_only() {
     let core = mirror_everything();
