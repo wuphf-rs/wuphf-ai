@@ -1,5 +1,5 @@
 use super::*;
-use std::collections::BTreeSet;
+use std::collections::{BTreeSet, HashSet};
 use wuphf_model::{
     Action, Attachment, AttachmentKind, DedupKey, DispatchState, MediaBlob, MediaId, MessageAuthor,
     MessageCopy, ObservedDirection, ObservedMessage, Platform, ReceiptKind, Target,
@@ -2364,5 +2364,39 @@ async fn purging_drops_bytes_and_keeps_counting_honest<S: Storage>(storage: &S) 
             .unwrap()
             .attachments,
         [purged]
+    );
+}
+
+// Plan 097: announcements.
+
+#[tokio::test]
+async fn memory_announcements_are_recorded_once() {
+    announcements_are_recorded_once(InMemoryStorage::default()).await;
+}
+
+#[tokio::test]
+async fn sqlite_announcements_are_recorded_once() {
+    let path = std::env::temp_dir().join(format!("wuphf-news-{}.sqlite", DispatchId::new()));
+    let url = format!("sqlite://{}", path.display());
+    announcements_are_recorded_once(SqliteStorage::connect(&url).await.unwrap()).await;
+    let reopened = SqliteStorage::connect(&url).await.unwrap();
+    assert_eq!(reopened.announced_ids().await.unwrap().len(), 2);
+}
+
+/// Ids accumulate, a repeated one is no error, and nothing else is listed.
+async fn announcements_are_recorded_once<S: AnnouncementLog>(storage: S) {
+    assert!(storage.announced_ids().await.unwrap().is_empty());
+    storage
+        .record_announced(&["release-notes/0.5.0".into()], 1)
+        .await
+        .unwrap();
+    storage
+        .record_announced(&["release-notes/0.5.0".into(), "notice/a".into()], 2)
+        .await
+        .unwrap();
+    storage.record_announced(&[], 3).await.unwrap();
+    assert_eq!(
+        storage.announced_ids().await.unwrap(),
+        HashSet::from(["release-notes/0.5.0".to_owned(), "notice/a".to_owned()])
     );
 }

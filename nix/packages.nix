@@ -27,6 +27,8 @@ let
     "crates"
     "migrations"
     "release/minisign.pub"
+    # Built into wuphf-server (crates/wuphf-update/build.rs, plan 097).
+    "release/notes"
   ];
   goSource = source [
     "connectors/shared"

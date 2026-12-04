@@ -4440,10 +4440,12 @@ name = "wuphf-cli"
 version = "0.4.0"
 dependencies = [
  "anyhow",
+ "async-trait",
  "botconf",
  "botconf-grpc",
  "botconf-tui",
  "clap",
+ "minisign",
  "serde_json",
  "tokio",
  "tokio-stream",
@@ -4632,6 +4634,7 @@ dependencies = [
  "tempfile",
  "thiserror 2.0.21",
  "tokio",
+ "toml",
  "tracing",
 ]
 

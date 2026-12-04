@@ -345,12 +345,38 @@ pub struct NoticesConfig {
     #[serde(default = "default_true")]
     #[botconf(runtime, title = "Startup notices")]
     pub startups: bool,
+    /// After an update, tell the owner what changed: the release notes of
+    /// every version since the one the core last ran, built into
+    /// `wuphf-server`. Off, they are skipped for good.
+    #[serde(default = "default_true")]
+    #[botconf(runtime, title = "Release notes")]
+    pub release_notes: bool,
+    /// Relay notices from wuphf's developer (a breaking change on a
+    /// platform, an urgent update), each once. The core reads them every 6
+    /// hours from `feed_url` and sends only those signed with wuphf's release
+    /// key (`updates.wuphf.public_key`). Off, nothing is fetched.
+    #[serde(default = "default_true")]
+    #[botconf(runtime, title = "Developer notices")]
+    pub developer: bool,
+    /// Where the developer's notices are read from; their signature is the
+    /// same address plus `.minisig`.
+    #[serde(default = "default_feed_url")]
+    pub feed_url: String,
 }
 
 impl Default for NoticesConfig {
     fn default() -> Self {
-        Self { startups: true }
+        Self {
+            startups: true,
+            release_notes: true,
+            developer: true,
+            feed_url: default_feed_url(),
+        }
     }
+}
+
+fn default_feed_url() -> String {
+    wuphf_update::news::NOTICES_FEED_URL.to_owned()
 }
 
 /// `[channels]` (plan 085): the reaction counts of a WhatsApp channel's posts

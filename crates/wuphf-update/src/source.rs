@@ -9,7 +9,7 @@ use crate::{Error, Lookup};
 
 /// wuphf's own release key (`release/minisign.pub`). Empty until the first
 /// signed release: a signature then cannot be checked, so nothing installs.
-const WUPHF_PUBLIC_KEY: &str = include_str!("../../../release/minisign.pub");
+pub const WUPHF_PUBLIC_KEY: &str = include_str!("../../../release/minisign.pub");
 
 /// wuphf's binaries, in restart order (the core first, so the parts reconnect
 /// to the new one), each with the systemd unit it runs as.

@@ -10,7 +10,7 @@ pub use memory::InMemoryStorage;
 pub use sqlite::SqliteStorage;
 
 use async_trait::async_trait;
-use std::collections::BTreeSet;
+use std::collections::{BTreeSet, HashSet};
 use thiserror::Error;
 use wuphf_model::{
     AddressLink, Alias, ChatAddress, ChatListPage, ChatProfile, ConnectorId, Conversation,
@@ -384,6 +384,18 @@ pub trait SettingsOverrides: Send + Sync + 'static {
         upserted: Option<&StoredSetting>,
         updated_at_ms: i64,
     ) -> StorageResult<()>;
+}
+
+/// What the owner was already told about the project itself (plan 097), each
+/// once: release notes and developer notices, by id. Not part of
+/// [`Storage`]: routing never reads it.
+#[async_trait]
+pub trait AnnouncementLog: Send + Sync + 'static {
+    /// Every id recorded so far (a handful per release).
+    async fn announced_ids(&self) -> StorageResult<HashSet<String>>;
+    /// Record `ids` as announced at `at_ms`; an id already recorded keeps its
+    /// first time.
+    async fn record_announced(&self, ids: &[String], at_ms: i64) -> StorageResult<()>;
 }
 
 /// The settings panel's button handles: actions too long for a platform's

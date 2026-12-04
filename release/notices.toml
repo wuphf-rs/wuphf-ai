@@ -1,0 +1,16 @@
+# Notices from wuphf's developer to every core (plan 097). Each core polls
+# this file on `main` and sends each notice once to the owner's notice chats.
+#
+# After editing, sign it (scripts/sign-notices.sh) and commit both files:
+# a core refuses the whole file unless release/minisign.pub signed it.
+#
+# [[notice]]
+# id = "2026-12-05-whatsapp-login"  # unique forever; never reuse an id
+# versions = "<0.5.1"               # optional: only cores in this semver range
+# text = """
+# WhatsApp changed its login. Update to 0.5.1 to keep bridging.
+# """
+#
+# Plain text: Telegram shows Markdown markers as they are. Remove a notice
+# once it no longer matters: cores that already sent it keep quiet, and new
+# installs won't get it.

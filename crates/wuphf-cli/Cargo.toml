@@ -29,4 +29,6 @@ wuphf-update.workspace = true
 wuphf-watgbridge.workspace = true
 
 [dev-dependencies]
+async-trait.workspace = true
+minisign = "0.7"
 tokio-stream.workspace = true

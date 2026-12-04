@@ -71,6 +71,24 @@ with:
 startups = false
 ```
 
+They also get wuphf's own news, each item once:
+
+- **Release notes**: after an update, "📝 What's new in wuphf 0.5.0" for
+  every version since the one the core last ran. The notes are built into
+  `wuphf-server`, so this works the same for Docker, Nix and
+  `wuphf-server update`. A fresh install gets none.
+- **Developer notices**: "📣 From wuphf's developer" for urgent news between
+  releases, such as a platform change that needs an update. The core reads
+  them every 6 hours from wuphf's repository and sends only notices signed
+  with wuphf's release key. It sends nothing else and reports nothing back.
+
+```toml
+[notices]
+release_notes = false   # skip release notes (for good, not saved for later)
+developer = false       # don't read or relay developer notices
+# feed_url = "https://…/notices.toml"  # a fork's feed (its key: [updates.wuphf] public_key)
+```
+
 Some chats take nothing from the bridge (plan 083). The connectors report
 them: WhatsApp Status (anything posted there would be a story to every
 contact), channels you don't own or admin, and admin-only groups where

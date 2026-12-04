@@ -607,6 +607,20 @@ async fn migration_0023_adds_the_reactions_table() {
     assert!(sqlx::query(insert).execute(&pool).await.is_err());
 }
 
+/// 0029 (plan 097) only adds the announcements table: one row per id.
+#[tokio::test]
+async fn migration_0029_adds_the_announcements_table() {
+    let pool = database_before(29).await;
+    insert_dispatches(&pool, &DISPATCHES_BEFORE_0019).await;
+
+    MIGRATOR.run(&pool).await.unwrap();
+
+    assert_dispatches(&pool).await;
+    let insert = "INSERT INTO announcements (id, announced_at_ms) VALUES ('notice/a', 1)";
+    sqlx::query(insert).execute(&pool).await.unwrap();
+    assert!(sqlx::query(insert).execute(&pool).await.is_err());
+}
+
 /// 0028 (plan 096) backfills each message media row's conversation from its
 /// message, and leaves every stored blob unpurged.
 #[tokio::test]

@@ -36,6 +36,7 @@ use wuphf_settings::{LiveRouting, WuphfSchema};
 
 mod backup;
 mod health;
+mod news;
 mod settings;
 mod setup;
 mod update;
@@ -279,6 +280,18 @@ async fn serve(path: PathBuf) -> Result<()> {
     );
     // New releases are told to the owner through the notice targets.
     update::spawn_check(&configuration.updates, &path, runtime.owner_sender());
+    // Plan 097: what changed in this release, once, then the developer's
+    // notices, polled.
+    let notes_task = news::spawn_release_notes(
+        Arc::clone(&storage),
+        runtime.owner_sender(),
+        configuration.notices.release_notes,
+    );
+    let notices_task = news::spawn_developer_notices(
+        Arc::clone(&storage),
+        runtime.owner_sender(),
+        Arc::clone(&settings),
+    );
     // So are the core's start and each connector or provider connecting,
     // while notices.startups is on.
     let startup_settings = Arc::clone(&settings);
@@ -431,6 +444,8 @@ async fn serve(path: PathBuf) -> Result<()> {
     reaction_task.abort();
     resync_task.abort();
     media_task.abort();
+    notes_task.abort();
+    notices_task.abort();
     function_task.abort();
     startup_task.abort();
     Ok(())

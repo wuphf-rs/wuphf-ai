@@ -15,6 +15,7 @@ pub mod forge;
 pub mod from_source;
 pub mod http;
 pub mod install;
+pub mod news;
 pub mod notice;
 pub mod plan;
 pub mod services;

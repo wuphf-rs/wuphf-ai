@@ -26,6 +26,12 @@ if git rev-parse -q --verify "refs/tags/v$VERSION" >/dev/null; then
     echo "v$VERSION is already tagged" >&2
     exit 1
 fi
+# Every release tells its users what changed (plan 097): the note is built
+# into wuphf-server and sent on its first start at this version.
+if [ ! -s "release/notes/$VERSION.md" ]; then
+    echo "write release/notes/$VERSION.md first (release/notes/README.md) and commit it" >&2
+    exit 1
+fi
 
 # The first `version = "..."` line: [workspace.package]'s, and [package]'s in
 # whatsapp-rust.

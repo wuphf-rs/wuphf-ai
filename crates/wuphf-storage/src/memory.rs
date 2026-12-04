@@ -3,8 +3,8 @@
 
 use crate::shared::{acknowledged_copy, release_blocked, wall_clock_ms};
 use crate::{
-    ChatProfileStore, DispatchStore, HealthStore, HeldDispatch, MediaStore, MessageStore,
-    ObservationStore, PanelTokens, ProvisioningStash, PurgeableMedia, ReactionStore,
+    AnnouncementLog, ChatProfileStore, DispatchStore, HealthStore, HeldDispatch, MediaStore,
+    MessageStore, ObservationStore, PanelTokens, ProvisioningStash, PurgeableMedia, ReactionStore,
     SettingsDeclaration, SettingsDeclarations, SettingsOverrides, StorageError, StorageResult,
     StoredMediaInfo, StoredProblem, StoredReaction, StoredSetting, StoredSummary, TopologyStore,
 };
@@ -51,6 +51,9 @@ struct State {
     /// Settings-panel button handles: key to (action, expiry in ms), mirroring
     /// the SQLite `panel_tokens` table.
     panel_tokens: HashMap<String, (String, i64)>,
+    /// Announced ids with when (plan 097), mirroring the SQLite
+    /// `announcements` table.
+    announcements: HashMap<String, i64>,
     /// Settings declarations by owner kind and id, mirroring the SQLite
     /// `settings_declarations` table (the write time is not kept).
     settings_declarations: BTreeMap<(&'static str, String), SettingsDeclaration>,
@@ -990,6 +993,28 @@ impl SettingsOverrides for InMemoryStorage {
         }
         if let Some(setting) = upserted {
             state.settings.insert(setting.key.clone(), setting.clone());
+        }
+        Ok(())
+    }
+}
+
+#[async_trait]
+impl AnnouncementLog for InMemoryStorage {
+    async fn announced_ids(&self) -> StorageResult<HashSet<String>> {
+        Ok(self
+            .state
+            .read()
+            .await
+            .announcements
+            .keys()
+            .cloned()
+            .collect())
+    }
+
+    async fn record_announced(&self, ids: &[String], at_ms: i64) -> StorageResult<()> {
+        let mut state = self.state.write().await;
+        for id in ids {
+            state.announcements.entry(id.clone()).or_insert(at_ms);
         }
         Ok(())
     }

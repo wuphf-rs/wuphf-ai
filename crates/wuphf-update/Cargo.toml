@@ -24,7 +24,13 @@ sha2.workspace = true
 tar = "0.4"
 thiserror.workspace = true
 tokio = { workspace = true, features = ["process", "time"] }
+# The developer notices' feed (plan 097).
+toml = "0.8"
 tracing.workspace = true
+
+[build-dependencies]
+# Release note file names are versions (build.rs).
+semver = "1"
 
 [dev-dependencies]
 minisign = "0.7"

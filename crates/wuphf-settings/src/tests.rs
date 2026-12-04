@@ -1824,6 +1824,18 @@ fn the_runtime_settings_are_the_described_ones() {
                 false
             ),
             ("notices.startups", Some("Startup notices"), &yes_no, false),
+            (
+                "notices.release_notes",
+                Some("Release notes"),
+                &yes_no,
+                false
+            ),
+            (
+                "notices.developer",
+                Some("Developer notices"),
+                &yes_no,
+                false
+            ),
         ]
     );
     assert_eq!(

@@ -3,8 +3,8 @@
 
 use crate::shared::{acknowledged_copy, release_blocked, wall_clock_ms};
 use crate::{
-    ChatProfileStore, DispatchStore, HealthStore, HeldDispatch, MediaStore, MessageStore,
-    ObservationStore, PanelTokens, ProvisioningStash, PurgeableMedia, ReactionStore,
+    AnnouncementLog, ChatProfileStore, DispatchStore, HealthStore, HeldDispatch, MediaStore,
+    MessageStore, ObservationStore, PanelTokens, ProvisioningStash, PurgeableMedia, ReactionStore,
     SettingsDeclaration, SettingsDeclarations, SettingsOverrides, SettingsOwner, StorageError,
     StorageResult, StoredMediaInfo, StoredProblem, StoredReaction, StoredSetting, StoredSummary,
     TopologyStore,
@@ -13,7 +13,7 @@ use async_trait::async_trait;
 use sqlx::migrate::Migrator;
 use sqlx::sqlite::{SqliteConnectOptions, SqlitePoolOptions};
 use sqlx::{Row, SqlitePool};
-use std::collections::BTreeSet;
+use std::collections::{BTreeSet, HashSet};
 use std::str::FromStr;
 use wuphf_model::{
     AddressLink, Alias, ChatAddress, ChatListPage, ChatProfile, ConnectorId, Conversation,
@@ -1201,6 +1201,32 @@ impl SettingsOverrides for SqliteStorage {
             .bind(&setting.value)
             .bind(&setting.updated_by)
             .bind(updated_at_ms)
+            .execute(&mut *transaction)
+            .await?;
+        }
+        transaction.commit().await?;
+        Ok(())
+    }
+}
+
+#[async_trait]
+impl AnnouncementLog for SqliteStorage {
+    async fn announced_ids(&self) -> StorageResult<HashSet<String>> {
+        let rows = sqlx::query("SELECT id FROM announcements")
+            .fetch_all(&self.pool)
+            .await?;
+        Ok(rows.into_iter().map(|row| row.get("id")).collect())
+    }
+
+    async fn record_announced(&self, ids: &[String], at_ms: i64) -> StorageResult<()> {
+        let mut transaction = self.pool.begin().await?;
+        for id in ids {
+            sqlx::query(
+                "INSERT INTO announcements (id, announced_at_ms) VALUES (?, ?)
+                 ON CONFLICT(id) DO NOTHING",
+            )
+            .bind(id)
+            .bind(at_ms)
             .execute(&mut *transaction)
             .await?;
         }
