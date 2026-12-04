@@ -76,14 +76,12 @@ func numberMigrations(oldPN, newPN, oldLID, canonical types.JID) []*wuphfpb.Iden
 	return migrations
 }
 
-// titled puts a person's DM title on update, when anything names them.
+// titled puts a person's DM name on update, when anything names them.
 func (n Normalizer) titled(ctx context.Context, update *wuphfpb.ChatUpdate, person types.JID) {
 	if n.namer == nil || !isPerson(person) {
 		return
 	}
-	if title := n.namer.ChatTitle(ctx, person); title != "" {
-		update.Title = &title
-	}
+	update.Name = n.namer.ChatName(ctx, person)
 }
 
 // isPerson reports whether jid is a person (a phone number or a LID).

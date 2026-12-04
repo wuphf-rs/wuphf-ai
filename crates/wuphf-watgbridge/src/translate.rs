@@ -306,6 +306,7 @@ pub fn translate(bridge: &BridgeRows, login: &LoginRows, target: &ImportTarget) 
             },
             endpoints: vec![kept_topic.whatsapp, kept_topic.telegram],
             title: None,
+            icon: None,
             introduced: true,
         });
         kept.insert((row.tg_chat_id, row.tg_thread_id), kept_topic);

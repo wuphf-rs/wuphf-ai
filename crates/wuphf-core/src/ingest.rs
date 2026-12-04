@@ -8,9 +8,8 @@ use crate::{Core, CoreError, RoutingConfig, notes};
 use std::collections::HashMap;
 use std::sync::Arc;
 use wuphf_model::{
-    Action, Conversation, ConversationId, DedupKey, Dispatch, Endpoint, EndpointId, IgnoreReason,
-    IngestOutcome, Message, MessageCopy, MessageId, ReactorReaction, SourceAddress, TextSpan,
-    sound_spans,
+    Action, ConversationId, DedupKey, Dispatch, Endpoint, EndpointId, IgnoreReason, IngestOutcome,
+    Message, MessageCopy, MessageId, ReactorReaction, SourceAddress, TextSpan, sound_spans,
 };
 
 /// What [`Core::introduce`] decided for a routed message.
@@ -156,15 +155,12 @@ where
                 .await;
         }
 
-        let provision_title = source
-            .chat_title
-            .clone()
-            .unwrap_or_else(|| source.address.chat_id.clone());
-
         // Hold the message if this conversation's mirror thread is still being
         // provisioned; it is stashed durably and replayed once the thread exists.
         // This prevents a burst of messages from each provisioning a duplicate
-        // thread, and — unlike an in-memory stash — survives a crash.
+        // thread, and — unlike an in-memory stash — survives a crash. Its name
+        // parts are left unstored: a rename now would miss the thread being
+        // created, so the next message, still differing, renames it.
         let provisioning = {
             let provisioning = self.provisioning.lock().unwrap();
             provisioning
@@ -172,6 +168,12 @@ where
                 .is_some_and(|state| !state.pending.is_empty())
         };
         if provisioning {
+            let provision_title = self
+                .storage
+                .conversation(conversation_id)
+                .await?
+                .and_then(|conversation| conversation.title)
+                .unwrap_or_else(|| source.address.chat_id.clone());
             let replayed = self
                 .stash_deferred(
                     routing,
@@ -196,82 +198,23 @@ where
             });
         }
 
+        // Named before it is routed (plan 099): a thread the message creates
+        // takes the conversation's name and icon, and threads that exist
+        // are renamed when the source chat's name parts changed. Only the
+        // source chat names the conversation; a reply typed into a mirror
+        // topic carries no parts.
+        let (provision_title, renames) = self
+            .name_from_message(routing, &origin, conversation_id, source.chat_name.as_ref())
+            .await?;
         let (mut dispatches, blocked) = self
             .route_and_record(routing, &message, origin_endpoint, &provision_title)
             .await?;
-        dispatches.extend(
-            self.maybe_retitle(
-                routing,
-                &origin,
-                conversation_id,
-                source.chat_title.as_deref(),
-            )
-            .await?,
-        );
+        dispatches.extend(renames);
         Ok(IngestOutcome::Routed {
             message_id: message.id,
             dispatches,
             blocked,
         })
-    }
-
-    /// Detect a source chat title change and fan it out to the mirror threads.
-    /// The conversation title is tracked only from its source side; a message
-    /// from any other endpoint (e.g. a reply typed into a mirror topic) carries
-    /// its own container's title and must not retitle the conversation.
-    ///
-    /// A newly recorded title only dispatches when a mirror thread already
-    /// exists: on the message that first provisions a thread the mapping is not
-    /// yet acknowledged, so `route_retitle` naturally yields nothing and the
-    /// thread simply takes the provisioned title. When a thread already exists —
-    /// including one provisioned before any title was known (named with the raw
-    /// chat id) — the first real title is a genuine change and is fanned out.
-    async fn maybe_retitle(
-        &self,
-        routing: &Arc<RoutingConfig>,
-        origin: &Endpoint,
-        conversation_id: ConversationId,
-        new_title: Option<&str>,
-    ) -> Result<Vec<Dispatch>, CoreError> {
-        let Some(new_title) = new_title.map(str::trim).filter(|title| !title.is_empty()) else {
-            return Ok(Vec::new());
-        };
-        let Some(conversation) = self.storage.conversation(conversation_id).await? else {
-            return Ok(Vec::new());
-        };
-        if conversation.source.connector_id != origin.connector_id
-            || conversation.source.address.chat_id != origin.chat_id
-        {
-            return Ok(Vec::new());
-        }
-        self.retitle_conversation(routing, conversation, new_title)
-            .await
-    }
-
-    /// Record a new source title on the conversation and rename its
-    /// provisioned mirror threads. The caller has checked that the title comes
-    /// from the conversation's source chat. A blank or unchanged title is a
-    /// no-op.
-    pub(crate) async fn retitle_conversation(
-        &self,
-        routing: &Arc<RoutingConfig>,
-        mut conversation: Conversation,
-        new_title: &str,
-    ) -> Result<Vec<Dispatch>, CoreError> {
-        let new_title = new_title.trim();
-        if new_title.is_empty() || conversation.title.as_deref() == Some(new_title) {
-            return Ok(Vec::new());
-        }
-        self.storage
-            .set_conversation_title(conversation.id, new_title)
-            .await?;
-        conversation.title = Some(new_title.to_owned());
-        let dispatches = self
-            .with_routing(routing)
-            .route_retitle(&conversation, new_title)
-            .await?;
-        let (pending, _) = self.save_dispatches(routing, dispatches).await?;
-        Ok(pending)
     }
 
     /// The message a new message quotes (plan 083). A quote names its chat

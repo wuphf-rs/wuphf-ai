@@ -36,6 +36,9 @@ message ReplyContext {
 message ProvisionThread {
   string container = 1;
   string title = 2;
+  // The thread's icon (plan 099), an emoji from the connector's
+  // Capabilities.topic_icons. Absent: the platform's default icon.
+  optional string icon = 3;
 }
 
 // How a copy is rendered on the target platform (attachments-as-files, text
@@ -200,6 +203,9 @@ message MessageRetitleDispatch {
   string target_chat_id = 2;
   string target_thread_id = 3;
   string title = 4;
+  // The thread's icon (plan 099), an emoji from the connector's
+  // Capabilities.topic_icons; empty removes it. Absent leaves it as it is.
+  optional string icon = 5;
 }
 
 // A reaction on a message changed on another side and should be reflected on
@@ -287,6 +293,7 @@ message ServerFrame {
     RefreshReactions refresh_reactions = 14;
     MarkReadDispatch mark_read = 15;
     TypingSignal typing = 16;
+    DescribeChats describe = 17;
   }
 }
 
@@ -316,6 +323,16 @@ message TypingSignal {
 // core counts a late answer as unknown); a fact the connector cannot learn is
 // FACT_UNKNOWN.
 message ProbeChats {
+  string request_id = 1;
+  repeated string chat_ids = 2;
+}
+
+// Report the names of these chats as parts (plan 099): the core asks about
+// the mirrored chats it has no parts for, and about a chat before a /resync.
+// Not a dispatch: never stored or redelivered. Answer with a ChatNames
+// carrying the same request_id, within 20 s (the core counts a late answer
+// as none); leave out a chat that cannot be named.
+message DescribeChats {
   string request_id = 1;
   repeated string chat_ids = 2;
 }

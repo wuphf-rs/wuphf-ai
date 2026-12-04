@@ -153,7 +153,7 @@ impl Normalizer {
         }
         let chat_id = chat.to_string();
         self.addresses.observe(&chat_id, &info.source);
-        let title = self.titles.title(client, info).await;
+        let title = self.titles.name(client, info).await;
         // A message's media is fetched before it is mapped: the create names the
         // stored attachment. Protocol messages and reactions carry none.
         let base = ctx.message.get_base_message();
@@ -169,7 +169,10 @@ impl Normalizer {
                         "dropping a WhatsApp media message: the media could not be fetched"
                     );
                     // The owner is told, so the drop is never silent.
-                    let chat = title.unwrap_or_else(|| bare_id(&info.source.chat));
+                    let chat = title
+                        .as_ref()
+                        .map(crate::names::display)
+                        .unwrap_or_else(|| bare_id(&info.source.chat));
                     wuphf_connector::send_notice(
                         &self.inputs,
                         pb::NoticeKind::MediaUnavailable,
@@ -220,7 +223,7 @@ impl Normalizer {
         client: &Client,
         info: &MessageInfo,
         chat_id: &str,
-        title: Option<String>,
+        title: Option<pb::ChatName>,
     ) {
         let chat = info.source.chat.to_non_ad();
         if !matches!(chat.server, Server::Pn | Server::Lid | Server::Group)
@@ -426,13 +429,13 @@ pub fn bare_id(jid: &whatsapp_rust::Jid) -> String {
 }
 
 /// One inbound message as a core frame, or `None` when it is not bridged.
-/// `chat_title` is the chat's title as the namer resolved it.
+/// `chat_name` is the chat's name as the namer resolved it (plan 099).
 /// `names` holds the sender's and the mentioned people's names; `attachments`
 /// the message's media, already stored in the core.
 fn normalize(
     info: &MessageInfo,
     message: &wa::Message,
-    chat_title: Option<String>,
+    chat_name: Option<pb::ChatName>,
     names: &Names,
     attachments: &[pb::Attachment],
 ) -> Option<pb::ClientFrame> {
@@ -536,14 +539,14 @@ fn normalize(
         return None;
     }
     let reply_to_chat_id = reply_chat(message, &chat);
-    Some(frame(pb::client_frame::Body::MessageCreate(
+    Some(frame(pb::client_frame::Body::MessageCreate(Box::new(
         pb::MessageCreateEvent {
             sticker_pack: None,
             chat_id: chat,
             thread_id: None,
-            // The core names a freshly provisioned mirror thread from the chat
-            // title, and renames one still named with the raw id.
-            chat_title,
+            // The core names a freshly provisioned mirror thread from the
+            // chat's name, and renames one still named with the raw id.
+            chat_name,
             platform_message_id: info.id.to_string(),
             // The participant labels every chat kind but a channel: without it,
             // a direct chat's two sides are indistinguishable on a mirror. A
@@ -562,7 +565,7 @@ fn normalize(
             reply_to_chat_id,
             spans,
         },
-    )))
+    ))))
 }
 
 /// The per-message sender label: the name the contacts table resolved
@@ -708,7 +711,7 @@ mod tests {
 
     fn create(frame: Option<pb::ClientFrame>) -> pb::MessageCreateEvent {
         match frame.and_then(|frame| frame.body) {
-            Some(pb::client_frame::Body::MessageCreate(event)) => event,
+            Some(pb::client_frame::Body::MessageCreate(event)) => *event,
             other => panic!("expected a create, got {other:?}"),
         }
     }
@@ -757,18 +760,32 @@ mod tests {
     }
 
     #[test]
-    fn the_resolved_title_names_the_chat() {
+    fn the_resolved_name_names_the_chat() {
         let message = wa::Message::text("hi");
+        let alice = crate::names::person_parts(
+            "1555",
+            &crate::contacts::ContactNames {
+                push_name: Some("Alice".into()),
+                ..Default::default()
+            },
+        );
         let titled = create(normalize(
             &info(),
             &message,
-            Some("[P] Alice (1555)".into()),
+            Some(alice),
             &Names::default(),
             &[],
         ));
-        assert_eq!(titled.chat_title.as_deref(), Some("[P] Alice (1555)"));
+        assert_eq!(
+            titled
+                .chat_name
+                .as_ref()
+                .map(crate::names::shown)
+                .as_deref(),
+            Some("[P] Alice (1555)")
+        );
         let untitled = create(normalize(&info(), &message, None, &Names::default(), &[]));
-        assert_eq!(untitled.chat_title, None);
+        assert_eq!(untitled.chat_name, None);
     }
 
     fn ephemeral_setting_message(seconds: u32, setting_timestamp: Option<i64>) -> wa::Message {

@@ -272,7 +272,13 @@ where
                 .storage
                 .chat_profile(connector, chat_id)
                 .await?
-                .and_then(|profile| profile.title)
+                .and_then(|profile| {
+                    profile
+                        .name
+                        .as_ref()
+                        .and_then(|name| wuphf_core::render_chat_name(&routing, connector, name))
+                        .or(profile.title)
+                })
             {
                 titles.insert((connector.clone(), chat_id.clone()), title);
             }

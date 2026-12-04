@@ -132,7 +132,7 @@ func (p *chatProfiler) pictureUpdate(ctx context.Context, chat types.JID, canoni
 // sees it, and nil every later time. `chat` is the address the message came
 // from (the one the client calls take), `canonical` the id the core keys it
 // under, and `title` the display title the message carries.
-func (p *chatProfiler) firstSighting(ctx context.Context, chat types.JID, canonical, title string) *wuphfpb.ChatUpdate {
+func (p *chatProfiler) firstSighting(ctx context.Context, chat types.JID, canonical string, name *wuphfpb.ChatName) *wuphfpb.ChatUpdate {
 	p.mu.Lock()
 	if p.seen[canonical] {
 		p.mu.Unlock()
@@ -141,10 +141,7 @@ func (p *chatProfiler) firstSighting(ctx context.Context, chat types.JID, canoni
 	p.seen[canonical] = true
 	p.mu.Unlock()
 
-	update := &wuphfpb.ChatUpdate{ChatId: canonical}
-	if title != "" {
-		update.Title = &title
-	}
+	update := &wuphfpb.ChatUpdate{ChatId: canonical, Name: name}
 	if chat.Server == types.GroupServer && p.groups != nil {
 		if info := p.groups.GroupInfo(ctx, chat); info != nil {
 			topic := info.Topic

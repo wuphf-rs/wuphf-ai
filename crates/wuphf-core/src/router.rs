@@ -4,9 +4,12 @@
 //! not yet exist.
 
 use crate::config::RoutingConfig;
+use crate::naming::ThreadName;
 use crate::notes::Note;
 use crate::profile::target_disappearing;
 use crate::refusal::refusal_dispatch;
+use crate::thread_facts::ThreadFactsBook;
+use crate::topic_name::shorten;
 use cross_chat::CrossChatQuote;
 use std::sync::Arc;
 use thiserror::Error;
@@ -25,14 +28,37 @@ mod mentions;
 pub(crate) struct Router<S> {
     storage: Arc<S>,
     routing: Arc<RoutingConfig>,
+    /// How long a thread title each connector takes, and which icons
+    /// (plan 099).
+    thread_facts: Arc<ThreadFactsBook>,
 }
 
 impl<S> Router<S>
 where
     S: TopologyStore + MessageStore + ChatProfileStore,
 {
-    pub fn new(storage: Arc<S>, routing: Arc<RoutingConfig>) -> Self {
-        Self { storage, routing }
+    pub fn new(
+        storage: Arc<S>,
+        routing: Arc<RoutingConfig>,
+        thread_facts: Arc<ThreadFactsBook>,
+    ) -> Self {
+        Self {
+            storage,
+            routing,
+            thread_facts,
+        }
+    }
+
+    /// `title` as `connector` takes it: shortened to its longest thread
+    /// title.
+    fn thread_title(&self, connector: &ConnectorId, title: &str) -> String {
+        shorten(title, self.thread_facts.max_title(connector))
+    }
+
+    /// `icon` when `connector` may use it.
+    fn thread_icon(&self, connector: &ConnectorId, icon: Option<&str>) -> Option<String> {
+        icon.filter(|icon| self.thread_facts.connector_allows(connector, icon))
+            .map(str::to_owned)
     }
 }
 
@@ -309,6 +335,7 @@ where
                 connector_id: endpoint.connector_id.clone(),
                 address: endpoint.address(),
                 create_thread: None,
+                create_thread_icon: None,
             };
             let (native_id, parts, waiting_for) = match self
                 .storage
@@ -328,14 +355,15 @@ where
         Ok(dispatches)
     }
 
-    /// Fan a source-title change out to every mirror endpoint that has already
-    /// provisioned a thread. Endpoints without a thread are skipped: their
-    /// thread is created with the current title by the next message that routes
-    /// through it, so there is nothing to rename yet.
+    /// Fan a name change out to every mirror endpoint that has already
+    /// provisioned a thread, each with the title and icon its connector
+    /// takes. Endpoints without a thread are skipped: their thread is created
+    /// with the current name by the next message that routes through it, so
+    /// there is nothing to rename yet.
     pub async fn route_retitle(
         &self,
         conversation: &Conversation,
-        title: &str,
+        name: &ThreadName,
     ) -> Result<Vec<Dispatch>, RouterError> {
         let mut dispatches = Vec::new();
         for endpoint_id in &conversation.endpoints {
@@ -349,10 +377,17 @@ where
                     connector_id: endpoint.connector_id.clone(),
                     address: endpoint.address(),
                     create_thread: None,
+                    create_thread_icon: None,
                 },
                 conversation.id,
                 Action::RenameThread {
-                    title: title.to_owned(),
+                    title: self.thread_title(&endpoint.connector_id, &name.title),
+                    // Always set: an icon removed by the owner (or one this
+                    // connector may not use) is cleared.
+                    icon: Some(
+                        self.thread_icon(&endpoint.connector_id, name.icon.as_deref())
+                            .unwrap_or_default(),
+                    ),
                 },
                 None,
             ));
@@ -439,6 +474,7 @@ where
                     connector_id: endpoint.connector_id.clone(),
                     address: endpoint.address(),
                     create_thread: None,
+                    create_thread_icon: None,
                 },
                 conversation.id,
                 action.clone(),
@@ -487,11 +523,17 @@ where
         provision_title: &str,
     ) -> Result<Target, RouterError> {
         let needs_thread = endpoint.thread_id.is_none() && self.is_mirror(conversation, endpoint);
+        let connector = &endpoint.connector_id;
         Ok(Target {
             endpoint_id: endpoint.id,
-            connector_id: endpoint.connector_id.clone(),
+            connector_id: connector.clone(),
             address: endpoint.address(),
-            create_thread: needs_thread.then(|| provision_title.to_owned()),
+            create_thread: needs_thread.then(|| self.thread_title(connector, provision_title)),
+            // The conversation's icon, stored before its first thread is
+            // created (plan 099).
+            create_thread_icon: needs_thread
+                .then(|| self.thread_icon(connector, conversation.icon.as_deref()))
+                .flatten(),
         })
     }
 }

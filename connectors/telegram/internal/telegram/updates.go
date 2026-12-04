@@ -296,9 +296,7 @@ func newEvent(entities tg.Entities, message *tg.Message) *wuphfpb.MessageCreateE
 		Sender:            senderID(message),
 		TimestampMs:       int64(message.Date) * 1000,
 	}
-	if title := chatTitle(entities, message.PeerID); title != "" {
-		event.ChatTitle = &title
-	}
+	event.ChatName = chatName(entities, message.PeerID)
 	if from, ok := message.GetFromID(); ok {
 		if name := chatTitle(entities, from); name != "" {
 			event.SenderName = &name

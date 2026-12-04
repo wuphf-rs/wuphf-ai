@@ -55,6 +55,24 @@ type Sender struct {
 	// typing shows their typing in the topics (plan 087 phase 4c); nil shows
 	// none.
 	typing *typingShows
+	// icons maps the core's topic icons to Telegram's (plan 099); nil sets
+	// none.
+	icons *TopicIcons
+}
+
+// WithTopicIcons gives forum topics the icons the core names (plan 099).
+func (s Sender) WithTopicIcons(icons *TopicIcons) Sender {
+	s.icons = icons
+	return s
+}
+
+// iconID is the custom emoji id of the core's icon; false for none, or one
+// outside Telegram's topic-icon set.
+func (s Sender) iconID(icon string) (int64, bool) {
+	if icon == "" || s.icons == nil {
+		return 0, false
+	}
+	return s.icons.ID(icon)
 }
 
 func NewSender(api *tg.Client, peers *PeerCache, media MediaBroker, converter StickerConverter, runtime *settings.Live[config.Runtime], bot bool) Sender {
@@ -103,7 +121,7 @@ func (s Sender) SendMessage(ctx context.Context, dispatch *wuphfpb.MessageCreate
 	var provisionedThread string
 	topicRoot := 0
 	if provision := dispatch.GetProvisionThread(); provision != nil {
-		topicRoot, err = s.createTopic(ctx, peer, provision.GetTitle())
+		topicRoot, err = s.createTopic(ctx, peer, provision.GetTitle(), provision.GetIcon())
 		if err != nil {
 			return "", "", err
 		}
@@ -352,6 +370,16 @@ func (s Sender) RetitleThread(ctx context.Context, dispatch *wuphfpb.MessageReti
 		TopicID: topicID,
 	}
 	request.SetTitle(dispatch.Title)
+	// The icon (plan 099): an empty one removes it, one outside Telegram's
+	// topic-icon set leaves it, and a rename stored before plan 099 (no
+	// icon) leaves it too.
+	if dispatch.Icon != nil {
+		if dispatch.GetIcon() == "" {
+			request.SetIconEmojiID(0)
+		} else if id, ok := s.iconID(dispatch.GetIcon()); ok {
+			request.SetIconEmojiID(id)
+		}
+	}
 	_, err = s.api.MessagesEditForumTopic(ctx, request)
 	switch {
 	case err == nil:
@@ -438,17 +466,22 @@ func (s Sender) sendTextAsFile(
 	return builder.Media(ctx, namedFile(file, spillFileName, spillMime))
 }
 
-// createTopic creates a forum topic in the container and returns its root
-// message id, which doubles as the topic (thread) id for later sends.
-func (s Sender) createTopic(ctx context.Context, peer tg.InputPeerClass, title string) (int, error) {
+// createTopic creates a forum topic in the container, with icon when
+// Telegram's topic-icon set has it (plan 099), and returns its root message
+// id, which doubles as the topic (thread) id for later sends.
+func (s Sender) createTopic(ctx context.Context, peer tg.InputPeerClass, title, icon string) (int, error) {
 	if title == "" {
 		title = "conversation"
 	}
-	updates, err := s.api.MessagesCreateForumTopic(ctx, &tg.MessagesCreateForumTopicRequest{
+	request := &tg.MessagesCreateForumTopicRequest{
 		Peer:     peer,
 		Title:    title,
 		RandomID: rand.Int63(),
-	})
+	}
+	if id, ok := s.iconID(icon); ok {
+		request.SetIconEmojiID(id)
+	}
+	updates, err := s.api.MessagesCreateForumTopic(ctx, request)
 	if err != nil {
 		return 0, fmt.Errorf("create Telegram forum topic: %w", err)
 	}

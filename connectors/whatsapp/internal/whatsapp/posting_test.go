@@ -158,11 +158,11 @@ func TestTheSnapshotNamesEachChannel(t *testing.T) {
 	if err := r.Snapshot(context.Background()); err != nil {
 		t.Fatal(err)
 	}
-	titles := map[string]*string{}
+	titles := map[string]*wuphfpb.ChatName{}
 	for _, update := range (<-inputs).GetChatUpdate().GetUpdates() {
-		titles[update.GetChatId()] = update.Title
+		titles[update.GetChatId()] = update.Name
 	}
-	if title := titles["3@newsletter"]; title == nil || *title != "[C] Tech News" {
+	if title := titles["3@newsletter"]; shown(title) != "[C] Tech News" {
 		t.Errorf("named channel title = %v, want [C] Tech News", title)
 	}
 	if title, ok := titles["4@newsletter"]; !ok || title != nil {

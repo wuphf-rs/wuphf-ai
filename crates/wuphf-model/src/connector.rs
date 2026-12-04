@@ -24,6 +24,17 @@ pub struct ConnectorCapabilities {
     pub supports_sticker_packs: bool,
 }
 
+/// What a connector reports about its threads at registration (plan 099),
+/// apart from the capabilities its configured entry must match: the platform
+/// decides them, not the owner.
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ThreadFacts {
+    /// The longest thread title, in UTF-16 code units; 0 means no limit.
+    pub max_title: u32,
+    /// The emoji this account may use as a thread's icon.
+    pub icons: Vec<String>,
+}
+
 /// A connector's report that a dispatch can never succeed, so the core should
 /// dead-letter it instead of redelivering on the next session.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -146,6 +157,13 @@ pub enum InboundWork {
         connector_id: ConnectorId,
         call: CallReport,
     },
+    /// The names the connector gave for chats the core asked about (plan
+    /// 099, the answer to a `DescribeChats`), by chat id.
+    ChatNames {
+        connector_id: ConnectorId,
+        request_id: String,
+        names: Vec<(String, ChatName)>,
+    },
 }
 
 impl InboundWork {
@@ -158,6 +176,7 @@ impl InboundWork {
             InboundWork::ChatUpdate { connector_id, .. } => connector_id,
             InboundWork::ChatList { connector_id, .. } => connector_id,
             InboundWork::Call { connector_id, .. } => connector_id,
+            InboundWork::ChatNames { connector_id, .. } => connector_id,
         }
     }
 
@@ -171,7 +190,8 @@ impl InboundWork {
             | InboundWork::Notice { connector_id, .. }
             | InboundWork::ChatUpdate { connector_id, .. }
             | InboundWork::ChatList { connector_id, .. }
-            | InboundWork::Call { connector_id, .. } => *connector_id = id,
+            | InboundWork::Call { connector_id, .. }
+            | InboundWork::ChatNames { connector_id, .. } => *connector_id = id,
         }
     }
 }

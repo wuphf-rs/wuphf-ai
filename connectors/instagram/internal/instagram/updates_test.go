@@ -171,8 +171,8 @@ func TestHandleCreateCarriesGroupTitleAndReply(t *testing.T) {
 		t.Fatalf("frames = %d, want 1", len(frames))
 	}
 	create := frames[0].GetMessageCreate()
-	if create.GetChatId() != "42" || create.GetChatTitle() != "[G] Squad" {
-		t.Fatalf("chat = %q title = %q", create.GetChatId(), create.GetChatTitle())
+	if create.GetChatId() != "42" || shown(create.GetChatName()) != "[G] Squad" {
+		t.Fatalf("chat = %q title = %q", create.GetChatId(), shown(create.GetChatName()))
 	}
 	if create.GetPlatformMessageId() != "mid.1" || create.GetText() != "hello" || create.GetTimestampMs() != 1700000000000 {
 		t.Fatalf("create = %+v", create)
@@ -201,8 +201,8 @@ func TestHandleCreateResolvesUnknownThreadOnce(t *testing.T) {
 		t.Fatalf("frames = %d, lookups = %d; want 2 frames from 1 lookup", len(frames), fetcher.getThreads)
 	}
 	create := frames[0].GetMessageCreate()
-	if create.GetChatId() != "77" || create.GetChatTitle() != "[P] Pam" || create.GetSenderName() != "Pam" {
-		t.Fatalf("chat = %q title = %q name = %q", create.GetChatId(), create.GetChatTitle(), create.GetSenderName())
+	if create.GetChatId() != "77" || shown(create.GetChatName()) != "[P] Pam" || create.GetSenderName() != "Pam" {
+		t.Fatalf("chat = %q title = %q name = %q", create.GetChatId(), shown(create.GetChatName()), create.GetSenderName())
 	}
 }
 
@@ -358,7 +358,7 @@ func TestHandleRenameRetitlesLaterMessages(t *testing.T) {
 	n, ch := newTestNormalizer(&stubBroker{}, &stubDoer{}, nil)
 	handle(t, n, `{"__typename":"SlideUQPPThreadName","thread_fbid":"`+groupShortID+`","thread_name":"Office"}`)
 	handle(t, n, messageDelta(groupShortID, "mid.1", peerID, `{"__typename":"SlideMessageText","text_body":"hi"}`))
-	if title := drain(ch)[0].GetMessageCreate().GetChatTitle(); title != "[G] Office" {
+	if title := shown(drain(ch)[0].GetMessageCreate().GetChatName()); title != "[G] Office" {
 		t.Fatalf("title = %q", title)
 	}
 }

@@ -14,7 +14,7 @@ use std::{
 
 use serde::{Deserialize, Serialize};
 
-use crate::{ChatRef, ConnectorId};
+use crate::{ChatName, ChatRef, ConnectorId};
 
 /// The format's version; a file of another version is not read.
 pub const CHAT_DIRECTORY_VERSION: u32 = 1;
@@ -72,8 +72,8 @@ impl fmt::Display for DirectoryChatKind {
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct ListedChat {
     pub chat_id: String,
-    pub title: String,
-    pub kind: DirectoryChatKind,
+    /// Its name as parts (plan 099): the core names it as its topic would be.
+    pub name: ChatName,
 }
 
 /// Which full list a page of listed chats belongs to. The page with `last`

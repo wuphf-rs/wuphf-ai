@@ -114,10 +114,11 @@ func TestCallSetupAndOwnCallsAreNotReported(t *testing.T) {
 	}
 }
 
-func TestTheStoryFeedIsTitled(t *testing.T) {
+func TestTheStoryFeedIsNamedAsTheStatusKind(t *testing.T) {
 	t.Parallel()
 	namer := &chatNamer{}
-	if got := namer.resolve(context.Background(), types.StatusBroadcastJID); got != "📢 Status" {
-		t.Fatalf("resolve(status@broadcast) = %q", got)
+	got := namer.resolve(context.Background(), types.StatusBroadcastJID)
+	if got.GetKind() != wuphfpb.ChatKind_CHAT_KIND_STATUS || shown(got) != "📢 Status" {
+		t.Fatalf("resolve(status@broadcast) = %v", got)
 	}
 }

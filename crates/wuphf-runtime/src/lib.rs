@@ -27,6 +27,7 @@ pub mod plugin_settings;
 pub mod post_pages;
 pub mod settings_auth;
 pub mod startups;
+pub mod topic_preview;
 
 pub use observation::Observer;
 pub use owner_send::{OwnerMessageSender, OwnerSendError};
@@ -337,6 +338,23 @@ where
                 "call reported",
             );
             Ok(outcome.dispatches().to_vec())
+        }
+        InboundWork::ChatNames {
+            connector_id,
+            request_id,
+            names,
+        } => {
+            let dispatches = core
+                .apply_chat_names(&connector_id, &request_id, &names)
+                .await?;
+            debug!(
+                connector = %connector_id.0,
+                request_id,
+                named = names.len(),
+                renames = dispatches.len(),
+                "chat names reported",
+            );
+            Ok(dispatches)
         }
     }
 }

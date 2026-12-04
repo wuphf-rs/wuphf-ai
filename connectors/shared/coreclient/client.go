@@ -110,6 +110,16 @@ type Options struct {
 	// Tools, when set, reports the external programs the connector runs, at
 	// registration and in every probe's answer.
 	Tools Tools
+	// Describer, when set, answers the core's requests for chat names as
+	// parts (see Describer, plan 099). Nil names none.
+	Describer Describer
+	// MaxThreadTitle is the longest thread title the platform takes, in
+	// UTF-16 code units (Telegram: 128); 0 means no limit. Reported at
+	// registration, not matched against the core's config.
+	MaxThreadTitle uint32
+	// TopicIcons, when set, reports at each registration the emoji this
+	// account may use as a thread's icon (plan 099). Nil reports none.
+	TopicIcons func() []string
 }
 
 // Sender is the minimum surface every connector implements: the three message
@@ -312,6 +322,8 @@ func (c Client) runSession(
 				SupportsTopicCreate:        c.opts.SupportsTopicCreate,
 				SupportsDisappearingTimers: c.opts.SupportsDisappearingTimers,
 				SupportsStickerPacks:       c.opts.SupportsStickerPacks,
+				MaxThreadTitle:             c.opts.MaxThreadTitle,
+				TopicIcons:                 topicIcons(c.opts.TopicIcons),
 			},
 			Settings: c.opts.Settings,
 			Commands: declarations(c.opts.Commands),
@@ -505,6 +517,17 @@ func (c Client) runSession(
 				probe := body.Probe
 				go func() {
 					result := answerProbe(ctx, c.opts.Prober, c.opts.Tools, probe)
+					select {
+					case commandResults <- result:
+					case <-ctx.Done():
+					}
+				}()
+			// Names are looked up on the platform too (plan 099): answered
+			// through the same writer.
+			case *wuphfpb.ServerFrame_Describe:
+				request := body.Describe
+				go func() {
+					result := answerDescribe(ctx, c.opts.Describer, request)
 					select {
 					case commandResults <- result:
 					case <-ctx.Done():

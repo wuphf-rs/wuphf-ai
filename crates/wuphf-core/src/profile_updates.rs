@@ -14,6 +14,7 @@ use wuphf_model::{
 };
 use wuphf_storage::Storage;
 
+use crate::naming::ThreadName;
 use crate::notes::{Gate, Note, info_card};
 use crate::{Core, CoreError, RoutingConfig};
 
@@ -105,7 +106,7 @@ where
         let source = SourceAddress {
             connector_id: connector_id.clone(),
             address,
-            chat_title: None,
+            chat_name: None,
         };
         if self.resolve_origin(routing, &source).await?.is_none() {
             return Ok(Vec::new());
@@ -137,11 +138,26 @@ where
                 .map(|blob| blob.attachment),
             None => None,
         };
-        let title = conversation
-            .title
-            .clone()
-            .or_else(|| profile.as_ref().and_then(|profile| profile.title.clone()))
-            .unwrap_or_else(|| conversation.source.address.chat_id.clone());
+        // The topic takes the conversation's name, rendered now when it has
+        // none yet (plan 099).
+        let mut conversation = conversation.clone();
+        let named = conversation.title.is_some();
+        if !named {
+            let name = match self.render_conversation(routing, &conversation).await? {
+                Some(name) => name,
+                None => ThreadName {
+                    title: profile
+                        .as_ref()
+                        .and_then(|profile| profile.title.clone())
+                        .unwrap_or_else(|| conversation.source.address.chat_id.clone()),
+                    icon: None,
+                },
+            };
+            conversation.title = Some(name.title);
+            conversation.icon = name.icon;
+        }
+        let conversation = &conversation;
+        let title = conversation.title.clone().unwrap_or_default();
         let mut card = info_card(
             &title,
             &conversation.source.connector_id,
@@ -169,11 +185,11 @@ where
         self.storage
             .mark_conversation_introduced(conversation.id)
             .await?;
-        // The topic takes this title: a first message carrying it is then no
+        // The topic takes this name: a first message carrying it is then no
         // rename.
-        if conversation.title.is_none() {
+        if !named {
             self.storage
-                .set_conversation_title(conversation.id, &title)
+                .set_conversation_name(conversation.id, &title, conversation.icon.as_deref())
                 .await?;
         }
         let (pending, _) = self.save_dispatches(routing, routed).await?;

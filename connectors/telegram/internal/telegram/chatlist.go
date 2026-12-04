@@ -43,7 +43,7 @@ func listedDialogs(entries []listedDialog) []*wuphfpb.ListedChat {
 		case chatdir.Channel:
 			kind = wuphfpb.ChatKind_CHAT_KIND_CHANNEL
 		}
-		out = append(out, &wuphfpb.ListedChat{ChatId: entry.id, Title: entry.title, Kind: kind})
+		out = append(out, &wuphfpb.ListedChat{ChatId: entry.id, Name: &wuphfpb.ChatName{Kind: kind, Title: entry.title}})
 	}
 	return out
 }

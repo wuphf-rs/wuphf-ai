@@ -82,7 +82,7 @@ func TestNormalizeReplyNamesTheQuotedChat(t *testing.T) {
 
 type stubNamer struct{ title string }
 
-func (s stubNamer) ChatTitle(context.Context, types.JID) string { return s.title }
+func (s stubNamer) ChatName(context.Context, types.JID) *wuphfpb.ChatName { return untagged(s.title) }
 
 func (s stubNamer) PersonName(_ context.Context, jid types.JID, pushHint string) string {
 	if pushHint != "" {
@@ -91,7 +91,7 @@ func (s stubNamer) PersonName(_ context.Context, jid types.JID, pushHint string)
 	return jid.User
 }
 
-func TestNormalizeSetsChatTitleFromNamer(t *testing.T) {
+func TestNormalizeSetsChatNameFromNamer(t *testing.T) {
 	t.Parallel()
 	normalizer := NewNormalizer(make(chan *wuphfpb.ClientFrame), MediaCodec{}, stubNamer{title: "Family Group"}, nil, nil, nil)
 	event, ok, err := normalizer.normalize(context.Background(), &events.Message{
@@ -108,8 +108,8 @@ func TestNormalizeSetsChatTitleFromNamer(t *testing.T) {
 	if err != nil || !ok {
 		t.Fatalf("normalize() ok=%v err=%v", ok, err)
 	}
-	if event.GetChatTitle() != "Family Group" {
-		t.Fatalf("normalize() chat title = %q", event.GetChatTitle())
+	if event.GetChatName().GetTitle() != "Family Group" {
+		t.Fatalf("normalize() chat name = %v", event.GetChatName())
 	}
 }
 

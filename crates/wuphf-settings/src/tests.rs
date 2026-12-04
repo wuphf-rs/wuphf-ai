@@ -1783,6 +1783,7 @@ fn the_runtime_settings_are_the_described_ones() {
         botconf::FixedChoice::new("false", "❌ No"),
     ];
     let yes_no = Kind::one_of(botconf::Choices::fixed(YES_NO), false, false);
+    let (name, icon) = (crate::schema::TOPIC_NAME, crate::schema::TOPIC_ICON);
     assert_eq!(
         got,
         [
@@ -1836,6 +1837,38 @@ fn the_runtime_settings_are_the_described_ones() {
                 &yes_no,
                 false
             ),
+            (
+                "topics.names.direct",
+                Some("Direct chat topics"),
+                &name,
+                false
+            ),
+            ("topics.names.group", Some("Group topics"), &name, false),
+            ("topics.names.channel", Some("Channel topics"), &name, false),
+            (
+                "topics.names.community",
+                Some("Community topics"),
+                &name,
+                false
+            ),
+            ("topics.names.status", Some("Status topic"), &name, false),
+            ("topics.names.calls", Some("Calls topic"), &name, false),
+            (
+                "topics.icons.direct",
+                Some("Direct chat icon"),
+                &icon,
+                false
+            ),
+            ("topics.icons.group", Some("Group icon"), &icon, false),
+            ("topics.icons.channel", Some("Channel icon"), &icon, false),
+            (
+                "topics.icons.community",
+                Some("Community icon"),
+                &icon,
+                false
+            ),
+            ("topics.icons.status", Some("Status icon"), &icon, false),
+            ("topics.icons.calls", Some("Calls icon"), &icon, false),
         ]
     );
     assert_eq!(

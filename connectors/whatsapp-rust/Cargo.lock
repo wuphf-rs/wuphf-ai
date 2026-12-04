@@ -362,8 +362,8 @@ checksum = "dc0b364ead1874514c8c2855ab558056ebfeb775653e7ae45ff72f28f8f3166c"
 
 [[package]]
 name = "botconf"
-version = "0.18.0"
-source = "git+https://github.com/propheci/botconf?tag=v0.18.0#1fa384ec84a0396daaa4e435f514bda593f1d59a"
+version = "0.19.1"
+source = "git+https://github.com/propheci/botconf?tag=v0.19.1#17dbf0eaf44dfb744d11ac257687c33c55c9439e"
 dependencies = [
  "arc-swap",
  "botconf-derive",
@@ -378,8 +378,8 @@ dependencies = [
 
 [[package]]
 name = "botconf-derive"
-version = "0.18.0"
-source = "git+https://github.com/propheci/botconf?tag=v0.18.0#1fa384ec84a0396daaa4e435f514bda593f1d59a"
+version = "0.19.1"
+source = "git+https://github.com/propheci/botconf?tag=v0.19.1#17dbf0eaf44dfb744d11ac257687c33c55c9439e"
 dependencies = [
  "proc-macro2",
  "quote",
@@ -388,8 +388,8 @@ dependencies = [
 
 [[package]]
 name = "botconf-proto"
-version = "0.18.0"
-source = "git+https://github.com/propheci/botconf?tag=v0.18.0#1fa384ec84a0396daaa4e435f514bda593f1d59a"
+version = "0.19.1"
+source = "git+https://github.com/propheci/botconf?tag=v0.19.1#17dbf0eaf44dfb744d11ac257687c33c55c9439e"
 dependencies = [
  "prost",
  "tonic",
@@ -398,8 +398,8 @@ dependencies = [
 
 [[package]]
 name = "botconf-tui"
-version = "0.18.0"
-source = "git+https://github.com/propheci/botconf?tag=v0.18.0#1fa384ec84a0396daaa4e435f514bda593f1d59a"
+version = "0.19.1"
+source = "git+https://github.com/propheci/botconf?tag=v0.19.1#17dbf0eaf44dfb744d11ac257687c33c55c9439e"
 dependencies = [
  "botconf",
  "crossterm",

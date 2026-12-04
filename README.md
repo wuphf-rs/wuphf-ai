@@ -51,6 +51,13 @@ migrate-watgbridge` keeps your topics and message history
   leaving, promoted or demoted) appear as notes in the topic; a rename renames
   the topic. Both WhatsApp connectors report them, show saved contact names
   for senders and @mentions, and name a DM the owner starts after the contact.
+- Topic names and icons from templates: connectors report a chat's name as
+  parts (saved name, push name, number, subject, community), and the core
+  names each mirror topic with the owner's template for its kind
+  (`[topics.names]`, `[topics.icons]`, or a chat's own `topic_name` and
+  `topic_icon`). The defaults keep the familiar `[G]` / `[P]` / `[C]` names.
+  A template change renames only the topics it changes, paced, after a
+  preview in the settings panel or `wuphf settings set`.
 - Pin, mute and archive sync both ways between a WhatsApp chat and its
   Telegram mirror topic (pinned topic, topic notifications, closed topic),
   each configurable as `off`, `to_mirror`, `to_source` or `both` under
@@ -352,9 +359,10 @@ Business account. The mode is sent at pairing, so changing it needs a fresh
 pairing (unlink the device on the phone, move the session database aside,
 start again).
 
-It names mirror threads like the Go connector (`[G]` group subject, `[P]` saved
-name, else push name and number, from its own `wuphf_contacts` table in the
-session database, `[C]` channel name), reports chat profiles (group subject, description, members,
+It reports chats' names as parts like the Go connector (group subject, saved
+name from its own `wuphf_contacts` table in the session database, push name,
+number, channel name), which the core renders into topic names; it reports
+chat profiles (group subject, description, members,
 pictures) for the core's info cards and notes, syncs pin, mute and archive with
 the mirror topics, and stamps disappearing timers when
 `supports_disappearing_timers = true` is set in both

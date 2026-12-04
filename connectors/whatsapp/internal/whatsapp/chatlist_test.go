@@ -64,7 +64,7 @@ func TestTheChatListHasGroupsCommunitiesContactsAndChannels(t *testing.T) {
 	}
 	got := map[string]wuphfpb.ChatKind{}
 	for _, chat := range chats {
-		got[chat.GetChatId()] = chat.GetKind()
+		got[chat.GetChatId()] = chat.GetName().GetKind()
 	}
 	want := map[string]wuphfpb.ChatKind{
 		"99999@lid":                     wuphfpb.ChatKind_CHAT_KIND_DIRECT,

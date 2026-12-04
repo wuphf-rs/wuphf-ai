@@ -158,7 +158,14 @@ func (c Connector) Run(ctx context.Context) error {
 		return client.Run(ctx, func(ctx context.Context) error {
 			return c.serve(ctx, client, peers, panel, stickers, panelClient, helperReady, startHelper, func(ctx context.Context, self *tg.User) error {
 				reactions.SetSelf(self.ID)
-				sender := NewSender(client.API(), peers, media, converter, runtime.Live, self.Bot).WithInlineStickers(stickers).WithPanel(panel).WithReadButtons(buttons)
+				// Telegram's topic icons (plan 099), read before registering
+				// so the core learns which icons it may set. Without them
+				// topics keep the default icon.
+				icons := NewTopicIcons()
+				if err := icons.Load(ctx, client.API()); err != nil {
+					c.logger.Warn().Err(err).Msg("topics get no icons")
+				}
+				sender := NewSender(client.API(), peers, media, converter, runtime.Live, self.Bot).WithInlineStickers(stickers).WithPanel(panel).WithReadButtons(buttons).WithTopicIcons(icons)
 				// Every dialog, for the panel's pickers (plan 088); a bot
 				// cannot list its dialogs.
 				var chats coreclient.ChatLister
@@ -177,6 +184,9 @@ func (c Connector) Run(ctx context.Context) error {
 					Settings:            runtime.Declaration,
 					Prober:              NewProber(client.API(), peers),
 					Chats:               chats,
+					// A topic's longest title, and its icons (plan 099).
+					MaxThreadTitle: maxTopicTitle,
+					TopicIcons:     icons.Emoji,
 				}, c.logger).Run(ctx, sender, inputs)
 			})
 		})

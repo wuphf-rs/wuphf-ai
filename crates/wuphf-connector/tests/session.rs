@@ -156,6 +156,7 @@ fn sdk_client(address: &str) -> Client {
         commands: None,
         prober: None,
         chats: None,
+        describer: None,
     })
 }
 
@@ -164,7 +165,7 @@ fn wa_event(native_id: &str, text: &str) -> Event {
         source: wuphf_model::SourceAddress {
             connector_id: ConnectorId(WA.into()),
             address: ChatAddress::new("wa-chat", None),
-            chat_title: None,
+            chat_name: None,
         },
         payload: EventKind::NewMessage(NewMessage {
             sticker_pack: None,
@@ -363,6 +364,7 @@ async fn inbound_event_frames_are_forwarded_to_the_core() {
             commands: None,
             prober: None,
             chats: None,
+            describer: None,
         });
         let received = Arc::new(StdMutex::new(Vec::new()));
         let sender = HarnessSender::succeeding(received);
@@ -371,13 +373,13 @@ async fn inbound_event_frames_are_forwarded_to_the_core() {
 
     wa_inputs_tx
         .send(pb::ClientFrame {
-            body: Some(pb::client_frame::Body::MessageCreate(
+            body: Some(pb::client_frame::Body::MessageCreate(Box::new(
                 pb::MessageCreateEvent {
                     sticker_pack: None,
                     spans: Default::default(),
                     chat_id: "wa-chat".into(),
                     thread_id: None,
-                    chat_title: None,
+                    chat_name: None,
                     platform_message_id: "wa-3".into(),
                     sender: "sender".into(),
                     participant: None,
@@ -390,7 +392,7 @@ async fn inbound_event_frames_are_forwarded_to_the_core() {
                     sender_account: None,
                     reply_to_chat_id: None,
                 },
-            )),
+            ))),
         })
         .await
         .unwrap();
@@ -446,6 +448,7 @@ async fn the_registration_carries_the_disappearing_capability() {
             commands: None,
             prober: None,
             chats: None,
+            describer: None,
         });
         let sender = HarnessSender::succeeding(Arc::new(StdMutex::new(Vec::new())));
         async move { client.run(sender, inputs_rx, cancel).await }
@@ -504,6 +507,7 @@ async fn a_chat_state_dispatch_is_acknowledged_with_the_chat_id_by_default() {
             connector_id: ConnectorId(TG.into()),
             address: ChatAddress::new("tg-chat", Some("topic".into())),
             create_thread: None,
+            create_thread_icon: None,
         },
         wuphf_model::ConversationId::new(),
         wuphf_model::Action::SetChatState {

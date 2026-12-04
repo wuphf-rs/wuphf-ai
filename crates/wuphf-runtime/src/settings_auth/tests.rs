@@ -275,6 +275,7 @@ async fn thread_names_come_from_their_conversation() {
             },
             endpoints: vec![endpoint],
             title: Some("Family".into()),
+            icon: None,
             introduced: false,
         })
         .await
@@ -369,11 +370,10 @@ async fn chat_candidates_are_recent_and_filtered() {
     );
 }
 
-fn listed(chat_id: &str, title: &str, kind: DirectoryChatKind) -> ListedChat {
+fn listed(chat_id: &str, title: &str, kind: ChatKind) -> ListedChat {
     ListedChat {
         chat_id: chat_id.into(),
-        title: title.into(),
-        kind,
+        name: ChatName::titled(kind, title),
     }
 }
 
@@ -403,9 +403,9 @@ async fn chat_candidates_include_every_listed_chat() {
         .put_known_chats(
             &whatsapp(),
             &[
-                listed("12345@s.whatsapp.net", "Mom", DirectoryChatKind::Direct),
-                listed("family@g.us", "Family", DirectoryChatKind::Group),
-                listed("quiet@g.us", "Book club", DirectoryChatKind::Group),
+                listed("12345@s.whatsapp.net", "Mom", ChatKind::Direct),
+                listed("family@g.us", "Family", ChatKind::Group),
+                listed("quiet@g.us", "Book club", ChatKind::Group),
             ],
             Some(&ChatListPage {
                 list_id: "1".into(),
@@ -435,6 +435,7 @@ async fn chat_candidates_include_every_listed_chat() {
             },
             endpoints: vec![endpoint],
             title: None,
+            icon: None,
             introduced: false,
         })
         .await
@@ -455,11 +456,11 @@ async fn chat_candidates_include_every_listed_chat() {
             ),
             (
                 "whatsapp-main:family@g.us".into(),
-                "🔁 Family · whatsapp-main".into()
+                "🔁 [G] Family · whatsapp-main".into()
             ),
             (
                 "whatsapp-main:quiet@g.us".into(),
-                "Book club · whatsapp-main".into()
+                "[G] Book club · whatsapp-main".into()
             ),
         ]
     );
@@ -473,7 +474,7 @@ async fn a_listed_chat_has_a_name() {
     storage
         .put_known_chats(
             &whatsapp(),
-            &[listed("quiet@g.us", "Book club", DirectoryChatKind::Group)],
+            &[listed("quiet@g.us", "Book club", ChatKind::Group)],
             None,
         )
         .await
@@ -482,7 +483,7 @@ async fn a_listed_chat_has_a_name() {
         chat_name(&names, "whatsapp-main:quiet@g.us")
             .await
             .as_deref(),
-        Some("Book club · whatsapp-main")
+        Some("[G] Book club · whatsapp-main")
     );
 }
 
@@ -630,6 +631,7 @@ async fn serve_settings_with(
         Some(OBSERVER_TOKEN.into()),
         Arc::default(),
         pages,
+        None,
     );
     let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
     let address = listener.local_addr().unwrap();

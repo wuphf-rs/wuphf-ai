@@ -8,7 +8,10 @@ use wuphf_model::{
     ReactorReaction, ReceiptKind, Rule, RuleId, RuleKind, SourceAddress, SpanTarget, StickerPack,
     Target, TextSpan,
 };
-use wuphf_model::{ChatSelector, ChatSettings, ChatSettingsBlock, ChatStatePolicy, ProfileUpdates};
+use wuphf_model::{
+    ChatKind, ChatName, ChatSelector, ChatSettings, ChatSettingsBlock, ChatStatePolicy,
+    ProfileUpdates,
+};
 use wuphf_storage::{
     ChatProfileStore, InMemoryStorage, MediaStore, MessageStore, ObservationStore, TopologyStore,
 };
@@ -102,7 +105,7 @@ fn event_in(
         source: SourceAddress {
             connector_id: ConnectorId(connector.into()),
             address: ChatAddress::new(chat_id, thread_id.map(str::to_owned)),
-            chat_title: Some("Title".into()),
+            chat_name: Some(ChatName::titled(ChatKind::Group, "Title")),
         },
         payload: EventKind::NewMessage(NewMessage {
             sticker_pack: None,
@@ -171,7 +174,7 @@ async fn mirror_dispatch_requests_thread_provisioning_then_persists_mapping() {
         .as_ref()
         .expect("first mirror send provisions a thread");
     assert_eq!(dispatch.to.address.chat_id, "-1001234567");
-    assert_eq!(title, "Title");
+    assert_eq!(title, "[G] Title");
 
     core.acknowledge_dispatch(DispatchAck {
         unchanged: false,
@@ -229,7 +232,7 @@ async fn source_rename_retitles_the_provisioned_mirror_thread() {
     .unwrap();
 
     let mut renamed = event(WHATSAPP, "111@g.us", "wa-2", None);
-    renamed.source.chat_title = Some("Renamed".into());
+    renamed.source.chat_name = Some(ChatName::titled(ChatKind::Group, "Renamed"));
     let outcome = core.ingest(renamed).await.unwrap();
     let (retitle, title) = outcome
         .dispatches()
@@ -239,7 +242,7 @@ async fn source_rename_retitles_the_provisioned_mirror_thread() {
             _ => None,
         })
         .expect("a source rename fans out a retitle dispatch");
-    assert_eq!(title, "Renamed");
+    assert_eq!(title, "[G] Renamed");
     assert_eq!(retitle.to.connector_id, ConnectorId(TELEGRAM.into()));
     assert_eq!(
         retitle.to.address,
@@ -248,7 +251,7 @@ async fn source_rename_retitles_the_provisioned_mirror_thread() {
 
     // The same title on a later message fans out no further retitle.
     let mut unchanged = event(WHATSAPP, "111@g.us", "wa-3", None);
-    unchanged.source.chat_title = Some("Renamed".into());
+    unchanged.source.chat_name = Some(ChatName::titled(ChatKind::Group, "Renamed"));
     let stable = core.ingest(unchanged).await.unwrap();
     assert!(
         stable
@@ -264,7 +267,7 @@ async fn first_title_retitles_a_thread_provisioned_without_one() {
     // chat id; the first real title that arrives later must rename it.
     let core = core(vec![mirror_rule()]);
     let mut untitled = event(WHATSAPP, "111@g.us", "wa-1", None);
-    untitled.source.chat_title = None;
+    untitled.source.chat_name = None;
     let first = core.ingest(untitled).await.unwrap();
     core.acknowledge_dispatch(DispatchAck {
         unchanged: false,
@@ -277,7 +280,7 @@ async fn first_title_retitles_a_thread_provisioned_without_one() {
     .unwrap();
 
     let mut titled = event(WHATSAPP, "111@g.us", "wa-2", None);
-    titled.source.chat_title = Some("Real Name".into());
+    titled.source.chat_name = Some(ChatName::titled(ChatKind::Group, "Real Name"));
     let outcome = core.ingest(titled).await.unwrap();
     let title = outcome
         .dispatches()
@@ -287,7 +290,7 @@ async fn first_title_retitles_a_thread_provisioned_without_one() {
             _ => None,
         })
         .expect("the first real title retitles the existing thread");
-    assert_eq!(title, "Real Name");
+    assert_eq!(title, "[G] Real Name");
 }
 
 #[tokio::test]
@@ -725,7 +728,7 @@ fn edit_event(
         source: SourceAddress {
             connector_id: ConnectorId(connector.into()),
             address: ChatAddress::new(chat_id, thread_id.map(str::to_owned)),
-            chat_title: None,
+            chat_name: None,
         },
         payload: EventKind::Edit {
             spans: Default::default(),
@@ -834,7 +837,7 @@ fn reaction_event(connector: &str, chat_id: &str, native_id: &str, emoji: Option
         source: SourceAddress {
             connector_id: ConnectorId(connector.into()),
             address: ChatAddress::new(chat_id, None),
-            chat_title: None,
+            chat_name: None,
         },
         payload: EventKind::Reaction {
             native_id: native_id.into(),
@@ -857,7 +860,7 @@ fn receipt_event(
         source: SourceAddress {
             connector_id: ConnectorId(connector.into()),
             address: ChatAddress::new(chat_id, None),
-            chat_title: None,
+            chat_name: None,
         },
         payload: EventKind::Receipt {
             native_id: native_id.into(),
@@ -1036,7 +1039,7 @@ async fn read_receipt_on_a_mirror_copy_surfaces_a_seen_receipt_on_the_origin() {
             source: SourceAddress {
                 connector_id: ConnectorId(TELEGRAM.into()),
                 address: ChatAddress::new("-100123", Some("12".into())),
-                chat_title: None,
+                chat_name: None,
             },
             payload: EventKind::Receipt {
                 native_id: "tg-1".into(),
@@ -2574,7 +2577,8 @@ async fn no_fill_from_a_connector_without_the_capability() {
         core.storage()
             .chat_profile(&ConnectorId(WHATSAPP.into()), "12345@s.whatsapp.net")
             .await
-            .unwrap(),
+            .unwrap()
+            .and_then(|profile| profile.disappearing),
         None
     );
 }
@@ -2869,24 +2873,24 @@ async fn a_title_change_renames_without_a_note() {
     let core = profile_core(false);
     provision_mirror(&core).await;
     let title = |title: &str| ChatUpdate {
-        title: Some(title.into()),
+        name: Some(ChatName::titled(ChatKind::Group, title)),
         ..ChatUpdate::new(GROUP)
     };
     let renames = |dispatches: &[Dispatch]| -> Vec<String> {
         dispatches
             .iter()
             .filter_map(|dispatch| match &dispatch.action {
-                Action::RenameThread { title } => Some(title.clone()),
+                Action::RenameThread { title, .. } => Some(title.clone()),
                 _ => None,
             })
             .collect()
     };
 
-    let dispatches = update_group(&core, title("[G] New Name"), false).await;
+    let dispatches = update_group(&core, title("New Name"), false).await;
     assert_eq!(renames(&dispatches), ["[G] New Name"]);
     assert!(note_texts(&dispatches).is_empty());
 
-    let dispatches = update_group(&core, title("[G] Newer"), true).await;
+    let dispatches = update_group(&core, title("Newer"), true).await;
     assert_eq!(
         renames(&dispatches),
         ["[G] Newer"],
@@ -2979,7 +2983,7 @@ async fn a_new_mirror_topic_starts_with_an_info_card() {
     update_group(
         &core,
         ChatUpdate {
-            title: Some("[G] Family".into()),
+            name: Some(ChatName::titled(ChatKind::Group, "Family")),
             description: Some("Weekend plans".into()),
             participant_count: Some(12),
             disappearing: Some(DisappearingTimer::new(604_800)),
@@ -3002,7 +3006,7 @@ async fn a_new_mirror_topic_starts_with_an_info_card() {
     };
     assert_eq!(
         text,
-        "ℹ️ Title\n🔌 whatsapp-main\n📝 Weekend plans\n⏳ Disappearing messages: 7 days\n👥 12 \
+        "ℹ️ [G] Title\n🔌 whatsapp-main\n📝 Weekend plans\n⏳ Disappearing messages: 7 days\n👥 12 \
          participants"
     );
     assert_eq!(attachments, &vec![photo]);
@@ -3816,7 +3820,7 @@ async fn the_owners_tap_marks_the_source_read() {
         source: SourceAddress {
             connector_id: ConnectorId(TELEGRAM.into()),
             address: ChatAddress::new(MIRROR_CHAT, Some("777".into())),
-            chat_title: None,
+            chat_name: None,
         },
         payload: EventKind::ReadRequest {
             native_id: format!("{GROUP}-tg-1"),
@@ -4017,7 +4021,7 @@ async fn a_migrated_chat_s_profile_is_read_from_its_new_form_first() {
     update_group(
         &core,
         ChatUpdate {
-            title: Some("[G] Old".into()),
+            name: Some(ChatName::titled(ChatKind::Group, "Old")),
             disappearing: Some(DisappearingTimer::new(604_800)),
             ..ChatUpdate::new(GROUP)
         },
@@ -4035,7 +4039,7 @@ async fn a_migrated_chat_s_profile_is_read_from_its_new_form_first() {
     core.update_chats(
         &whatsapp,
         vec![ChatUpdate {
-            title: Some("[G] New".into()),
+            name: Some(ChatName::titled(ChatKind::Group, "New")),
             ..ChatUpdate::new("222@g.us")
         }],
         false,
@@ -4052,7 +4056,7 @@ async fn a_migrated_chat_s_profile_is_read_from_its_new_form_first() {
     let profile = core.source_profile(&conversation).await.unwrap().unwrap();
     // The current form's title wins over the conversation's own stale one; the
     // timer known only under the old form fills the gap.
-    assert_eq!(profile.title.as_deref(), Some("[G] New"));
+    assert_eq!(profile.name, Some(ChatName::titled(ChatKind::Group, "New")));
     assert_eq!(profile.disappearing, Some(DisappearingTimer::new(604_800)));
 }
 
@@ -4264,7 +4268,7 @@ fn telegram_reaction(native_id: &str, reactor: &str, emoji: Option<&str>) -> Eve
         source: SourceAddress {
             connector_id: ConnectorId(TELEGRAM.into()),
             address: ChatAddress::new("-100123", Some("12".into())),
-            chat_title: None,
+            chat_name: None,
         },
         payload: EventKind::Reaction {
             native_id: native_id.into(),
@@ -4282,7 +4286,7 @@ fn telegram_reaction_set(native_id: &str, reactions: &[(&str, &str)]) -> Event {
         source: SourceAddress {
             connector_id: ConnectorId(TELEGRAM.into()),
             address: ChatAddress::new("-100123", Some("12".into())),
-            chat_title: None,
+            chat_name: None,
         },
         payload: EventKind::ReactionSet {
             native_id: native_id.into(),
@@ -4304,7 +4308,7 @@ fn own_whatsapp_reaction(emoji: Option<&str>) -> Event {
         source: SourceAddress {
             connector_id: ConnectorId(WHATSAPP.into()),
             address: ChatAddress::new("12345@s.whatsapp.net", None),
-            chat_title: None,
+            chat_name: None,
         },
         payload: EventKind::Reaction {
             native_id: "wa-1".into(),
@@ -4594,7 +4598,7 @@ fn telegram_edit(native_id: &str, text: &str) -> Event {
         source: SourceAddress {
             connector_id: ConnectorId(TELEGRAM.into()),
             address: ChatAddress::new("-100123", Some("12".into())),
-            chat_title: None,
+            chat_name: None,
         },
         payload: EventKind::Edit {
             spans: Default::default(),
@@ -4609,7 +4613,7 @@ fn telegram_delete(native_id: &str) -> Event {
         source: SourceAddress {
             connector_id: ConnectorId(TELEGRAM.into()),
             address: ChatAddress::new("-100123", Some("12".into())),
-            chat_title: None,
+            chat_name: None,
         },
         payload: EventKind::Delete {
             native_id: native_id.into(),
@@ -4968,7 +4972,7 @@ async fn mirror_delete(keep: bool) -> Vec<Dispatch> {
         source: SourceAddress {
             connector_id: ConnectorId(TELEGRAM.into()),
             address: ChatAddress::new(MIRROR_CHAT, Some("777".into())),
-            chat_title: None,
+            chat_name: None,
         },
         payload: EventKind::Delete {
             native_id: "tg-9".into(),
@@ -5812,7 +5816,7 @@ fn summary(native_id: &str, counts: &[(&str, u32)], received_at_ms: i64) -> Even
         source: SourceAddress {
             connector_id: ConnectorId(WHATSAPP.into()),
             address: ChatAddress::new(CHANNEL, None),
-            chat_title: None,
+            chat_name: None,
         },
         payload: EventKind::ReactionSummary {
             native_id: native_id.into(),
@@ -5970,7 +5974,7 @@ fn presence_in(connector: &str, chat_id: &str, thread: Option<&str>, actor: &str
         source: SourceAddress {
             connector_id: ConnectorId(connector.into()),
             address: ChatAddress::new(chat_id, thread.map(Into::into)),
-            chat_title: None,
+            chat_name: None,
         },
         payload: EventKind::ChatPresence {
             actor: actor.into(),
@@ -6345,6 +6349,7 @@ fn a_pack_without_text_falls_back_to_its_title() {
             connector_id: ConnectorId(WHATSAPP.into()),
             address: ChatAddress::new("12345@s.whatsapp.net", None),
             create_thread: None,
+            create_thread_icon: None,
         },
         message.conversation_id,
         Action::Send {
@@ -6474,7 +6479,10 @@ async fn mirror_opens_a_topic_with_the_card_and_the_change() {
         ..ChatSettings::default()
     }));
     let update = ChatUpdate {
-        title: Some("[P] Alice".into()),
+        name: Some(ChatName {
+            saved: "Alice".into(),
+            ..ChatName::new(ChatKind::Direct)
+        }),
         ..bio(DM, "Out hiking")
     };
 
@@ -6590,7 +6598,7 @@ fn renames(dispatches: &[Dispatch]) -> Vec<(Option<String>, String)> {
     dispatches
         .iter()
         .filter_map(|dispatch| match &dispatch.action {
-            Action::RenameThread { title } => {
+            Action::RenameThread { title, .. } => {
                 Some((dispatch.to.address.thread_id.clone(), title.clone()))
             }
             _ => None,
@@ -6608,24 +6616,77 @@ fn deletes(dispatches: &[Dispatch]) -> Vec<String> {
         .collect()
 }
 
+/// Answer the next `DescribeChats` with `names`, as the connector would.
+async fn answer_describe(
+    core: &Core<InMemoryStorage>,
+    names: &[(&str, ChatName)],
+) -> (crate::DescribeRequest, Vec<Dispatch>) {
+    let request = core.next_describe(0).expect("a name request is due");
+    let names: Vec<(String, ChatName)> = names
+        .iter()
+        .map(|(chat, name)| ((*chat).to_owned(), name.clone()))
+        .collect();
+    let dispatches = core
+        .apply_chat_names(&request.connector_id, &request.request_id, &names)
+        .await
+        .unwrap();
+    (request, dispatches)
+}
+
 #[tokio::test]
-async fn resync_renames_its_topic_even_unchanged_and_deletes_itself() {
+async fn resync_asks_the_source_then_renames_its_topic_even_unchanged() {
     let core = resync_core().await;
     let dispatches = owner_in_topic(&core, "777", "tg-cmd", "/resync", None).await;
-    assert_eq!(
-        renames(&dispatches),
-        [(Some("777".to_owned()), "Title".to_owned())]
-    );
+    assert!(renames(&dispatches).is_empty(), "the source is asked first");
     assert_eq!(deletes(&dispatches), ["tg-cmd"]);
     assert_eq!(
         dispatches.len(),
-        2,
+        1,
         "nothing reaches WhatsApp: {dispatches:?}"
+    );
+
+    let (request, dispatches) = answer_describe(
+        &core,
+        &[(GROUP, ChatName::titled(ChatKind::Group, "Title"))],
+    )
+    .await;
+    assert_eq!(request.connector_id, ConnectorId(WHATSAPP.into()));
+    assert_eq!(request.chat_ids, [GROUP]);
+    assert_eq!(
+        renames(&dispatches),
+        [(Some("777".to_owned()), "[G] Title".to_owned())]
     );
     assert!(
         dispatches
             .iter()
             .all(|dispatch| dispatch.to.address.chat_id == MIRROR_CHAT)
+    );
+
+    // A name learned since renames to it.
+    owner_in_topic(&core, "777", "tg-cmd-2", "/resync", None).await;
+    let (_, dispatches) = answer_describe(
+        &core,
+        &[(GROUP, ChatName::titled(ChatKind::Group, "Climbers"))],
+    )
+    .await;
+    assert_eq!(
+        renames(&dispatches),
+        [(Some("777".to_owned()), "[G] Climbers".to_owned())]
+    );
+}
+
+#[tokio::test]
+async fn resync_renames_with_what_is_known_when_the_source_does_not_answer() {
+    let core = resync_core().await;
+    owner_in_topic(&core, "777", "tg-cmd", "/resync", None).await;
+    assert!(core.next_describe(0).is_some());
+    assert!(core.next_resync().await.unwrap().is_empty());
+
+    assert!(core.next_describe(crate::DESCRIBE_TIMEOUT_MS).is_none());
+    let dispatches = core.next_resync().await.unwrap();
+    assert_eq!(
+        renames(&dispatches),
+        [(Some("777".to_owned()), "[G] Title".to_owned())]
     );
 }
 
@@ -6648,7 +6709,7 @@ async fn resync_from_anyone_else_is_an_ordinary_message() {
 }
 
 #[tokio::test]
-async fn resync_all_queues_every_topic_of_the_forum_once() {
+async fn resync_all_asks_for_every_topic_of_the_forum_once() {
     let core = resync_core().await;
     let dispatches = owner_in_topic(&core, "777", "tg-cmd", "/resync all", None).await;
     assert!(renames(&dispatches).is_empty(), "paced, not at once");
@@ -6657,23 +6718,29 @@ async fn resync_all_queues_every_topic_of_the_forum_once() {
     assert_eq!(core.queued_resyncs(), 2);
 
     let mut threads = Vec::new();
-    while let Some(rename) = core.next_resync().await.unwrap() {
-        threads.extend(renames(&[rename]).into_iter().map(|(thread, _)| thread));
+    while core.queued_resyncs() > 0 {
+        let request = core.next_describe(0).unwrap();
+        let dispatches = core
+            .apply_chat_names(&request.connector_id, &request.request_id, &[])
+            .await
+            .unwrap();
+        threads.extend(renames(&dispatches).into_iter().map(|(thread, _)| thread));
     }
     threads.sort();
     assert_eq!(threads, [Some("777".to_owned()), Some("778".to_owned())]);
-    assert_eq!(core.queued_resyncs(), 0);
+    assert!(core.next_describe(0).is_none());
 }
 
 #[tokio::test]
 async fn resync_says_so_when_the_topic_already_had_its_name() {
     let core = resync_core().await;
     for (unchanged, want) in [
-        (true, vec!["✅ Already named Title".to_owned()]),
+        (true, vec!["✅ Already named [G] Title".to_owned()]),
         (false, vec![]),
     ] {
         let native = format!("tg-cmd-{unchanged}");
-        let dispatches = owner_in_topic(&core, "777", &native, "/resync", None).await;
+        owner_in_topic(&core, "777", &native, "/resync", None).await;
+        let (_, dispatches) = answer_describe(&core, &[]).await;
         let rename = dispatches
             .iter()
             .find(|dispatch| matches!(dispatch.action, Action::RenameThread { .. }))
@@ -6707,7 +6774,7 @@ async fn resync_says_so_when_no_name_is_known() {
     }
     let core = core_with_owner(vec![rule]);
     let mut untitled = event(WHATSAPP, DM, "wa-1", None);
-    untitled.source.chat_title = None;
+    untitled.source.chat_name = None;
     let card = core.ingest(untitled).await.unwrap().dispatches()[0].clone();
     core.acknowledge_dispatch(DispatchAck {
         dispatch_id: card.id,
@@ -6720,12 +6787,14 @@ async fn resync_says_so_when_no_name_is_known() {
     .unwrap();
 
     let dispatches = owner_in_topic(&core, "778", "tg-cmd", "/resync", None).await;
+    assert_eq!(deletes(&dispatches), ["tg-cmd"]);
+    // The connector cannot name it either.
+    let (_, dispatches) = answer_describe(&core, &[]).await;
     assert!(renames(&dispatches).is_empty(), "{dispatches:?}");
     assert_eq!(
         note_texts(&dispatches),
         ["No name known for this chat yet: it gets one with its next message."]
     );
-    assert_eq!(deletes(&dispatches), ["tg-cmd"]);
 }
 
 // ---- Plan 094: the Calls topic ----
@@ -6898,7 +6967,7 @@ async fn a_group_call_names_its_group() {
     core.update_chats(
         &ConnectorId(WHATSAPP.into()),
         vec![ChatUpdate {
-            title: Some("[G] Family".into()),
+            name: Some(ChatName::titled(ChatKind::Group, "Family")),
             ..ChatUpdate::new(GROUP)
         }],
         true,
@@ -7079,7 +7148,7 @@ async fn a_copys_parts_resolve_replies_echoes_and_go_with_its_delete() {
         source: SourceAddress {
             connector_id: ConnectorId(WHATSAPP.into()),
             address: ChatAddress::new("12345@s.whatsapp.net", None),
-            chat_title: None,
+            chat_name: None,
         },
         payload: EventKind::Delete {
             native_id: "wa-1".into(),
@@ -7105,7 +7174,7 @@ async fn a_delete_blocked_on_its_copy_is_released_with_the_parts() {
         source: SourceAddress {
             connector_id: ConnectorId(WHATSAPP.into()),
             address: ChatAddress::new("12345@s.whatsapp.net", None),
-            chat_title: None,
+            chat_name: None,
         },
         payload: EventKind::Delete {
             native_id: "wa-1".into(),
@@ -7129,4 +7198,265 @@ async fn a_delete_blocked_on_its_copy_is_released_with_the_parts() {
         Action::Delete { native_id, parts, .. }
             if native_id == "tg-sticker" && *parts == ["tg-label".to_owned()]
     )));
+}
+
+// ---- Plan 099: topic names and icons from templates ----
+
+fn topics(names: &[(ChatKind, &str)], icons: &[(ChatKind, &str)]) -> crate::TopicTemplates {
+    crate::TopicTemplates::new(
+        names
+            .iter()
+            .map(|(kind, template)| (*kind, (*template).to_owned()))
+            .collect(),
+        icons
+            .iter()
+            .map(|(kind, icon)| (*kind, (*icon).to_owned()))
+            .collect(),
+    )
+    .unwrap()
+}
+
+/// The group and the DM mirrored into the forum.
+fn group_and_dm_rule() -> Rule {
+    let mut rule = mirror_rule();
+    if let RuleKind::ManyToOne {
+        source_chats_filter: ChatFilter::Only { chats },
+        ..
+    } = &mut rule.flow
+    {
+        chats.push(ChatAddress::new(DM, None));
+    }
+    rule
+}
+
+fn alice() -> ChatName {
+    ChatName {
+        saved: "Alice".into(),
+        number: "555".into(),
+        ..ChatName::new(ChatKind::Direct)
+    }
+}
+
+/// `chat`'s first message, named `name`, opens its topic `thread`; the
+/// dispatch that created it (the info card).
+async fn open_topic(
+    core: &Core<InMemoryStorage>,
+    chat: &str,
+    thread: &str,
+    name: Option<ChatName>,
+) -> Dispatch {
+    let mut first = event(WHATSAPP, chat, &format!("wa-{thread}"), None);
+    first.source.chat_name = name;
+    let card = core.ingest(first).await.unwrap().dispatches()[0].clone();
+    assert!(card.to.create_thread.is_some(), "{card:?}");
+    core.acknowledge_dispatch(DispatchAck {
+        unchanged: false,
+        dispatch_id: card.id,
+        native_id: format!("tg-card-{thread}"),
+        thread_id: Some(thread.into()),
+        parts: Vec::new(),
+    })
+    .await
+    .unwrap();
+    card
+}
+
+/// The icon each rename in `dispatches` sets.
+fn rename_icons(dispatches: &[Dispatch]) -> Vec<Option<String>> {
+    dispatches
+        .iter()
+        .filter_map(|dispatch| match &dispatch.action {
+            Action::RenameThread { icon, .. } => Some(icon.clone()),
+            _ => None,
+        })
+        .collect()
+}
+
+#[tokio::test]
+async fn a_template_change_renames_only_the_topics_it_changes_paced() {
+    let storage = Arc::new(InMemoryStorage::default());
+    let (source, shared) =
+        Swappable::new(RoutingConfig::new(vec![group_and_dm_rule()], connectors()));
+    let core = Core::new(Arc::clone(&storage), source);
+    let family = ChatName::titled(ChatKind::Group, "Family");
+    let card = open_topic(&core, GROUP, "777", Some(family)).await;
+    assert_eq!(card.to.create_thread.as_deref(), Some("[G] Family"));
+    let card = open_topic(&core, DM, "778", Some(alice())).await;
+    assert_eq!(card.to.create_thread.as_deref(), Some("[P] Alice"));
+    assert_eq!(
+        core.reconcile_topic_names().await.unwrap(),
+        0,
+        "the defaults change nothing"
+    );
+
+    swap(
+        &shared,
+        RoutingConfig::new(vec![group_and_dm_rule()], connectors()).with_topics(topics(
+            &[(ChatKind::Direct, "👤 {{ saved }} ({{ number }})")],
+            &[],
+        )),
+    );
+    assert_eq!(core.reconcile_topic_names().await.unwrap(), 1);
+    // A restart before the rename forgets the queue: the conversation still
+    // differs, so the next reconcile queues it again.
+    let restarted = Core::new(Arc::clone(&storage), Swappable(Arc::clone(&shared)));
+    assert_eq!(restarted.reconcile_topic_names().await.unwrap(), 1);
+    let dispatches = restarted.next_resync().await.unwrap();
+    assert_eq!(
+        renames(&dispatches),
+        [(Some("778".to_owned()), "👤 Alice (555)".to_owned())]
+    );
+    assert!(restarted.next_resync().await.unwrap().is_empty());
+    assert_eq!(restarted.reconcile_topic_names().await.unwrap(), 0);
+}
+
+#[tokio::test]
+async fn a_preview_lists_what_a_routing_would_rename_and_queues_nothing() {
+    let core = core(vec![group_and_dm_rule()]);
+    let family = ChatName::titled(ChatKind::Group, "Family");
+    open_topic(&core, GROUP, "777", Some(family)).await;
+    open_topic(&core, DM, "778", Some(alice())).await;
+
+    let same = RoutingConfig::new(vec![group_and_dm_rule()], connectors());
+    assert_eq!(core.preview_topic_renames(&same).await.unwrap(), None);
+
+    let changed = RoutingConfig::new(vec![group_and_dm_rule()], connectors()).with_topics(topics(
+        &[(ChatKind::Group, "{{ name }}")],
+        &[(ChatKind::Group, "👥")],
+    ));
+    assert_eq!(
+        core.preview_topic_renames(&changed)
+            .await
+            .unwrap()
+            .as_deref(),
+        Some("Renames 1 topic:\n• [G] Family → 👥 Family")
+    );
+    assert!(core.next_resync().await.unwrap().is_empty());
+    assert_eq!(core.reconcile_topic_names().await.unwrap(), 0);
+}
+
+#[tokio::test]
+async fn topics_get_their_icon_and_a_name_their_connector_takes() {
+    let facts = Arc::new(crate::ThreadFactsBook::default());
+    facts.record(
+        ConnectorId(TELEGRAM.into()),
+        wuphf_model::ThreadFacts {
+            max_title: 12,
+            icons: vec!["👥".into(), "👤".into()],
+        },
+    );
+    let routing = |icons: &[(ChatKind, &str)]| {
+        RoutingConfig::new(vec![group_and_dm_rule()], connectors()).with_topics(topics(&[], icons))
+    };
+    let (source, shared) = Swappable::new(routing(&[
+        (ChatKind::Group, "👥"),
+        (ChatKind::Direct, "🦄"),
+    ]));
+    let core = Core::new(Arc::new(InMemoryStorage::default()), source).with_thread_facts(facts);
+
+    let reunion = ChatName::titled(ChatKind::Group, "Family Reunion");
+    let card = open_topic(&core, GROUP, "777", Some(reunion)).await;
+    assert_eq!(card.to.create_thread.as_deref(), Some("[G] Family…"));
+    assert_eq!(card.to.create_thread_icon.as_deref(), Some("👥"));
+    // An icon Telegram's account may not use is left out.
+    let card = open_topic(&core, DM, "778", Some(alice())).await;
+    assert_eq!(card.to.create_thread_icon, None);
+
+    swap(&shared, routing(&[(ChatKind::Group, "👤")]));
+    assert_eq!(core.reconcile_topic_names().await.unwrap(), 2);
+    let mut icons = Vec::new();
+    loop {
+        let dispatches = core.next_resync().await.unwrap();
+        if dispatches.is_empty() {
+            break;
+        }
+        icons.extend(rename_icons(&dispatches));
+    }
+    icons.sort();
+    assert_eq!(icons, [Some(String::new()), Some("👤".to_owned())]);
+}
+
+#[tokio::test]
+async fn a_chats_block_names_its_chats_topic() {
+    let fixed = ChatSettings {
+        topic_name: Some("Fam {{ kind }}".into()),
+        topic_icon: Some(String::new()),
+        ..ChatSettings::default()
+    };
+    let config = RoutingConfig::new(vec![group_and_dm_rule()], connectors())
+        .with_chat_settings(
+            crate::ChatSettingsTable::new(vec![block(
+                "family",
+                &format!("{WHATSAPP}:{GROUP}"),
+                fixed,
+            )])
+            .unwrap(),
+        )
+        .with_topics(topics(&[], &[(ChatKind::Group, "👥")]));
+    let core = Core::new(Arc::new(InMemoryStorage::default()), Arc::new(config));
+
+    let family = ChatName::titled(ChatKind::Group, "Family");
+    let card = open_topic(&core, GROUP, "777", Some(family)).await;
+    assert_eq!(card.to.create_thread.as_deref(), Some("Fam group"));
+    assert_eq!(card.to.create_thread_icon, None, "the block's empty icon");
+}
+
+#[tokio::test]
+async fn the_backfill_asks_only_for_chats_without_parts() {
+    let core = core(vec![group_and_dm_rule()]);
+    let whatsapp = ConnectorId(WHATSAPP.into());
+    // Mirrored before plan 099: a title, no parts.
+    let card = open_topic(&core, GROUP, "777", None).await;
+    core.storage()
+        .set_conversation_name(card.conversation_id, "[G] Family", None)
+        .await
+        .unwrap();
+    open_topic(&core, DM, "778", Some(alice())).await;
+
+    assert_eq!(core.queue_name_backfill(&whatsapp).await.unwrap(), 1);
+    assert_eq!(
+        core.queue_name_backfill(&whatsapp).await.unwrap(),
+        0,
+        "queued once"
+    );
+    let family = ChatName::titled(ChatKind::Group, "Family");
+    let (request, dispatches) = answer_describe(&core, &[(GROUP, family)]).await;
+    assert_eq!(request.chat_ids, [GROUP]);
+    assert!(
+        renames(&dispatches).is_empty(),
+        "the old title was already right: {dispatches:?}"
+    );
+    assert_eq!(core.queue_name_backfill(&whatsapp).await.unwrap(), 0);
+
+    // A name that renders differently renames the topic.
+    let climbers = ChatName::titled(ChatKind::Group, "Climbers");
+    let dispatches = core
+        .apply_chat_names(&whatsapp, "unasked", &[(GROUP.to_owned(), climbers)])
+        .await
+        .unwrap();
+    assert_eq!(
+        renames(&dispatches),
+        [(Some("777".to_owned()), "[G] Climbers".to_owned())]
+    );
+}
+
+#[tokio::test]
+async fn a_message_with_new_parts_renames_its_topic_at_once() {
+    let core = core(vec![group_and_dm_rule()]);
+    open_topic(&core, DM, "778", Some(alice())).await;
+    let mut message = event(WHATSAPP, DM, "wa-2", None);
+    message.source.chat_name = Some(ChatName {
+        saved: "Alice Smith".into(),
+        ..alice()
+    });
+    let dispatches = core.ingest(message).await.unwrap().dispatches().to_vec();
+    assert_eq!(
+        renames(&dispatches),
+        [(Some("778".to_owned()), "[P] Alice Smith".to_owned())]
+    );
+    // A reply typed into the mirror topic names nothing.
+    let mut reply = event_in(TELEGRAM, MIRROR_CHAT, Some("778"), "tg-r", None);
+    reply.source.chat_name = Some(ChatName::titled(ChatKind::Group, "The forum"));
+    let dispatches = core.ingest(reply).await.unwrap().dispatches().to_vec();
+    assert!(renames(&dispatches).is_empty(), "{dispatches:?}");
 }

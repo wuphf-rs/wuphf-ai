@@ -467,9 +467,10 @@ pub enum ReceiptKind {
 pub struct SourceAddress {
     pub connector_id: ConnectorId,
     pub address: ChatAddress,
-    /// Optional display name used to title a newly provisioned mirror thread.
+    /// The chat's name as parts (plan 099), when the connector could name
+    /// it: what the core names the chat's mirror topic from.
     #[serde(default)]
-    pub chat_title: Option<String>,
+    pub chat_name: Option<ChatName>,
 }
 
 /// A connector event paired with its origin coordinates, ready for the core to

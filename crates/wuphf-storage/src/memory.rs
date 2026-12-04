@@ -276,19 +276,41 @@ impl TopologyStore for InMemoryStorage {
         Ok(())
     }
 
-    async fn set_conversation_title(
+    async fn set_conversation_name(
         &self,
         conversation_id: ConversationId,
         title: &str,
+        icon: Option<&str>,
     ) -> StorageResult<()> {
-        self.state
-            .write()
-            .await
+        let mut state = self.state.write().await;
+        let conversation = state
             .conversations
             .get_mut(&conversation_id)
-            .ok_or(StorageError::ConversationNotFound(conversation_id))?
-            .title = Some(title.to_owned());
+            .ok_or(StorageError::ConversationNotFound(conversation_id))?;
+        conversation.title = Some(title.to_owned());
+        conversation.icon = icon.map(str::to_owned);
         Ok(())
+    }
+
+    async fn threaded_conversations(&self) -> StorageResult<Vec<ConversationId>> {
+        let state = self.state.read().await;
+        let threaded: HashSet<EndpointId> = state
+            .aliases
+            .values()
+            .filter(|alias| alias.address.thread_id.is_some())
+            .map(|alias| alias.endpoint_id)
+            .collect();
+        Ok(state
+            .conversations
+            .values()
+            .filter(|conversation| {
+                conversation
+                    .endpoints
+                    .iter()
+                    .any(|endpoint| threaded.contains(endpoint))
+            })
+            .map(|conversation| conversation.id)
+            .collect())
     }
 
     async fn mark_conversation_introduced(
@@ -1150,7 +1172,7 @@ impl ChatProfileStore for InMemoryStorage {
             .map(|((connector, _), (chat, _))| (connector.clone(), chat.clone()))
             .collect();
         chats.sort_by(|(a, x), (b, y)| {
-            (&a.0, &x.title, &x.chat_id).cmp(&(&b.0, &y.title, &y.chat_id))
+            (&a.0, x.name.display(), &x.chat_id).cmp(&(&b.0, y.name.display(), &y.chat_id))
         });
         Ok(chats)
     }

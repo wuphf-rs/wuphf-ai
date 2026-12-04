@@ -313,8 +313,8 @@ checksum = "dc0b364ead1874514c8c2855ab558056ebfeb775653e7ae45ff72f28f8f3166c"
 
 [[package]]
 name = "botconf"
-version = "0.18.0"
-source = "git+https://github.com/propheci/botconf?tag=v0.18.0#1fa384ec84a0396daaa4e435f514bda593f1d59a"
+version = "0.19.1"
+source = "git+https://github.com/propheci/botconf?tag=v0.19.1#17dbf0eaf44dfb744d11ac257687c33c55c9439e"
 dependencies = [
  "arc-swap",
  "botconf-derive",
@@ -331,8 +331,8 @@ dependencies = [
 
 [[package]]
 name = "botconf-derive"
-version = "0.18.0"
-source = "git+https://github.com/propheci/botconf?tag=v0.18.0#1fa384ec84a0396daaa4e435f514bda593f1d59a"
+version = "0.19.1"
+source = "git+https://github.com/propheci/botconf?tag=v0.19.1#17dbf0eaf44dfb744d11ac257687c33c55c9439e"
 dependencies = [
  "proc-macro2",
  "quote",
@@ -341,8 +341,8 @@ dependencies = [
 
 [[package]]
 name = "botconf-grpc"
-version = "0.18.0"
-source = "git+https://github.com/propheci/botconf?tag=v0.18.0#1fa384ec84a0396daaa4e435f514bda593f1d59a"
+version = "0.19.1"
+source = "git+https://github.com/propheci/botconf?tag=v0.19.1#17dbf0eaf44dfb744d11ac257687c33c55c9439e"
 dependencies = [
  "botconf",
  "botconf-panel",
@@ -357,8 +357,8 @@ dependencies = [
 
 [[package]]
 name = "botconf-panel"
-version = "0.18.0"
-source = "git+https://github.com/propheci/botconf?tag=v0.18.0#1fa384ec84a0396daaa4e435f514bda593f1d59a"
+version = "0.19.1"
+source = "git+https://github.com/propheci/botconf?tag=v0.19.1#17dbf0eaf44dfb744d11ac257687c33c55c9439e"
 dependencies = [
  "botconf",
  "futures",
@@ -369,8 +369,8 @@ dependencies = [
 
 [[package]]
 name = "botconf-proto"
-version = "0.18.0"
-source = "git+https://github.com/propheci/botconf?tag=v0.18.0#1fa384ec84a0396daaa4e435f514bda593f1d59a"
+version = "0.19.1"
+source = "git+https://github.com/propheci/botconf?tag=v0.19.1#17dbf0eaf44dfb744d11ac257687c33c55c9439e"
 dependencies = [
  "prost",
  "tonic",
@@ -379,8 +379,8 @@ dependencies = [
 
 [[package]]
 name = "botconf-tui"
-version = "0.18.0"
-source = "git+https://github.com/propheci/botconf?tag=v0.18.0#1fa384ec84a0396daaa4e435f514bda593f1d59a"
+version = "0.19.1"
+source = "git+https://github.com/propheci/botconf?tag=v0.19.1#17dbf0eaf44dfb744d11ac257687c33c55c9439e"
 dependencies = [
  "botconf",
  "crossterm",
@@ -1826,6 +1826,12 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "a64a92489e2744ce060c349162be1c5f33c6969234104dbd99ddb5feb08b8c15"
 
 [[package]]
+name = "memo-map"
+version = "0.3.4"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "5449c8c750f1a07ea702bbd212bd999fceece9b3d1508b17023b3e174583124b"
+
+[[package]]
 name = "memoffset"
 version = "0.9.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -1845,6 +1851,16 @@ name = "mime"
 version = "0.3.18"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "d5848f5a9e8117cf94f2f90faac24a87ff81600ff8628c1e3deaab572e76bfa1"
+
+[[package]]
+name = "minijinja"
+version = "2.24.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "86886cf6dbf4e614b19c9a1eec9775f021869d7eadde0fc73921a81b90c9b4c9"
+dependencies = [
+ "memo-map",
+ "serde",
+]
 
 [[package]]
 name = "minimal-lexical"
@@ -4495,6 +4511,7 @@ name = "wuphf-core"
 version = "0.5.1"
 dependencies = [
  "emojis",
+ "minijinja",
  "sha2 0.11.1",
  "thiserror 2.0.21",
  "tokio",

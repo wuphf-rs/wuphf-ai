@@ -27,6 +27,7 @@
 mod call;
 mod chat;
 mod chat_directory;
+mod chat_name;
 mod chat_settings;
 mod connector;
 mod dispatch;
@@ -40,6 +41,7 @@ mod token;
 pub use call::*;
 pub use chat::*;
 pub use chat_directory::*;
+pub use chat_name::*;
 pub use chat_settings::*;
 pub use connector::*;
 pub use dispatch::*;

@@ -299,8 +299,9 @@ chat's mirror threads (`Action::Note`, sent as a `MessageCreateDispatch` with
   with the photo attached, or "Photo removed"), disappearing timer (also when
   a message reveals it), and each membership event ("➕ Alice added Bob",
   "➖ Bob left", "⭐ Bob is now an admin", …, the plain wording when no actor is
-  known or the member acted on themself). A title change is never a note: it
-  renames the mirror thread through the retitle path, snapshots included.
+  known or the member acted on themself). A name change is never a note: when
+  the core's render of the chat's name parts changes, it renames the mirror
+  thread through the retitle path, snapshots included (plan 099).
   The member count only changes the stored count.
 - **Where notes go.** To every other endpoint of each conversation the chat
   belongs to (under any of its address forms), skipping a mirror endpoint
@@ -497,8 +498,11 @@ chat and sends as the owner into any of them. Scoped tokens are planned.
 - A dispatch the connector reports as permanently unsendable is dead-lettered
   (`Failed`) instead of being redelivered forever.
 - A mirror conversation's thread is provisioned on first dispatch and reused.
-- A mirror thread's title tracks its source conversation: the core records the
-  source title and fans a retitle dispatch to provisioned threads on a change.
+- A mirror thread's name tracks its source chat: the core renders it from the
+  chat's name parts with the owner's `[topics]` templates (plan 099), records
+  it on the conversation, and fans a retitle dispatch to provisioned threads
+  when the render changes. A template change re-renders every threaded
+  conversation and queues only the differences, paced.
 - Inbound attachments are accepted only after their media and metadata match a
   broker-issued record.
 - A connector session is trusted only when it presents that connector's token,

@@ -7,8 +7,10 @@ import (
 	"fmt"
 	"slices"
 	"strconv"
+	"strings"
 	"sync"
 
+	wuphfpb "github.com/wuphf-rs/wuphf-ai/proto/go/connector/v1"
 	"go.mau.fi/mautrix-meta/pkg/instameow"
 	"go.mau.fi/mautrix-meta/pkg/instameow/slidetypes"
 )
@@ -34,8 +36,8 @@ var ErrThreadUnknown = errors.New("instagram thread unknown")
 //   - the long IG id, which unsends address.
 //
 // Messages carry neither thread names nor the peer's name, while the core only
-// learns a source title through MessageCreateEvent.chat_title, so the directory
-// also keeps each thread's display name ready for every create event.
+// learns a chat's name through MessageCreateEvent.chat_name, so the directory
+// also keeps each thread's name ready for every create event.
 type ThreadDirectory struct {
 	fetcher   ThreadFetcher
 	ownUserID int64
@@ -44,6 +46,8 @@ type ThreadDirectory struct {
 	byShort map[string]int64
 	threads map[int64]*threadEntry
 	users   map[int64]string
+	// handles are users' Instagram handles, by user.
+	handles map[int64]string
 }
 
 type threadEntry struct {
@@ -51,6 +55,8 @@ type threadEntry struct {
 	longID  string
 	title   string
 	isGroup bool
+	// username is a one-to-one thread's peer's handle, when known.
+	username string
 }
 
 func NewThreadDirectory(fetcher ThreadFetcher, ownUserID int64) *ThreadDirectory {
@@ -60,6 +66,7 @@ func NewThreadDirectory(fetcher ThreadFetcher, ownUserID int64) *ThreadDirectory
 		byShort:   map[string]int64{},
 		threads:   map[int64]*threadEntry{},
 		users:     map[int64]string{},
+		handles:   map[int64]string{},
 	}
 }
 
@@ -98,6 +105,7 @@ func (d *ThreadDirectory) RecordThread(info *slidetypes.ThreadInfo) {
 		d.recordUserLocked(user)
 	}
 	entry.title = cmp.Or(info.ThreadTitle, d.peerNameLocked(info), entry.title)
+	entry.username = cmp.Or(d.peerHandleLocked(info), entry.username)
 }
 
 // RecordTitle applies a rename (or a member change that carries the current
@@ -192,21 +200,50 @@ func (d *ThreadDirectory) addressable(ctx context.Context, threadKey int64) (thr
 	return *entry, nil
 }
 
-// ChatTitle is the thread's display name tagged with its kind ([G] group, [P]
-// one-to-one) so the mirror topic shows which it is. Nil when unknown.
-func (d *ThreadDirectory) ChatTitle(threadKey int64) *string {
+// Refresh asks Instagram for the thread again and records what it says, so
+// a rename or a peer's new name since is known (plan 099: the core asks
+// before a /resync).
+func (d *ThreadDirectory) Refresh(ctx context.Context, threadKey int64) error {
+	entry, err := d.addressable(ctx, threadKey)
+	if err != nil {
+		return err
+	}
+	resp, err := d.fetcher.GetThread(ctx, slidetypes.MakeGetThreadInfoRequest(entry.shortID))
+	if err != nil {
+		return fmt.Errorf("fetch Instagram thread %d: %w", threadKey, err)
+	}
+	info := resp.ThreadInfo.AsIGDirectThread
+	if info == nil || info.ThreadKey != threadKey {
+		return fmt.Errorf("%w: %d", ErrThreadUnknown, threadKey)
+	}
+	if info.ID == "" {
+		info.ID = entry.shortID
+	}
+	d.RecordThread(info)
+	return nil
+}
+
+// ChatName is the thread's name as parts (plan 099): its title (a
+// one-to-one thread's, its peer's name), its kind, and the peer's handle.
+// Nil when unknown.
+func (d *ThreadDirectory) ChatName(threadKey int64) *wuphfpb.ChatName {
 	d.mu.Lock()
 	defer d.mu.Unlock()
 	entry, ok := d.threads[threadKey]
-	if !ok || entry.title == "" {
+	if !ok || strings.TrimSpace(entry.title) == "" {
 		return nil
 	}
-	tag := "[P] "
-	if entry.isGroup {
-		tag = "[G] "
+	return threadName(strings.TrimSpace(entry.title), entry.isGroup, entry.username)
+}
+
+// threadName is a thread's name as parts.
+func threadName(title string, isGroup bool, username string) *wuphfpb.ChatName {
+	kind := wuphfpb.ChatKind_CHAT_KIND_DIRECT
+	if isGroup {
+		kind = wuphfpb.ChatKind_CHAT_KIND_GROUP
+		username = ""
 	}
-	title := tag + entry.title
-	return &title
+	return &wuphfpb.ChatName{Kind: kind, Title: title, Username: username}
 }
 
 // ListedThread is a thread the directory knows, for setup's chat list.
@@ -215,6 +252,8 @@ type ListedThread struct {
 	ChatID  string
 	Title   string
 	IsGroup bool
+	// Username is a one-to-one thread's peer's handle, when known.
+	Username string
 }
 
 // Threads are the threads the directory knows, ordered by chat id; an
@@ -224,7 +263,7 @@ func (d *ThreadDirectory) Threads() []ListedThread {
 	defer d.mu.Unlock()
 	out := make([]ListedThread, 0, len(d.threads))
 	for threadKey, entry := range d.threads {
-		out = append(out, ListedThread{ChatID: formatThreadKey(threadKey), Title: entry.title, IsGroup: entry.isGroup})
+		out = append(out, ListedThread{ChatID: formatThreadKey(threadKey), Title: entry.title, IsGroup: entry.isGroup, Username: entry.username})
 	}
 	slices.SortFunc(out, func(a, b ListedThread) int { return cmp.Compare(a.ChatID, b.ChatID) })
 	return out
@@ -253,6 +292,9 @@ func (d *ThreadDirectory) recordUserLocked(user *slidetypes.User) {
 	if name := cmp.Or(user.FullName, user.Username); name != "" {
 		d.users[user.InteropMessagingUserFBID] = name
 	}
+	if user.Username != "" {
+		d.handles[user.InteropMessagingUserFBID] = user.Username
+	}
 }
 
 // peerNameLocked names a one-to-one thread after the participant who is not
@@ -266,6 +308,19 @@ func (d *ThreadDirectory) peerNameLocked(info *slidetypes.ThreadInfo) string {
 			if name := d.users[user.InteropMessagingUserFBID]; name != "" {
 				return name
 			}
+		}
+	}
+	return ""
+}
+
+// peerHandleLocked is a one-to-one thread's peer's handle, "" when unknown.
+func (d *ThreadDirectory) peerHandleLocked(info *slidetypes.ThreadInfo) string {
+	if info.IsGroup {
+		return ""
+	}
+	for _, user := range info.Users {
+		if user != nil && user.InteropMessagingUserFBID != d.ownUserID {
+			return d.handles[user.InteropMessagingUserFBID]
 		}
 	}
 	return ""

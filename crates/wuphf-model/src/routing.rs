@@ -551,11 +551,16 @@ pub struct Conversation {
     /// the chat the owner sent to.
     pub source: ChatRef,
     pub endpoints: Vec<EndpointId>,
-    /// The last source title persisted for this conversation. Tracked so the
-    /// core can detect when a source chat is renamed and fan a rename out to
-    /// the mirror threads. `None` until a title is first observed.
+    /// The name its mirror threads were last given: rendered from the source
+    /// chat's name with the owner's templates (plan 099; before it, the
+    /// connector's own title). The core renames the threads when a new
+    /// render differs. `None` until the chat is first named.
     #[serde(default)]
     pub title: Option<String>,
+    /// The icon its mirror threads were last given (plan 099), an emoji;
+    /// `None` for the platform's default.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub icon: Option<String>,
     /// The info card was created for this conversation; never post another.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub introduced: bool,
@@ -625,11 +630,13 @@ mod tests {
             source: chat_ref("whatsapp", "1@g.us", None),
             endpoints: Vec::new(),
             title: None,
+            icon: None,
             introduced: false,
         };
         let json = serde_json::to_value(&conversation).unwrap();
         assert!(json.get("introduced").is_none(), "{json}");
         let introduced = Conversation {
+            icon: None,
             introduced: true,
             ..conversation
         };

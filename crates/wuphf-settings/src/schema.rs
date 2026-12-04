@@ -8,6 +8,7 @@ use std::collections::{HashMap, HashSet};
 use std::sync::Arc;
 use wuphf_core::{
     ChannelsSettings, ChatSettingsTable, MediaRetentionSettings, RoutingConfig, StoriesSettings,
+    ThreadFactsBook, TopicTemplates,
 };
 use wuphf_functions::Functions;
 use wuphf_model::{
@@ -36,6 +37,9 @@ type EnvReader = dyn Fn(&str) -> Option<String> + Send + Sync;
 pub struct WuphfSchema {
     /// Reads environment variables (tokens); injectable for tests.
     env: Arc<EnvReader>,
+    /// What the live connectors reported about their threads (plan 099):
+    /// a topic icon none of them may use is refused.
+    thread_facts: Arc<ThreadFactsBook>,
 }
 
 /// Where connectors' own runtime settings live: `connector_settings.<id>`.
@@ -58,7 +62,23 @@ impl WuphfSchema {
 
     /// Reads tokens through `env` instead of the process environment.
     pub fn with_env(env: impl Fn(&str) -> Option<String> + Send + Sync + 'static) -> Self {
-        Self { env: Arc::new(env) }
+        Self {
+            env: Arc::new(env),
+            thread_facts: Arc::default(),
+        }
+    }
+
+    /// Checks topic icons against what the live connectors report (plan
+    /// 099), shared with the runtime that records it.
+    pub fn with_thread_facts(mut self, thread_facts: Arc<ThreadFactsBook>) -> Self {
+        self.thread_facts = thread_facts;
+        self
+    }
+
+    /// What the live connectors reported about their threads: the icon
+    /// picker offers their icons.
+    pub fn thread_facts(&self) -> &Arc<ThreadFactsBook> {
+        &self.thread_facts
     }
 }
 
@@ -131,8 +151,10 @@ impl botconf::Schema for WuphfSchema {
                 max_age_days: config.media_retention.max_age_days,
                 max_total_mb: config.media_retention.max_total_mb,
             })
+            .with_topics(topics(config, &self.thread_facts)?)
             .with_owners(owners.clone());
         routing.validate().map_err(|error| error.to_string())?;
+        chat_topic_icons(config, &self.thread_facts)?;
         let routing = Arc::new(routing);
         let functions = config
             .functions
@@ -293,7 +315,13 @@ const CHAT_SETTINGS_FIELDS: &[Field] = &[
         Kind::number(0, 3650, " days", &[0, 30, 90, 365], true),
     ),
     Field::new("keep_media", "Never delete its media", OPTIONAL_SWITCH),
+    Field::new("topic_name", "Topic name (a template)", Kind::text(true)),
+    Field::new("topic_icon", "Topic icon", TOPIC_ICON),
 ];
+/// A topic-name template (`[topics.names]`, plan 099).
+pub(crate) const TOPIC_NAME: Kind = Kind::text(false);
+/// A topic icon: one emoji from a connector's icon set (plan 099).
+pub(crate) const TOPIC_ICON: Kind = Kind::reference(domains::TOPIC_ICON, false);
 /// What marks a chat read.
 const MARK_READ_TRIGGERS: &[FixedChoice] = &[
     FixedChoice::new("on_send", "When I send into it"),
@@ -362,6 +390,44 @@ fn chat_settings(config: &Configuration) -> Result<ChatSettingsTable, String> {
         });
     }
     ChatSettingsTable::new(blocks).map_err(|error| error.to_string())
+}
+
+/// The `[topics]` templates and icons (plan 099), checked; an icon none of
+/// the live connectors may use is refused.
+fn topics(config: &Configuration, facts: &ThreadFactsBook) -> Result<TopicTemplates, String> {
+    let topics = TopicTemplates::new(config.topics.names(), config.topics.icons())
+        .map_err(|error| error.to_string())?;
+    for (kind, icon) in topics.icons() {
+        usable_icon(&format!("topics.icons.{kind}"), icon, facts)?;
+    }
+    Ok(topics)
+}
+
+/// The `[chats]` blocks' topic icons, against the live connectors' sets.
+fn chat_topic_icons(config: &Configuration, facts: &ThreadFactsBook) -> Result<(), String> {
+    for (name, entry) in &config.chats {
+        if let Some(icon) = entry
+            .settings
+            .topic_icon
+            .as_deref()
+            .map(str::trim)
+            .filter(|icon| !icon.is_empty())
+        {
+            usable_icon(&format!("chats.{name}.topic_icon"), icon, facts)?;
+        }
+    }
+    Ok(())
+}
+
+fn usable_icon(key: &str, icon: &str, facts: &ThreadFactsBook) -> Result<(), String> {
+    if facts.allows(icon) {
+        return Ok(());
+    }
+    Err(format!(
+        "{key}: {icon} is not a topic icon the connected topic connectors may use; \
+         pick one of: {}",
+        facts.icons().into_iter().collect::<Vec<_>>().join(" ")
+    ))
 }
 
 /// Options that moved (plan 087), each refused with where it went.

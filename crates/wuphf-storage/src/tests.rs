@@ -602,7 +602,7 @@ async fn setting_a_title_keeps_the_endpoints<S: Storage>(storage: S) {
         .unwrap();
 
     storage
-        .set_conversation_title(conversation.id, "Priya")
+        .set_conversation_name(conversation.id, "Priya", Some("👤"))
         .await
         .unwrap();
 
@@ -612,11 +612,12 @@ async fn setting_a_title_keeps_the_endpoints<S: Storage>(storage: S) {
         .unwrap()
         .unwrap();
     assert_eq!(stored.title.as_deref(), Some("Priya"));
+    assert_eq!(stored.icon.as_deref(), Some("👤"));
     assert_eq!(stored.endpoints, vec![endpoint_a, endpoint_b]);
 
     let missing = ConversationId::new();
     assert!(matches!(
-        storage.set_conversation_title(missing, "x").await,
+        storage.set_conversation_name(missing, "x", None).await,
         Err(StorageError::ConversationNotFound(id)) if id == missing
     ));
     assert!(matches!(
@@ -635,6 +636,7 @@ fn conversation(endpoints: Vec<EndpointId>) -> Conversation {
         },
         endpoints,
         title: None,
+        icon: None,
         introduced: false,
     }
 }
@@ -822,6 +824,7 @@ fn target(endpoint_id: EndpointId) -> Target {
         connector_id: ConnectorId("telegram".into()),
         address: wuphf_model::ChatAddress::new("-100", Some("7".into())),
         create_thread: None,
+        create_thread_icon: None,
     }
 }
 
@@ -1390,8 +1393,7 @@ fn chat_profile(connector: &str, chat_id: &str, seconds: Option<u32>) -> ChatPro
 fn listed(chat_id: &str, title: &str) -> ListedChat {
     ListedChat {
         chat_id: chat_id.into(),
-        title: title.into(),
-        kind: wuphf_model::DirectoryChatKind::Group,
+        name: wuphf_model::ChatName::titled(wuphf_model::ChatKind::Group, title),
     }
 }
 
@@ -1421,7 +1423,7 @@ async fn known_chats_follow_full_lists<S: ChatProfileStore>(storage: S) {
     let names = |chats: Vec<(ConnectorId, ListedChat)>| -> Vec<(String, String)> {
         chats
             .into_iter()
-            .map(|(connector, chat)| (connector.0, chat.title))
+            .map(|(connector, chat)| (connector.0, chat.name.title))
             .collect()
     };
 
@@ -1473,7 +1475,7 @@ async fn known_chats_follow_full_lists<S: ChatProfileStore>(storage: S) {
             .known_chat(&whatsapp, "3@g.us")
             .await
             .unwrap()
-            .map(|chat| chat.title),
+            .map(|chat| chat.name.title),
         Some("Gym".into())
     );
     assert_eq!(storage.known_chat(&telegram, "3@g.us").await.unwrap(), None);
@@ -1656,7 +1658,7 @@ async fn marking_a_conversation_introduced_keeps_the_rest<S: Storage>(storage: S
         .await
         .unwrap();
     storage
-        .set_conversation_title(conversation.id, "Priya")
+        .set_conversation_name(conversation.id, "Priya", None)
         .await
         .unwrap();
     storage
@@ -2191,6 +2193,53 @@ async fn thread_endpoints_list_a_chats_topics_once<S: Storage>(storage: S) {
     assert_eq!(
         found.into_iter().collect::<std::collections::HashSet<_>>(),
         std::collections::HashSet::from([a, b])
+    );
+}
+
+#[tokio::test]
+async fn memory_threaded_conversations_are_the_ones_with_a_topic() {
+    threaded_conversations_are_the_ones_with_a_topic(InMemoryStorage::default()).await;
+}
+
+#[tokio::test]
+async fn sqlite_threaded_conversations_are_the_ones_with_a_topic() {
+    threaded_conversations_are_the_ones_with_a_topic(temp_sqlite().await).await;
+}
+
+/// Plan 099: a conversation counts once however many topics it has; one
+/// whose endpoints are all whole chats does not count.
+async fn threaded_conversations_are_the_ones_with_a_topic<S: Storage>(storage: S) {
+    let (source, topic, second_topic, plain) = (
+        EndpointId::new(),
+        EndpointId::new(),
+        EndpointId::new(),
+        EndpointId::new(),
+    );
+    for (chat, thread, endpoint_id) in [
+        ("1@g.us", None, source),
+        ("-100", Some("7"), topic),
+        ("-200", Some("3"), second_topic),
+        ("2@g.us", None, plain),
+    ] {
+        storage
+            .put_alias(Alias {
+                connector_id: ConnectorId("c".into()),
+                address: ChatAddress::new(chat, thread.map(str::to_owned)),
+                endpoint_id,
+                is_canonical: true,
+            })
+            .await
+            .unwrap();
+    }
+    let threaded = conversation(vec![source, topic, second_topic]);
+    let mut unthreaded = conversation(vec![plain]);
+    unthreaded.source.address = ChatAddress::new("other-chat", None);
+    storage.put_conversation(threaded.clone()).await.unwrap();
+    storage.put_conversation(unthreaded).await.unwrap();
+
+    assert_eq!(
+        storage.threaded_conversations().await.unwrap(),
+        vec![threaded.id]
     );
 }
 

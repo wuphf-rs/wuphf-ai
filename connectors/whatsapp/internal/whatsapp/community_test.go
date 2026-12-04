@@ -33,7 +33,7 @@ func TestAGroupInACommunityIsTitledAndReportedUnderIt(t *testing.T) {
 		{loner, "[G] Book club", ""},
 		{parent, "[G] Neighbours", ""},
 	} {
-		if got := groupTitle(tc.group, names); got != tc.title {
+		if got := shown(groupName(tc.group, names)); got != tc.title {
 			t.Errorf("%s: title %q, want %q", tc.group.Name, got, tc.title)
 		}
 		got := groupCommunity(tc.group, names)
@@ -42,7 +42,7 @@ func TestAGroupInACommunityIsTitledAndReportedUnderIt(t *testing.T) {
 		}
 	}
 	// A community whose name is unknown leaves the group's own.
-	if got := groupTitle(member, func(types.JID) string { return "" }); got != "[G] Garden" {
+	if got := shown(groupName(member, func(types.JID) string { return "" })); got != "[G] Garden" {
 		t.Errorf("unknown community: %q", got)
 	}
 }
@@ -61,7 +61,7 @@ func TestALinkOrUnlinkReportsTheCommunityAndTheNewTitle(t *testing.T) {
 	}
 	update := nextChatUpdate(t, inputs).GetUpdates()[0]
 	if update.GetCommunity().GetChatId() != "9@g.us" || update.GetCommunity().GetTitle() != "Neighbours" ||
-		update.GetTitle() != "[G] Neighbours › Garden" {
+		shown(update.GetName()) != "[G] Neighbours › Garden" {
 		t.Fatalf("link: %v", update)
 	}
 	if len(namer.forgotten) != 1 {
@@ -74,7 +74,7 @@ func TestALinkOrUnlinkReportsTheCommunityAndTheNewTitle(t *testing.T) {
 		t.Fatal(err)
 	}
 	update = nextChatUpdate(t, inputs).GetUpdates()[0]
-	if update.Community == nil || update.GetCommunity().GetChatId() != "" || update.GetTitle() != "[G] Garden" {
+	if update.Community == nil || update.GetCommunity().GetChatId() != "" || shown(update.GetName()) != "[G] Garden" {
 		t.Fatalf("unlink: %v", update)
 	}
 
@@ -102,13 +102,13 @@ func TestTheSnapshotAndFirstSightingNameTheCommunity(t *testing.T) {
 			found = update
 		}
 	}
-	if found.GetCommunity().GetChatId() != "9@g.us" || found.GetTitle() != "[G] Neighbours › Garden" {
+	if found.GetCommunity().GetChatId() != "9@g.us" || shown(found.GetName()) != "[G] Neighbours › Garden" {
 		t.Fatalf("snapshot: %v", found)
 	}
 
 	groups := fakeGroups{"9@g.us": parent, "1@g.us": member}
 	p := profiler(fakePictures{}, fetchBytes(nil, nil), &uploadingBroker{}, groups)
-	sighting := p.firstSighting(context.Background(), member.JID, "1@g.us", "[G] Neighbours › Garden")
+	sighting := p.firstSighting(context.Background(), member.JID, "1@g.us", groupName(member, groupNames([]*types.GroupInfo{member})))
 	if sighting.GetCommunity().GetChatId() != "9@g.us" || sighting.GetCommunity().GetTitle() != "Neighbours" {
 		t.Fatalf("first sighting: %v", sighting)
 	}

@@ -95,6 +95,7 @@ where
             connector_id: outbound.connector_id.clone(),
             address,
             create_thread: None,
+            create_thread_icon: None,
         };
         let disappearing = target_disappearing(&*self.storage, routing, &target).await?;
         let direct = Dispatch::new(
@@ -135,7 +136,7 @@ where
         let source = SourceAddress {
             connector_id: connector_id.clone(),
             address: address.clone(),
-            chat_title: None,
+            chat_name: None,
         };
         if let Some(endpoint) = self.resolve_origin(routing, &source).await? {
             return Ok(endpoint);
@@ -169,6 +170,7 @@ where
                 },
                 endpoints: vec![endpoint.id],
                 title: None,
+                icon: None,
                 introduced: false,
             })
             .await?;

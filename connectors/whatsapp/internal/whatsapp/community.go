@@ -21,17 +21,25 @@ func communityName(community, group string) string {
 	return community + communitySeparator + group
 }
 
-// groupTitle is a group's display title: "[G] Group", or "[G] Community ›
-// Group" for a group in a community. A community itself is "[G] Community".
-func groupTitle(info *types.GroupInfo, name groupNamer) string {
+// groupName is a group's name as parts (plan 099): its subject, and the
+// community it belongs to; a community itself is of the community kind. Nil
+// when the group could not be read or has no subject.
+func groupName(info *types.GroupInfo, name groupNamer) *wuphfpb.ChatName {
 	if info == nil {
-		return ""
+		return nil
 	}
-	community := ""
+	kind := wuphfpb.ChatKind_CHAT_KIND_GROUP
+	if info.IsParent {
+		kind = wuphfpb.ChatKind_CHAT_KIND_COMMUNITY
+	}
+	group := titledName(kind, info.Name)
+	if group == nil {
+		return nil
+	}
 	if parent := parentOf(info); !parent.IsEmpty() {
-		community = name(parent)
+		group.Community = name(parent)
 	}
-	return tagged("G", communityName(community, info.Name))
+	return group
 }
 
 // groupCommunity is the community a group belongs to, as the core is told

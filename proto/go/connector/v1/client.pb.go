@@ -168,6 +168,8 @@ const (
 	ChatKind_CHAT_KIND_CHANNEL     ChatKind = 3
 	// A chat grouping others (a WhatsApp community, plan 085).
 	ChatKind_CHAT_KIND_COMMUNITY ChatKind = 4
+	// The account's story feed (WhatsApp status@broadcast, plan 094).
+	ChatKind_CHAT_KIND_STATUS ChatKind = 5
 )
 
 // Enum value maps for ChatKind.
@@ -178,6 +180,7 @@ var (
 		2: "CHAT_KIND_GROUP",
 		3: "CHAT_KIND_CHANNEL",
 		4: "CHAT_KIND_COMMUNITY",
+		5: "CHAT_KIND_STATUS",
 	}
 	ChatKind_value = map[string]int32{
 		"CHAT_KIND_UNSPECIFIED": 0,
@@ -185,6 +188,7 @@ var (
 		"CHAT_KIND_GROUP":       2,
 		"CHAT_KIND_CHANNEL":     3,
 		"CHAT_KIND_COMMUNITY":   4,
+		"CHAT_KIND_STATUS":      5,
 	}
 )
 
@@ -382,7 +386,7 @@ func (x ParticipantChange_Kind) Number() protoreflect.EnumNumber {
 
 // Deprecated: Use ParticipantChange_Kind.Descriptor instead.
 func (ParticipantChange_Kind) EnumDescriptor() ([]byte, []int) {
-	return file_client_proto_rawDescGZIP(), []int{6, 0}
+	return file_client_proto_rawDescGZIP(), []int{7, 0}
 }
 
 // Raw origin coordinates for an inbound message. The connector id is taken from
@@ -392,7 +396,6 @@ type MessageCreateEvent struct {
 	state                    protoimpl.MessageState `protogen:"open.v1"`
 	ChatId                   string                 `protobuf:"bytes,1,opt,name=chat_id,json=chatId,proto3" json:"chat_id,omitempty"`
 	ThreadId                 *string                `protobuf:"bytes,2,opt,name=thread_id,json=threadId,proto3,oneof" json:"thread_id,omitempty"`
-	ChatTitle                *string                `protobuf:"bytes,3,opt,name=chat_title,json=chatTitle,proto3,oneof" json:"chat_title,omitempty"`
 	PlatformMessageId        string                 `protobuf:"bytes,4,opt,name=platform_message_id,json=platformMessageId,proto3" json:"platform_message_id,omitempty"`
 	Sender                   string                 `protobuf:"bytes,5,opt,name=sender,proto3" json:"sender,omitempty"`
 	Participant              *string                `protobuf:"bytes,6,opt,name=participant,proto3,oneof" json:"participant,omitempty"`
@@ -422,7 +425,10 @@ type MessageCreateEvent struct {
 	// The message is a whole sticker pack (plan 090): its attachments are the
 	// pack's stickers, in order, and its text says what a target that cannot
 	// send packs shows instead.
-	StickerPack   *StickerPack `protobuf:"bytes,16,opt,name=sticker_pack,json=stickerPack,proto3,oneof" json:"sticker_pack,omitempty"`
+	StickerPack *StickerPack `protobuf:"bytes,16,opt,name=sticker_pack,json=stickerPack,proto3,oneof" json:"sticker_pack,omitempty"`
+	// The chat's name as parts (plan 099): the core renders the mirror
+	// topic's name from it. Absent when the connector cannot name the chat.
+	ChatName      *ChatName `protobuf:"bytes,17,opt,name=chat_name,json=chatName,proto3,oneof" json:"chat_name,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -467,13 +473,6 @@ func (x *MessageCreateEvent) GetChatId() string {
 func (x *MessageCreateEvent) GetThreadId() string {
 	if x != nil && x.ThreadId != nil {
 		return *x.ThreadId
-	}
-	return ""
-}
-
-func (x *MessageCreateEvent) GetChatTitle() string {
-	if x != nil && x.ChatTitle != nil {
-		return *x.ChatTitle
 	}
 	return ""
 }
@@ -569,16 +568,133 @@ func (x *MessageCreateEvent) GetStickerPack() *StickerPack {
 	return nil
 }
 
+func (x *MessageCreateEvent) GetChatName() *ChatName {
+	if x != nil {
+		return x.ChatName
+	}
+	return nil
+}
+
+// A chat's name as parts (plan 099). The connector reports what the platform
+// knows; the core renders the topic name from it with the owner's templates
+// (`[topics.names]`), so no connector tags or decorates a name.
+type ChatName struct {
+	state protoimpl.MessageState `protogen:"open.v1"`
+	Kind  ChatKind               `protobuf:"varint,1,opt,name=kind,proto3,enum=wuphf.connector.v1.ChatKind" json:"kind,omitempty"`
+	// The chat's own name: a group's subject, a channel's name, an Instagram
+	// thread's title. Empty for a WhatsApp direct chat (the person parts name
+	// it).
+	Title string `protobuf:"bytes,2,opt,name=title,proto3" json:"title,omitempty"`
+	// A direct chat's person, each empty when unknown: the address-book name,
+	// the name they set themselves, their business name.
+	Saved    string `protobuf:"bytes,3,opt,name=saved,proto3" json:"saved,omitempty"`
+	Push     string `protobuf:"bytes,4,opt,name=push,proto3" json:"push,omitempty"`
+	Business string `protobuf:"bytes,5,opt,name=business,proto3" json:"business,omitempty"`
+	// Their phone number, digits only; when no number is known, the id
+	// WhatsApp shows instead (an unmapped LID's user part).
+	Number string `protobuf:"bytes,6,opt,name=number,proto3" json:"number,omitempty"`
+	// Their handle (Instagram).
+	Username string `protobuf:"bytes,7,opt,name=username,proto3" json:"username,omitempty"`
+	// The plain name of the community a group belongs to (as
+	// ChatCommunity.title), carried here so a chat's first message already
+	// names its topic right.
+	Community     string `protobuf:"bytes,8,opt,name=community,proto3" json:"community,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *ChatName) Reset() {
+	*x = ChatName{}
+	mi := &file_client_proto_msgTypes[1]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *ChatName) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*ChatName) ProtoMessage() {}
+
+func (x *ChatName) ProtoReflect() protoreflect.Message {
+	mi := &file_client_proto_msgTypes[1]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use ChatName.ProtoReflect.Descriptor instead.
+func (*ChatName) Descriptor() ([]byte, []int) {
+	return file_client_proto_rawDescGZIP(), []int{1}
+}
+
+func (x *ChatName) GetKind() ChatKind {
+	if x != nil {
+		return x.Kind
+	}
+	return ChatKind_CHAT_KIND_UNSPECIFIED
+}
+
+func (x *ChatName) GetTitle() string {
+	if x != nil {
+		return x.Title
+	}
+	return ""
+}
+
+func (x *ChatName) GetSaved() string {
+	if x != nil {
+		return x.Saved
+	}
+	return ""
+}
+
+func (x *ChatName) GetPush() string {
+	if x != nil {
+		return x.Push
+	}
+	return ""
+}
+
+func (x *ChatName) GetBusiness() string {
+	if x != nil {
+		return x.Business
+	}
+	return ""
+}
+
+func (x *ChatName) GetNumber() string {
+	if x != nil {
+		return x.Number
+	}
+	return ""
+}
+
+func (x *ChatName) GetUsername() string {
+	if x != nil {
+		return x.Username
+	}
+	return ""
+}
+
+func (x *ChatName) GetCommunity() string {
+	if x != nil {
+		return x.Community
+	}
+	return ""
+}
+
 // One chat's properties as the platform reported them. An absent field was not
 // reported and leaves what the core knows unchanged.
 type ChatUpdate struct {
 	state        protoimpl.MessageState `protogen:"open.v1"`
 	ChatId       string                 `protobuf:"bytes,1,opt,name=chat_id,json=chatId,proto3" json:"chat_id,omitempty"`
 	Disappearing *DisappearingTimer     `protobuf:"bytes,2,opt,name=disappearing,proto3,oneof" json:"disappearing,omitempty"`
-	// The chat's display title, exactly as the connector sends it in
-	// MessageCreateEvent.chat_title (tags included). A change renames the
-	// mirror thread; it never becomes a note.
-	Title *string `protobuf:"bytes,3,opt,name=title,proto3,oneof" json:"title,omitempty"`
 	// The group description / chat about text. Empty means cleared.
 	Description *string     `protobuf:"bytes,4,opt,name=description,proto3,oneof" json:"description,omitempty"`
 	Avatar      *ChatAvatar `protobuf:"bytes,5,opt,name=avatar,proto3,oneof" json:"avatar,omitempty"`
@@ -606,14 +722,17 @@ type ChatUpdate struct {
 	// The person behind this direct chat changed their phone number (plan
 	// 092), reported on the chat's new canonical id after the
 	// IdentityMigrated that moves it. Never part of a snapshot.
-	NumberChange  *NumberChange `protobuf:"bytes,15,opt,name=number_change,json=numberChange,proto3,oneof" json:"number_change,omitempty"`
+	NumberChange *NumberChange `protobuf:"bytes,15,opt,name=number_change,json=numberChange,proto3,oneof" json:"number_change,omitempty"`
+	// The chat's name as parts, as MessageCreateEvent.chat_name (plan 099). A
+	// change renames the mirror thread; it never becomes a note.
+	Name          *ChatName `protobuf:"bytes,16,opt,name=name,proto3,oneof" json:"name,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
 
 func (x *ChatUpdate) Reset() {
 	*x = ChatUpdate{}
-	mi := &file_client_proto_msgTypes[1]
+	mi := &file_client_proto_msgTypes[2]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -625,7 +744,7 @@ func (x *ChatUpdate) String() string {
 func (*ChatUpdate) ProtoMessage() {}
 
 func (x *ChatUpdate) ProtoReflect() protoreflect.Message {
-	mi := &file_client_proto_msgTypes[1]
+	mi := &file_client_proto_msgTypes[2]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -638,7 +757,7 @@ func (x *ChatUpdate) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ChatUpdate.ProtoReflect.Descriptor instead.
 func (*ChatUpdate) Descriptor() ([]byte, []int) {
-	return file_client_proto_rawDescGZIP(), []int{1}
+	return file_client_proto_rawDescGZIP(), []int{2}
 }
 
 func (x *ChatUpdate) GetChatId() string {
@@ -653,13 +772,6 @@ func (x *ChatUpdate) GetDisappearing() *DisappearingTimer {
 		return x.Disappearing
 	}
 	return nil
-}
-
-func (x *ChatUpdate) GetTitle() string {
-	if x != nil && x.Title != nil {
-		return *x.Title
-	}
-	return ""
 }
 
 func (x *ChatUpdate) GetDescription() string {
@@ -746,6 +858,13 @@ func (x *ChatUpdate) GetNumberChange() *NumberChange {
 	return nil
 }
 
+func (x *ChatUpdate) GetName() *ChatName {
+	if x != nil {
+		return x.Name
+	}
+	return nil
+}
+
 // Old and new phone numbers, digits only (E.164 without the `+`).
 type NumberChange struct {
 	state         protoimpl.MessageState `protogen:"open.v1"`
@@ -757,7 +876,7 @@ type NumberChange struct {
 
 func (x *NumberChange) Reset() {
 	*x = NumberChange{}
-	mi := &file_client_proto_msgTypes[2]
+	mi := &file_client_proto_msgTypes[3]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -769,7 +888,7 @@ func (x *NumberChange) String() string {
 func (*NumberChange) ProtoMessage() {}
 
 func (x *NumberChange) ProtoReflect() protoreflect.Message {
-	mi := &file_client_proto_msgTypes[2]
+	mi := &file_client_proto_msgTypes[3]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -782,7 +901,7 @@ func (x *NumberChange) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use NumberChange.ProtoReflect.Descriptor instead.
 func (*NumberChange) Descriptor() ([]byte, []int) {
-	return file_client_proto_rawDescGZIP(), []int{2}
+	return file_client_proto_rawDescGZIP(), []int{3}
 }
 
 func (x *NumberChange) GetOldNumber() string {
@@ -831,7 +950,7 @@ type ChatPosting struct {
 
 func (x *ChatPosting) Reset() {
 	*x = ChatPosting{}
-	mi := &file_client_proto_msgTypes[3]
+	mi := &file_client_proto_msgTypes[4]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -843,7 +962,7 @@ func (x *ChatPosting) String() string {
 func (*ChatPosting) ProtoMessage() {}
 
 func (x *ChatPosting) ProtoReflect() protoreflect.Message {
-	mi := &file_client_proto_msgTypes[3]
+	mi := &file_client_proto_msgTypes[4]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -856,7 +975,7 @@ func (x *ChatPosting) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ChatPosting.ProtoReflect.Descriptor instead.
 func (*ChatPosting) Descriptor() ([]byte, []int) {
-	return file_client_proto_rawDescGZIP(), []int{3}
+	return file_client_proto_rawDescGZIP(), []int{4}
 }
 
 func (x *ChatPosting) GetMessages() bool {
@@ -921,7 +1040,7 @@ type ChatCommunity struct {
 
 func (x *ChatCommunity) Reset() {
 	*x = ChatCommunity{}
-	mi := &file_client_proto_msgTypes[4]
+	mi := &file_client_proto_msgTypes[5]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -933,7 +1052,7 @@ func (x *ChatCommunity) String() string {
 func (*ChatCommunity) ProtoMessage() {}
 
 func (x *ChatCommunity) ProtoReflect() protoreflect.Message {
-	mi := &file_client_proto_msgTypes[4]
+	mi := &file_client_proto_msgTypes[5]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -946,7 +1065,7 @@ func (x *ChatCommunity) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ChatCommunity.ProtoReflect.Descriptor instead.
 func (*ChatCommunity) Descriptor() ([]byte, []int) {
-	return file_client_proto_rawDescGZIP(), []int{4}
+	return file_client_proto_rawDescGZIP(), []int{5}
 }
 
 func (x *ChatCommunity) GetChatId() string {
@@ -976,7 +1095,7 @@ type ChatAvatar struct {
 
 func (x *ChatAvatar) Reset() {
 	*x = ChatAvatar{}
-	mi := &file_client_proto_msgTypes[5]
+	mi := &file_client_proto_msgTypes[6]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -988,7 +1107,7 @@ func (x *ChatAvatar) String() string {
 func (*ChatAvatar) ProtoMessage() {}
 
 func (x *ChatAvatar) ProtoReflect() protoreflect.Message {
-	mi := &file_client_proto_msgTypes[5]
+	mi := &file_client_proto_msgTypes[6]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1001,7 +1120,7 @@ func (x *ChatAvatar) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ChatAvatar.ProtoReflect.Descriptor instead.
 func (*ChatAvatar) Descriptor() ([]byte, []int) {
-	return file_client_proto_rawDescGZIP(), []int{5}
+	return file_client_proto_rawDescGZIP(), []int{6}
 }
 
 func (x *ChatAvatar) GetId() string {
@@ -1039,7 +1158,7 @@ type ParticipantChange struct {
 
 func (x *ParticipantChange) Reset() {
 	*x = ParticipantChange{}
-	mi := &file_client_proto_msgTypes[6]
+	mi := &file_client_proto_msgTypes[7]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1051,7 +1170,7 @@ func (x *ParticipantChange) String() string {
 func (*ParticipantChange) ProtoMessage() {}
 
 func (x *ParticipantChange) ProtoReflect() protoreflect.Message {
-	mi := &file_client_proto_msgTypes[6]
+	mi := &file_client_proto_msgTypes[7]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1064,7 +1183,7 @@ func (x *ParticipantChange) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ParticipantChange.ProtoReflect.Descriptor instead.
 func (*ParticipantChange) Descriptor() ([]byte, []int) {
-	return file_client_proto_rawDescGZIP(), []int{6}
+	return file_client_proto_rawDescGZIP(), []int{7}
 }
 
 func (x *ParticipantChange) GetKind() ParticipantChange_Kind {
@@ -1118,7 +1237,7 @@ type ChatUpdateEvent struct {
 
 func (x *ChatUpdateEvent) Reset() {
 	*x = ChatUpdateEvent{}
-	mi := &file_client_proto_msgTypes[7]
+	mi := &file_client_proto_msgTypes[8]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1130,7 +1249,7 @@ func (x *ChatUpdateEvent) String() string {
 func (*ChatUpdateEvent) ProtoMessage() {}
 
 func (x *ChatUpdateEvent) ProtoReflect() protoreflect.Message {
-	mi := &file_client_proto_msgTypes[7]
+	mi := &file_client_proto_msgTypes[8]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1143,7 +1262,7 @@ func (x *ChatUpdateEvent) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ChatUpdateEvent.ProtoReflect.Descriptor instead.
 func (*ChatUpdateEvent) Descriptor() ([]byte, []int) {
-	return file_client_proto_rawDescGZIP(), []int{7}
+	return file_client_proto_rawDescGZIP(), []int{8}
 }
 
 func (x *ChatUpdateEvent) GetUpdates() []*ChatUpdate {
@@ -1177,7 +1296,7 @@ type MessageEditEvent struct {
 
 func (x *MessageEditEvent) Reset() {
 	*x = MessageEditEvent{}
-	mi := &file_client_proto_msgTypes[8]
+	mi := &file_client_proto_msgTypes[9]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1189,7 +1308,7 @@ func (x *MessageEditEvent) String() string {
 func (*MessageEditEvent) ProtoMessage() {}
 
 func (x *MessageEditEvent) ProtoReflect() protoreflect.Message {
-	mi := &file_client_proto_msgTypes[8]
+	mi := &file_client_proto_msgTypes[9]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1202,7 +1321,7 @@ func (x *MessageEditEvent) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use MessageEditEvent.ProtoReflect.Descriptor instead.
 func (*MessageEditEvent) Descriptor() ([]byte, []int) {
-	return file_client_proto_rawDescGZIP(), []int{8}
+	return file_client_proto_rawDescGZIP(), []int{9}
 }
 
 func (x *MessageEditEvent) GetChatId() string {
@@ -1254,7 +1373,7 @@ type MessageDeleteEvent struct {
 
 func (x *MessageDeleteEvent) Reset() {
 	*x = MessageDeleteEvent{}
-	mi := &file_client_proto_msgTypes[9]
+	mi := &file_client_proto_msgTypes[10]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1266,7 +1385,7 @@ func (x *MessageDeleteEvent) String() string {
 func (*MessageDeleteEvent) ProtoMessage() {}
 
 func (x *MessageDeleteEvent) ProtoReflect() protoreflect.Message {
-	mi := &file_client_proto_msgTypes[9]
+	mi := &file_client_proto_msgTypes[10]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1279,7 +1398,7 @@ func (x *MessageDeleteEvent) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use MessageDeleteEvent.ProtoReflect.Descriptor instead.
 func (*MessageDeleteEvent) Descriptor() ([]byte, []int) {
-	return file_client_proto_rawDescGZIP(), []int{9}
+	return file_client_proto_rawDescGZIP(), []int{10}
 }
 
 func (x *MessageDeleteEvent) GetChatId() string {
@@ -1317,7 +1436,7 @@ type IdentityMigrated struct {
 
 func (x *IdentityMigrated) Reset() {
 	*x = IdentityMigrated{}
-	mi := &file_client_proto_msgTypes[10]
+	mi := &file_client_proto_msgTypes[11]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1329,7 +1448,7 @@ func (x *IdentityMigrated) String() string {
 func (*IdentityMigrated) ProtoMessage() {}
 
 func (x *IdentityMigrated) ProtoReflect() protoreflect.Message {
-	mi := &file_client_proto_msgTypes[10]
+	mi := &file_client_proto_msgTypes[11]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1342,7 +1461,7 @@ func (x *IdentityMigrated) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use IdentityMigrated.ProtoReflect.Descriptor instead.
 func (*IdentityMigrated) Descriptor() ([]byte, []int) {
-	return file_client_proto_rawDescGZIP(), []int{10}
+	return file_client_proto_rawDescGZIP(), []int{11}
 }
 
 func (x *IdentityMigrated) GetOldChatId() string {
@@ -1394,7 +1513,7 @@ type Acknowledgement struct {
 
 func (x *Acknowledgement) Reset() {
 	*x = Acknowledgement{}
-	mi := &file_client_proto_msgTypes[11]
+	mi := &file_client_proto_msgTypes[12]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1406,7 +1525,7 @@ func (x *Acknowledgement) String() string {
 func (*Acknowledgement) ProtoMessage() {}
 
 func (x *Acknowledgement) ProtoReflect() protoreflect.Message {
-	mi := &file_client_proto_msgTypes[11]
+	mi := &file_client_proto_msgTypes[12]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1419,7 +1538,7 @@ func (x *Acknowledgement) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use Acknowledgement.ProtoReflect.Descriptor instead.
 func (*Acknowledgement) Descriptor() ([]byte, []int) {
-	return file_client_proto_rawDescGZIP(), []int{11}
+	return file_client_proto_rawDescGZIP(), []int{12}
 }
 
 func (x *Acknowledgement) GetDispatchId() string {
@@ -1471,7 +1590,7 @@ type DispatchFailed struct {
 
 func (x *DispatchFailed) Reset() {
 	*x = DispatchFailed{}
-	mi := &file_client_proto_msgTypes[12]
+	mi := &file_client_proto_msgTypes[13]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1483,7 +1602,7 @@ func (x *DispatchFailed) String() string {
 func (*DispatchFailed) ProtoMessage() {}
 
 func (x *DispatchFailed) ProtoReflect() protoreflect.Message {
-	mi := &file_client_proto_msgTypes[12]
+	mi := &file_client_proto_msgTypes[13]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1496,7 +1615,7 @@ func (x *DispatchFailed) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use DispatchFailed.ProtoReflect.Descriptor instead.
 func (*DispatchFailed) Descriptor() ([]byte, []int) {
-	return file_client_proto_rawDescGZIP(), []int{12}
+	return file_client_proto_rawDescGZIP(), []int{13}
 }
 
 func (x *DispatchFailed) GetDispatchId() string {
@@ -1536,7 +1655,7 @@ type ReactionEvent struct {
 
 func (x *ReactionEvent) Reset() {
 	*x = ReactionEvent{}
-	mi := &file_client_proto_msgTypes[13]
+	mi := &file_client_proto_msgTypes[14]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1548,7 +1667,7 @@ func (x *ReactionEvent) String() string {
 func (*ReactionEvent) ProtoMessage() {}
 
 func (x *ReactionEvent) ProtoReflect() protoreflect.Message {
-	mi := &file_client_proto_msgTypes[13]
+	mi := &file_client_proto_msgTypes[14]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1561,7 +1680,7 @@ func (x *ReactionEvent) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ReactionEvent.ProtoReflect.Descriptor instead.
 func (*ReactionEvent) Descriptor() ([]byte, []int) {
-	return file_client_proto_rawDescGZIP(), []int{13}
+	return file_client_proto_rawDescGZIP(), []int{14}
 }
 
 func (x *ReactionEvent) GetChatId() string {
@@ -1632,7 +1751,7 @@ type ReactionsEvent struct {
 
 func (x *ReactionsEvent) Reset() {
 	*x = ReactionsEvent{}
-	mi := &file_client_proto_msgTypes[14]
+	mi := &file_client_proto_msgTypes[15]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1644,7 +1763,7 @@ func (x *ReactionsEvent) String() string {
 func (*ReactionsEvent) ProtoMessage() {}
 
 func (x *ReactionsEvent) ProtoReflect() protoreflect.Message {
-	mi := &file_client_proto_msgTypes[14]
+	mi := &file_client_proto_msgTypes[15]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1657,7 +1776,7 @@ func (x *ReactionsEvent) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ReactionsEvent.ProtoReflect.Descriptor instead.
 func (*ReactionsEvent) Descriptor() ([]byte, []int) {
-	return file_client_proto_rawDescGZIP(), []int{14}
+	return file_client_proto_rawDescGZIP(), []int{15}
 }
 
 func (x *ReactionsEvent) GetChatId() string {
@@ -1704,7 +1823,7 @@ type ReactionSummaryEvent struct {
 
 func (x *ReactionSummaryEvent) Reset() {
 	*x = ReactionSummaryEvent{}
-	mi := &file_client_proto_msgTypes[15]
+	mi := &file_client_proto_msgTypes[16]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1716,7 +1835,7 @@ func (x *ReactionSummaryEvent) String() string {
 func (*ReactionSummaryEvent) ProtoMessage() {}
 
 func (x *ReactionSummaryEvent) ProtoReflect() protoreflect.Message {
-	mi := &file_client_proto_msgTypes[15]
+	mi := &file_client_proto_msgTypes[16]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1729,7 +1848,7 @@ func (x *ReactionSummaryEvent) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ReactionSummaryEvent.ProtoReflect.Descriptor instead.
 func (*ReactionSummaryEvent) Descriptor() ([]byte, []int) {
-	return file_client_proto_rawDescGZIP(), []int{15}
+	return file_client_proto_rawDescGZIP(), []int{16}
 }
 
 func (x *ReactionSummaryEvent) GetChatId() string {
@@ -1764,7 +1883,7 @@ type ReactionCount struct {
 
 func (x *ReactionCount) Reset() {
 	*x = ReactionCount{}
-	mi := &file_client_proto_msgTypes[16]
+	mi := &file_client_proto_msgTypes[17]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1776,7 +1895,7 @@ func (x *ReactionCount) String() string {
 func (*ReactionCount) ProtoMessage() {}
 
 func (x *ReactionCount) ProtoReflect() protoreflect.Message {
-	mi := &file_client_proto_msgTypes[16]
+	mi := &file_client_proto_msgTypes[17]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1789,7 +1908,7 @@ func (x *ReactionCount) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ReactionCount.ProtoReflect.Descriptor instead.
 func (*ReactionCount) Descriptor() ([]byte, []int) {
-	return file_client_proto_rawDescGZIP(), []int{16}
+	return file_client_proto_rawDescGZIP(), []int{17}
 }
 
 func (x *ReactionCount) GetEmoji() string {
@@ -1818,7 +1937,7 @@ type ReactorReaction struct {
 
 func (x *ReactorReaction) Reset() {
 	*x = ReactorReaction{}
-	mi := &file_client_proto_msgTypes[17]
+	mi := &file_client_proto_msgTypes[18]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1830,7 +1949,7 @@ func (x *ReactorReaction) String() string {
 func (*ReactorReaction) ProtoMessage() {}
 
 func (x *ReactorReaction) ProtoReflect() protoreflect.Message {
-	mi := &file_client_proto_msgTypes[17]
+	mi := &file_client_proto_msgTypes[18]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1843,7 +1962,7 @@ func (x *ReactorReaction) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ReactorReaction.ProtoReflect.Descriptor instead.
 func (*ReactorReaction) Descriptor() ([]byte, []int) {
-	return file_client_proto_rawDescGZIP(), []int{17}
+	return file_client_proto_rawDescGZIP(), []int{18}
 }
 
 func (x *ReactorReaction) GetSender() string {
@@ -1890,7 +2009,7 @@ type ReceiptEvent struct {
 
 func (x *ReceiptEvent) Reset() {
 	*x = ReceiptEvent{}
-	mi := &file_client_proto_msgTypes[18]
+	mi := &file_client_proto_msgTypes[19]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1902,7 +2021,7 @@ func (x *ReceiptEvent) String() string {
 func (*ReceiptEvent) ProtoMessage() {}
 
 func (x *ReceiptEvent) ProtoReflect() protoreflect.Message {
-	mi := &file_client_proto_msgTypes[18]
+	mi := &file_client_proto_msgTypes[19]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1915,7 +2034,7 @@ func (x *ReceiptEvent) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ReceiptEvent.ProtoReflect.Descriptor instead.
 func (*ReceiptEvent) Descriptor() ([]byte, []int) {
-	return file_client_proto_rawDescGZIP(), []int{18}
+	return file_client_proto_rawDescGZIP(), []int{19}
 }
 
 func (x *ReceiptEvent) GetChatId() string {
@@ -1983,7 +2102,7 @@ type OwnerNotice struct {
 
 func (x *OwnerNotice) Reset() {
 	*x = OwnerNotice{}
-	mi := &file_client_proto_msgTypes[19]
+	mi := &file_client_proto_msgTypes[20]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1995,7 +2114,7 @@ func (x *OwnerNotice) String() string {
 func (*OwnerNotice) ProtoMessage() {}
 
 func (x *OwnerNotice) ProtoReflect() protoreflect.Message {
-	mi := &file_client_proto_msgTypes[19]
+	mi := &file_client_proto_msgTypes[20]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -2008,7 +2127,7 @@ func (x *OwnerNotice) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use OwnerNotice.ProtoReflect.Descriptor instead.
 func (*OwnerNotice) Descriptor() ([]byte, []int) {
-	return file_client_proto_rawDescGZIP(), []int{19}
+	return file_client_proto_rawDescGZIP(), []int{20}
 }
 
 func (x *OwnerNotice) GetKind() NoticeKind {
@@ -2047,7 +2166,7 @@ type ReadRequestEvent struct {
 
 func (x *ReadRequestEvent) Reset() {
 	*x = ReadRequestEvent{}
-	mi := &file_client_proto_msgTypes[20]
+	mi := &file_client_proto_msgTypes[21]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -2059,7 +2178,7 @@ func (x *ReadRequestEvent) String() string {
 func (*ReadRequestEvent) ProtoMessage() {}
 
 func (x *ReadRequestEvent) ProtoReflect() protoreflect.Message {
-	mi := &file_client_proto_msgTypes[20]
+	mi := &file_client_proto_msgTypes[21]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -2072,7 +2191,7 @@ func (x *ReadRequestEvent) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ReadRequestEvent.ProtoReflect.Descriptor instead.
 func (*ReadRequestEvent) Descriptor() ([]byte, []int) {
-	return file_client_proto_rawDescGZIP(), []int{20}
+	return file_client_proto_rawDescGZIP(), []int{21}
 }
 
 func (x *ReadRequestEvent) GetChatId() string {
@@ -2121,7 +2240,7 @@ type ChatPresenceEvent struct {
 
 func (x *ChatPresenceEvent) Reset() {
 	*x = ChatPresenceEvent{}
-	mi := &file_client_proto_msgTypes[21]
+	mi := &file_client_proto_msgTypes[22]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -2133,7 +2252,7 @@ func (x *ChatPresenceEvent) String() string {
 func (*ChatPresenceEvent) ProtoMessage() {}
 
 func (x *ChatPresenceEvent) ProtoReflect() protoreflect.Message {
-	mi := &file_client_proto_msgTypes[21]
+	mi := &file_client_proto_msgTypes[22]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -2146,7 +2265,7 @@ func (x *ChatPresenceEvent) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ChatPresenceEvent.ProtoReflect.Descriptor instead.
 func (*ChatPresenceEvent) Descriptor() ([]byte, []int) {
-	return file_client_proto_rawDescGZIP(), []int{21}
+	return file_client_proto_rawDescGZIP(), []int{22}
 }
 
 func (x *ChatPresenceEvent) GetChatId() string {
@@ -2186,17 +2305,17 @@ func (x *ChatPresenceEvent) GetFromMe() bool {
 
 // One chat the connector's account can see, whether or not it is mirrored.
 type ListedChat struct {
-	state         protoimpl.MessageState `protogen:"open.v1"`
-	ChatId        string                 `protobuf:"bytes,1,opt,name=chat_id,json=chatId,proto3" json:"chat_id,omitempty"`
-	Title         string                 `protobuf:"bytes,2,opt,name=title,proto3" json:"title,omitempty"`
-	Kind          ChatKind               `protobuf:"varint,3,opt,name=kind,proto3,enum=wuphf.connector.v1.ChatKind" json:"kind,omitempty"`
+	state  protoimpl.MessageState `protogen:"open.v1"`
+	ChatId string                 `protobuf:"bytes,1,opt,name=chat_id,json=chatId,proto3" json:"chat_id,omitempty"`
+	// Its name as parts (plan 099); the core names it as its topic would be.
+	Name          *ChatName `protobuf:"bytes,4,opt,name=name,proto3" json:"name,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
 
 func (x *ListedChat) Reset() {
 	*x = ListedChat{}
-	mi := &file_client_proto_msgTypes[22]
+	mi := &file_client_proto_msgTypes[23]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -2208,7 +2327,7 @@ func (x *ListedChat) String() string {
 func (*ListedChat) ProtoMessage() {}
 
 func (x *ListedChat) ProtoReflect() protoreflect.Message {
-	mi := &file_client_proto_msgTypes[22]
+	mi := &file_client_proto_msgTypes[23]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -2221,7 +2340,7 @@ func (x *ListedChat) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ListedChat.ProtoReflect.Descriptor instead.
 func (*ListedChat) Descriptor() ([]byte, []int) {
-	return file_client_proto_rawDescGZIP(), []int{22}
+	return file_client_proto_rawDescGZIP(), []int{23}
 }
 
 func (x *ListedChat) GetChatId() string {
@@ -2231,18 +2350,118 @@ func (x *ListedChat) GetChatId() string {
 	return ""
 }
 
-func (x *ListedChat) GetTitle() string {
+func (x *ListedChat) GetName() *ChatName {
 	if x != nil {
-		return x.Title
+		return x.Name
+	}
+	return nil
+}
+
+// The answer to a DescribeChats (plan 099): the name of each chat asked
+// about that the connector could name. A chat left out keeps what the core
+// knows.
+type ChatNames struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	RequestId     string                 `protobuf:"bytes,1,opt,name=request_id,json=requestId,proto3" json:"request_id,omitempty"`
+	Chats         []*ChatNameEntry       `protobuf:"bytes,2,rep,name=chats,proto3" json:"chats,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *ChatNames) Reset() {
+	*x = ChatNames{}
+	mi := &file_client_proto_msgTypes[24]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *ChatNames) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*ChatNames) ProtoMessage() {}
+
+func (x *ChatNames) ProtoReflect() protoreflect.Message {
+	mi := &file_client_proto_msgTypes[24]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use ChatNames.ProtoReflect.Descriptor instead.
+func (*ChatNames) Descriptor() ([]byte, []int) {
+	return file_client_proto_rawDescGZIP(), []int{24}
+}
+
+func (x *ChatNames) GetRequestId() string {
+	if x != nil {
+		return x.RequestId
 	}
 	return ""
 }
 
-func (x *ListedChat) GetKind() ChatKind {
+func (x *ChatNames) GetChats() []*ChatNameEntry {
 	if x != nil {
-		return x.Kind
+		return x.Chats
 	}
-	return ChatKind_CHAT_KIND_UNSPECIFIED
+	return nil
+}
+
+type ChatNameEntry struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	ChatId        string                 `protobuf:"bytes,1,opt,name=chat_id,json=chatId,proto3" json:"chat_id,omitempty"`
+	Name          *ChatName              `protobuf:"bytes,2,opt,name=name,proto3" json:"name,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *ChatNameEntry) Reset() {
+	*x = ChatNameEntry{}
+	mi := &file_client_proto_msgTypes[25]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *ChatNameEntry) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*ChatNameEntry) ProtoMessage() {}
+
+func (x *ChatNameEntry) ProtoReflect() protoreflect.Message {
+	mi := &file_client_proto_msgTypes[25]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use ChatNameEntry.ProtoReflect.Descriptor instead.
+func (*ChatNameEntry) Descriptor() ([]byte, []int) {
+	return file_client_proto_rawDescGZIP(), []int{25}
+}
+
+func (x *ChatNameEntry) GetChatId() string {
+	if x != nil {
+		return x.ChatId
+	}
+	return ""
+}
+
+func (x *ChatNameEntry) GetName() *ChatName {
+	if x != nil {
+		return x.Name
+	}
+	return nil
 }
 
 // The chats the connector's account can see (plan 088), so the settings
@@ -2265,7 +2484,7 @@ type ChatListEvent struct {
 
 func (x *ChatListEvent) Reset() {
 	*x = ChatListEvent{}
-	mi := &file_client_proto_msgTypes[23]
+	mi := &file_client_proto_msgTypes[26]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -2277,7 +2496,7 @@ func (x *ChatListEvent) String() string {
 func (*ChatListEvent) ProtoMessage() {}
 
 func (x *ChatListEvent) ProtoReflect() protoreflect.Message {
-	mi := &file_client_proto_msgTypes[23]
+	mi := &file_client_proto_msgTypes[26]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -2290,7 +2509,7 @@ func (x *ChatListEvent) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ChatListEvent.ProtoReflect.Descriptor instead.
 func (*ChatListEvent) Descriptor() ([]byte, []int) {
-	return file_client_proto_rawDescGZIP(), []int{23}
+	return file_client_proto_rawDescGZIP(), []int{26}
 }
 
 func (x *ChatListEvent) GetChats() []*ListedChat {
@@ -2337,6 +2556,7 @@ type ClientFrame struct {
 	//	*ClientFrame_ReadRequest
 	//	*ClientFrame_ChatPresence
 	//	*ClientFrame_Call
+	//	*ClientFrame_ChatNames
 	Body          isClientFrame_Body `protobuf_oneof:"body"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
@@ -2344,7 +2564,7 @@ type ClientFrame struct {
 
 func (x *ClientFrame) Reset() {
 	*x = ClientFrame{}
-	mi := &file_client_proto_msgTypes[24]
+	mi := &file_client_proto_msgTypes[27]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -2356,7 +2576,7 @@ func (x *ClientFrame) String() string {
 func (*ClientFrame) ProtoMessage() {}
 
 func (x *ClientFrame) ProtoReflect() protoreflect.Message {
-	mi := &file_client_proto_msgTypes[24]
+	mi := &file_client_proto_msgTypes[27]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -2369,7 +2589,7 @@ func (x *ClientFrame) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ClientFrame.ProtoReflect.Descriptor instead.
 func (*ClientFrame) Descriptor() ([]byte, []int) {
-	return file_client_proto_rawDescGZIP(), []int{24}
+	return file_client_proto_rawDescGZIP(), []int{27}
 }
 
 func (x *ClientFrame) GetBody() isClientFrame_Body {
@@ -2550,6 +2770,15 @@ func (x *ClientFrame) GetCall() *CallEvent {
 	return nil
 }
 
+func (x *ClientFrame) GetChatNames() *ChatNames {
+	if x != nil {
+		if x, ok := x.Body.(*ClientFrame_ChatNames); ok {
+			return x.ChatNames
+		}
+	}
+	return nil
+}
+
 type isClientFrame_Body interface {
 	isClientFrame_Body()
 }
@@ -2630,6 +2859,10 @@ type ClientFrame_Call struct {
 	Call *CallEvent `protobuf:"bytes,19,opt,name=call,proto3,oneof"`
 }
 
+type ClientFrame_ChatNames struct {
+	ChatNames *ChatNames `protobuf:"bytes,20,opt,name=chat_names,json=chatNames,proto3,oneof"`
+}
+
 func (*ClientFrame_Registration) isClientFrame_Body() {}
 
 func (*ClientFrame_MessageCreate) isClientFrame_Body() {}
@@ -2668,6 +2901,8 @@ func (*ClientFrame_ChatPresence) isClientFrame_Body() {}
 
 func (*ClientFrame_Call) isClientFrame_Body() {}
 
+func (*ClientFrame_ChatNames) isClientFrame_Body() {}
+
 // An incoming call to the connector's account (plan 094). The core posts it
 // in the connector's Calls topic and edits the note as the call settles.
 type CallEvent struct {
@@ -2691,7 +2926,7 @@ type CallEvent struct {
 
 func (x *CallEvent) Reset() {
 	*x = CallEvent{}
-	mi := &file_client_proto_msgTypes[25]
+	mi := &file_client_proto_msgTypes[28]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -2703,7 +2938,7 @@ func (x *CallEvent) String() string {
 func (*CallEvent) ProtoMessage() {}
 
 func (x *CallEvent) ProtoReflect() protoreflect.Message {
-	mi := &file_client_proto_msgTypes[25]
+	mi := &file_client_proto_msgTypes[28]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -2716,7 +2951,7 @@ func (x *CallEvent) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use CallEvent.ProtoReflect.Descriptor instead.
 func (*CallEvent) Descriptor() ([]byte, []int) {
-	return file_client_proto_rawDescGZIP(), []int{25}
+	return file_client_proto_rawDescGZIP(), []int{28}
 }
 
 func (x *CallEvent) GetCallId() string {
@@ -2788,7 +3023,7 @@ type ProbeResult struct {
 
 func (x *ProbeResult) Reset() {
 	*x = ProbeResult{}
-	mi := &file_client_proto_msgTypes[26]
+	mi := &file_client_proto_msgTypes[29]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -2800,7 +3035,7 @@ func (x *ProbeResult) String() string {
 func (*ProbeResult) ProtoMessage() {}
 
 func (x *ProbeResult) ProtoReflect() protoreflect.Message {
-	mi := &file_client_proto_msgTypes[26]
+	mi := &file_client_proto_msgTypes[29]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -2813,7 +3048,7 @@ func (x *ProbeResult) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ProbeResult.ProtoReflect.Descriptor instead.
 func (*ProbeResult) Descriptor() ([]byte, []int) {
-	return file_client_proto_rawDescGZIP(), []int{26}
+	return file_client_proto_rawDescGZIP(), []int{29}
 }
 
 func (x *ProbeResult) GetRequestId() string {
@@ -2864,7 +3099,7 @@ type ChatFacts struct {
 
 func (x *ChatFacts) Reset() {
 	*x = ChatFacts{}
-	mi := &file_client_proto_msgTypes[27]
+	mi := &file_client_proto_msgTypes[30]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -2876,7 +3111,7 @@ func (x *ChatFacts) String() string {
 func (*ChatFacts) ProtoMessage() {}
 
 func (x *ChatFacts) ProtoReflect() protoreflect.Message {
-	mi := &file_client_proto_msgTypes[27]
+	mi := &file_client_proto_msgTypes[30]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -2889,7 +3124,7 @@ func (x *ChatFacts) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ChatFacts.ProtoReflect.Descriptor instead.
 func (*ChatFacts) Descriptor() ([]byte, []int) {
-	return file_client_proto_rawDescGZIP(), []int{27}
+	return file_client_proto_rawDescGZIP(), []int{30}
 }
 
 func (x *ChatFacts) GetChatId() string {
@@ -2968,7 +3203,7 @@ type CommandResult struct {
 
 func (x *CommandResult) Reset() {
 	*x = CommandResult{}
-	mi := &file_client_proto_msgTypes[28]
+	mi := &file_client_proto_msgTypes[31]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -2980,7 +3215,7 @@ func (x *CommandResult) String() string {
 func (*CommandResult) ProtoMessage() {}
 
 func (x *CommandResult) ProtoReflect() protoreflect.Message {
-	mi := &file_client_proto_msgTypes[28]
+	mi := &file_client_proto_msgTypes[31]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -2993,7 +3228,7 @@ func (x *CommandResult) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use CommandResult.ProtoReflect.Descriptor instead.
 func (*CommandResult) Descriptor() ([]byte, []int) {
-	return file_client_proto_rawDescGZIP(), []int{28}
+	return file_client_proto_rawDescGZIP(), []int{31}
 }
 
 func (x *CommandResult) GetRequestId() string {
@@ -3021,30 +3256,28 @@ var File_client_proto protoreflect.FileDescriptor
 
 const file_client_proto_rawDesc = "" +
 	"\n" +
-	"\fclient.proto\x12\x12wuphf.connector.v1\x1a\fcommon.proto\"\xa3\a\n" +
+	"\fclient.proto\x12\x12wuphf.connector.v1\x1a\fcommon.proto\"\xd0\a\n" +
 	"\x12MessageCreateEvent\x12\x17\n" +
 	"\achat_id\x18\x01 \x01(\tR\x06chatId\x12 \n" +
-	"\tthread_id\x18\x02 \x01(\tH\x00R\bthreadId\x88\x01\x01\x12\"\n" +
-	"\n" +
-	"chat_title\x18\x03 \x01(\tH\x01R\tchatTitle\x88\x01\x01\x12.\n" +
+	"\tthread_id\x18\x02 \x01(\tH\x00R\bthreadId\x88\x01\x01\x12.\n" +
 	"\x13platform_message_id\x18\x04 \x01(\tR\x11platformMessageId\x12\x16\n" +
 	"\x06sender\x18\x05 \x01(\tR\x06sender\x12%\n" +
-	"\vparticipant\x18\x06 \x01(\tH\x02R\vparticipant\x88\x01\x01\x12\x17\n" +
-	"\x04text\x18\a \x01(\tH\x03R\x04text\x88\x01\x01\x12@\n" +
+	"\vparticipant\x18\x06 \x01(\tH\x01R\vparticipant\x88\x01\x01\x12\x17\n" +
+	"\x04text\x18\a \x01(\tH\x02R\x04text\x88\x01\x01\x12@\n" +
 	"\vattachments\x18\b \x03(\v2\x1e.wuphf.connector.v1.AttachmentR\vattachments\x12C\n" +
-	"\x1creply_to_platform_message_id\x18\t \x01(\tH\x04R\x18replyToPlatformMessageId\x88\x01\x01\x12!\n" +
+	"\x1creply_to_platform_message_id\x18\t \x01(\tH\x03R\x18replyToPlatformMessageId\x88\x01\x01\x12!\n" +
 	"\ftimestamp_ms\x18\n" +
 	" \x01(\x03R\vtimestampMs\x12$\n" +
-	"\vsender_name\x18\v \x01(\tH\x05R\n" +
+	"\vsender_name\x18\v \x01(\tH\x04R\n" +
 	"senderName\x88\x01\x01\x12N\n" +
-	"\fdisappearing\x18\f \x01(\v2%.wuphf.connector.v1.DisappearingTimerH\x06R\fdisappearing\x88\x01\x01\x12*\n" +
-	"\x0esender_account\x18\r \x01(\tH\aR\rsenderAccount\x88\x01\x01\x12,\n" +
-	"\x10reply_to_chat_id\x18\x0e \x01(\tH\bR\rreplyToChatId\x88\x01\x01\x122\n" +
+	"\fdisappearing\x18\f \x01(\v2%.wuphf.connector.v1.DisappearingTimerH\x05R\fdisappearing\x88\x01\x01\x12*\n" +
+	"\x0esender_account\x18\r \x01(\tH\x06R\rsenderAccount\x88\x01\x01\x12,\n" +
+	"\x10reply_to_chat_id\x18\x0e \x01(\tH\aR\rreplyToChatId\x88\x01\x01\x122\n" +
 	"\x05spans\x18\x0f \x03(\v2\x1c.wuphf.connector.v1.TextSpanR\x05spans\x12G\n" +
-	"\fsticker_pack\x18\x10 \x01(\v2\x1f.wuphf.connector.v1.StickerPackH\tR\vstickerPack\x88\x01\x01B\f\n" +
+	"\fsticker_pack\x18\x10 \x01(\v2\x1f.wuphf.connector.v1.StickerPackH\bR\vstickerPack\x88\x01\x01\x12>\n" +
+	"\tchat_name\x18\x11 \x01(\v2\x1c.wuphf.connector.v1.ChatNameH\tR\bchatName\x88\x01\x01B\f\n" +
 	"\n" +
-	"_thread_idB\r\n" +
-	"\v_chat_titleB\x0e\n" +
+	"_thread_idB\x0e\n" +
 	"\f_participantB\a\n" +
 	"\x05_textB\x1f\n" +
 	"\x1d_reply_to_platform_message_idB\x0e\n" +
@@ -3052,28 +3285,39 @@ const file_client_proto_rawDesc = "" +
 	"\r_disappearingB\x11\n" +
 	"\x0f_sender_accountB\x13\n" +
 	"\x11_reply_to_chat_idB\x0f\n" +
-	"\r_sticker_pack\"\xb4\a\n" +
+	"\r_sticker_packB\f\n" +
+	"\n" +
+	"_chat_nameJ\x04\b\x03\x10\x04R\n" +
+	"chat_title\"\xea\x01\n" +
+	"\bChatName\x120\n" +
+	"\x04kind\x18\x01 \x01(\x0e2\x1c.wuphf.connector.v1.ChatKindR\x04kind\x12\x14\n" +
+	"\x05title\x18\x02 \x01(\tR\x05title\x12\x14\n" +
+	"\x05saved\x18\x03 \x01(\tR\x05saved\x12\x12\n" +
+	"\x04push\x18\x04 \x01(\tR\x04push\x12\x1a\n" +
+	"\bbusiness\x18\x05 \x01(\tR\bbusiness\x12\x16\n" +
+	"\x06number\x18\x06 \x01(\tR\x06number\x12\x1a\n" +
+	"\busername\x18\a \x01(\tR\busername\x12\x1c\n" +
+	"\tcommunity\x18\b \x01(\tR\tcommunity\"\xdc\a\n" +
 	"\n" +
 	"ChatUpdate\x12\x17\n" +
 	"\achat_id\x18\x01 \x01(\tR\x06chatId\x12N\n" +
-	"\fdisappearing\x18\x02 \x01(\v2%.wuphf.connector.v1.DisappearingTimerH\x00R\fdisappearing\x88\x01\x01\x12\x19\n" +
-	"\x05title\x18\x03 \x01(\tH\x01R\x05title\x88\x01\x01\x12%\n" +
-	"\vdescription\x18\x04 \x01(\tH\x02R\vdescription\x88\x01\x01\x12;\n" +
-	"\x06avatar\x18\x05 \x01(\v2\x1e.wuphf.connector.v1.ChatAvatarH\x03R\x06avatar\x88\x01\x01\x120\n" +
-	"\x11participant_count\x18\x06 \x01(\rH\x04R\x10participantCount\x88\x01\x01\x12V\n" +
+	"\fdisappearing\x18\x02 \x01(\v2%.wuphf.connector.v1.DisappearingTimerH\x00R\fdisappearing\x88\x01\x01\x12%\n" +
+	"\vdescription\x18\x04 \x01(\tH\x01R\vdescription\x88\x01\x01\x12;\n" +
+	"\x06avatar\x18\x05 \x01(\v2\x1e.wuphf.connector.v1.ChatAvatarH\x02R\x06avatar\x88\x01\x01\x120\n" +
+	"\x11participant_count\x18\x06 \x01(\rH\x03R\x10participantCount\x88\x01\x01\x12V\n" +
 	"\x13participant_changes\x18\a \x03(\v2%.wuphf.connector.v1.ParticipantChangeR\x12participantChanges\x12 \n" +
-	"\tthread_id\x18\b \x01(\tH\x05R\bthreadId\x88\x01\x01\x12\x1b\n" +
-	"\x06pinned\x18\t \x01(\bH\x06R\x06pinned\x88\x01\x01\x126\n" +
+	"\tthread_id\x18\b \x01(\tH\x04R\bthreadId\x88\x01\x01\x12\x1b\n" +
+	"\x06pinned\x18\t \x01(\bH\x05R\x06pinned\x88\x01\x01\x126\n" +
 	"\x04mute\x18\n" +
-	" \x01(\v2\x1d.wuphf.connector.v1.MuteStateH\aR\x04mute\x88\x01\x01\x12\x1f\n" +
-	"\barchived\x18\v \x01(\bH\bR\barchived\x88\x01\x01\x12>\n" +
-	"\aposting\x18\f \x01(\v2\x1f.wuphf.connector.v1.ChatPostingH\tR\aposting\x88\x01\x01\x12D\n" +
-	"\tcommunity\x18\r \x01(\v2!.wuphf.connector.v1.ChatCommunityH\n" +
-	"R\tcommunity\x88\x01\x01\x12\x19\n" +
-	"\x05about\x18\x0e \x01(\tH\vR\x05about\x88\x01\x01\x12J\n" +
-	"\rnumber_change\x18\x0f \x01(\v2 .wuphf.connector.v1.NumberChangeH\fR\fnumberChange\x88\x01\x01B\x0f\n" +
-	"\r_disappearingB\b\n" +
-	"\x06_titleB\x0e\n" +
+	" \x01(\v2\x1d.wuphf.connector.v1.MuteStateH\x06R\x04mute\x88\x01\x01\x12\x1f\n" +
+	"\barchived\x18\v \x01(\bH\aR\barchived\x88\x01\x01\x12>\n" +
+	"\aposting\x18\f \x01(\v2\x1f.wuphf.connector.v1.ChatPostingH\bR\aposting\x88\x01\x01\x12D\n" +
+	"\tcommunity\x18\r \x01(\v2!.wuphf.connector.v1.ChatCommunityH\tR\tcommunity\x88\x01\x01\x12\x19\n" +
+	"\x05about\x18\x0e \x01(\tH\n" +
+	"R\x05about\x88\x01\x01\x12J\n" +
+	"\rnumber_change\x18\x0f \x01(\v2 .wuphf.connector.v1.NumberChangeH\vR\fnumberChange\x88\x01\x01\x125\n" +
+	"\x04name\x18\x10 \x01(\v2\x1c.wuphf.connector.v1.ChatNameH\fR\x04name\x88\x01\x01B\x0f\n" +
+	"\r_disappearingB\x0e\n" +
 	"\f_descriptionB\t\n" +
 	"\a_avatarB\x14\n" +
 	"\x12_participant_countB\f\n" +
@@ -3087,7 +3331,8 @@ const file_client_proto_rawDesc = "" +
 	"\n" +
 	"_communityB\b\n" +
 	"\x06_aboutB\x10\n" +
-	"\x0e_number_change\"L\n" +
+	"\x0e_number_changeB\a\n" +
+	"\x05_nameJ\x04\b\x03\x10\x04R\x05title\"L\n" +
 	"\fNumberChange\x12\x1d\n" +
 	"\n" +
 	"old_number\x18\x01 \x01(\tR\toldNumber\x12\x1d\n" +
@@ -3224,16 +3469,22 @@ const file_client_proto_rawDesc = "" +
 	"\bactivity\x18\x04 \x01(\x0e2 .wuphf.connector.v1.ChatActivityR\bactivity\x12\x17\n" +
 	"\afrom_me\x18\x05 \x01(\bR\x06fromMeB\f\n" +
 	"\n" +
-	"_thread_id\"m\n" +
+	"_thread_id\"p\n" +
 	"\n" +
 	"ListedChat\x12\x17\n" +
-	"\achat_id\x18\x01 \x01(\tR\x06chatId\x12\x14\n" +
-	"\x05title\x18\x02 \x01(\tR\x05title\x120\n" +
-	"\x04kind\x18\x03 \x01(\x0e2\x1c.wuphf.connector.v1.ChatKindR\x04kind\"r\n" +
+	"\achat_id\x18\x01 \x01(\tR\x06chatId\x120\n" +
+	"\x04name\x18\x04 \x01(\v2\x1c.wuphf.connector.v1.ChatNameR\x04nameJ\x04\b\x02\x10\x03J\x04\b\x03\x10\x04R\x05titleR\x04kind\"c\n" +
+	"\tChatNames\x12\x1d\n" +
+	"\n" +
+	"request_id\x18\x01 \x01(\tR\trequestId\x127\n" +
+	"\x05chats\x18\x02 \x03(\v2!.wuphf.connector.v1.ChatNameEntryR\x05chats\"Z\n" +
+	"\rChatNameEntry\x12\x17\n" +
+	"\achat_id\x18\x01 \x01(\tR\x06chatId\x120\n" +
+	"\x04name\x18\x02 \x01(\v2\x1c.wuphf.connector.v1.ChatNameR\x04name\"r\n" +
 	"\rChatListEvent\x124\n" +
 	"\x05chats\x18\x01 \x03(\v2\x1e.wuphf.connector.v1.ListedChatR\x05chats\x12\x17\n" +
 	"\alist_id\x18\x02 \x01(\tR\x06listId\x12\x12\n" +
-	"\x04last\x18\x03 \x01(\bR\x04last\"\x90\v\n" +
+	"\x04last\x18\x03 \x01(\bR\x04last\"\xd0\v\n" +
 	"\vClientFrame\x12F\n" +
 	"\fregistration\x18\x01 \x01(\v2 .wuphf.connector.v1.RegistrationH\x00R\fregistration\x12O\n" +
 	"\x0emessage_create\x18\x02 \x01(\v2&.wuphf.connector.v1.MessageCreateEventH\x00R\rmessageCreate\x12O\n" +
@@ -3255,7 +3506,9 @@ const file_client_proto_rawDesc = "" +
 	"\tchat_list\x18\x10 \x01(\v2!.wuphf.connector.v1.ChatListEventH\x00R\bchatList\x12I\n" +
 	"\fread_request\x18\x11 \x01(\v2$.wuphf.connector.v1.ReadRequestEventH\x00R\vreadRequest\x12L\n" +
 	"\rchat_presence\x18\x12 \x01(\v2%.wuphf.connector.v1.ChatPresenceEventH\x00R\fchatPresence\x123\n" +
-	"\x04call\x18\x13 \x01(\v2\x1d.wuphf.connector.v1.CallEventH\x00R\x04callB\x06\n" +
+	"\x04call\x18\x13 \x01(\v2\x1d.wuphf.connector.v1.CallEventH\x00R\x04call\x12>\n" +
+	"\n" +
+	"chat_names\x18\x14 \x01(\v2\x1d.wuphf.connector.v1.ChatNamesH\x00R\tchatNamesB\x06\n" +
 	"\x04body\"\xd9\x02\n" +
 	"\tCallEvent\x12\x17\n" +
 	"\acall_id\x18\x01 \x01(\tR\x06callId\x12\x1b\n" +
@@ -3303,13 +3556,14 @@ const file_client_proto_rawDesc = "" +
 	"\x15NOTICE_KIND_RECOVERED\x10\x04\x12*\n" +
 	"&NOTICE_KIND_DISAPPEARING_TIMER_UNKNOWN\x10\x05\x12!\n" +
 	"\x1dNOTICE_KIND_MEDIA_UNAVAILABLE\x10\x06\x12\x1d\n" +
-	"\x19NOTICE_KIND_LINK_REQUIRED\x10\a*\x80\x01\n" +
+	"\x19NOTICE_KIND_LINK_REQUIRED\x10\a*\x96\x01\n" +
 	"\bChatKind\x12\x19\n" +
 	"\x15CHAT_KIND_UNSPECIFIED\x10\x00\x12\x14\n" +
 	"\x10CHAT_KIND_DIRECT\x10\x01\x12\x13\n" +
 	"\x0fCHAT_KIND_GROUP\x10\x02\x12\x15\n" +
 	"\x11CHAT_KIND_CHANNEL\x10\x03\x12\x17\n" +
-	"\x13CHAT_KIND_COMMUNITY\x10\x04*\xb2\x01\n" +
+	"\x13CHAT_KIND_COMMUNITY\x10\x04\x12\x14\n" +
+	"\x10CHAT_KIND_STATUS\x10\x05*\xb2\x01\n" +
 	"\tCallPhase\x12\x1a\n" +
 	"\x16CALL_PHASE_UNSPECIFIED\x10\x00\x12\x16\n" +
 	"\x12CALL_PHASE_RINGING\x10\x01\x12\x14\n" +
@@ -3335,7 +3589,7 @@ func file_client_proto_rawDescGZIP() []byte {
 }
 
 var file_client_proto_enumTypes = make([]protoimpl.EnumInfo, 6)
-var file_client_proto_msgTypes = make([]protoimpl.MessageInfo, 29)
+var file_client_proto_msgTypes = make([]protoimpl.MessageInfo, 32)
 var file_client_proto_goTypes = []any{
 	(ReceiptKind)(0),             // 0: wuphf.connector.v1.ReceiptKind
 	(NoticeKind)(0),              // 1: wuphf.connector.v1.NoticeKind
@@ -3344,99 +3598,108 @@ var file_client_proto_goTypes = []any{
 	(Fact)(0),                    // 4: wuphf.connector.v1.Fact
 	(ParticipantChange_Kind)(0),  // 5: wuphf.connector.v1.ParticipantChange.Kind
 	(*MessageCreateEvent)(nil),   // 6: wuphf.connector.v1.MessageCreateEvent
-	(*ChatUpdate)(nil),           // 7: wuphf.connector.v1.ChatUpdate
-	(*NumberChange)(nil),         // 8: wuphf.connector.v1.NumberChange
-	(*ChatPosting)(nil),          // 9: wuphf.connector.v1.ChatPosting
-	(*ChatCommunity)(nil),        // 10: wuphf.connector.v1.ChatCommunity
-	(*ChatAvatar)(nil),           // 11: wuphf.connector.v1.ChatAvatar
-	(*ParticipantChange)(nil),    // 12: wuphf.connector.v1.ParticipantChange
-	(*ChatUpdateEvent)(nil),      // 13: wuphf.connector.v1.ChatUpdateEvent
-	(*MessageEditEvent)(nil),     // 14: wuphf.connector.v1.MessageEditEvent
-	(*MessageDeleteEvent)(nil),   // 15: wuphf.connector.v1.MessageDeleteEvent
-	(*IdentityMigrated)(nil),     // 16: wuphf.connector.v1.IdentityMigrated
-	(*Acknowledgement)(nil),      // 17: wuphf.connector.v1.Acknowledgement
-	(*DispatchFailed)(nil),       // 18: wuphf.connector.v1.DispatchFailed
-	(*ReactionEvent)(nil),        // 19: wuphf.connector.v1.ReactionEvent
-	(*ReactionsEvent)(nil),       // 20: wuphf.connector.v1.ReactionsEvent
-	(*ReactionSummaryEvent)(nil), // 21: wuphf.connector.v1.ReactionSummaryEvent
-	(*ReactionCount)(nil),        // 22: wuphf.connector.v1.ReactionCount
-	(*ReactorReaction)(nil),      // 23: wuphf.connector.v1.ReactorReaction
-	(*ReceiptEvent)(nil),         // 24: wuphf.connector.v1.ReceiptEvent
-	(*OwnerNotice)(nil),          // 25: wuphf.connector.v1.OwnerNotice
-	(*ReadRequestEvent)(nil),     // 26: wuphf.connector.v1.ReadRequestEvent
-	(*ChatPresenceEvent)(nil),    // 27: wuphf.connector.v1.ChatPresenceEvent
-	(*ListedChat)(nil),           // 28: wuphf.connector.v1.ListedChat
-	(*ChatListEvent)(nil),        // 29: wuphf.connector.v1.ChatListEvent
-	(*ClientFrame)(nil),          // 30: wuphf.connector.v1.ClientFrame
-	(*CallEvent)(nil),            // 31: wuphf.connector.v1.CallEvent
-	(*ProbeResult)(nil),          // 32: wuphf.connector.v1.ProbeResult
-	(*ChatFacts)(nil),            // 33: wuphf.connector.v1.ChatFacts
-	(*CommandResult)(nil),        // 34: wuphf.connector.v1.CommandResult
-	(*Attachment)(nil),           // 35: wuphf.connector.v1.Attachment
-	(*DisappearingTimer)(nil),    // 36: wuphf.connector.v1.DisappearingTimer
-	(*TextSpan)(nil),             // 37: wuphf.connector.v1.TextSpan
-	(*StickerPack)(nil),          // 38: wuphf.connector.v1.StickerPack
-	(*MuteState)(nil),            // 39: wuphf.connector.v1.MuteState
-	(ChatActivity)(0),            // 40: wuphf.connector.v1.ChatActivity
-	(*Registration)(nil),         // 41: wuphf.connector.v1.Registration
-	(*ToolStatus)(nil),           // 42: wuphf.connector.v1.ToolStatus
+	(*ChatName)(nil),             // 7: wuphf.connector.v1.ChatName
+	(*ChatUpdate)(nil),           // 8: wuphf.connector.v1.ChatUpdate
+	(*NumberChange)(nil),         // 9: wuphf.connector.v1.NumberChange
+	(*ChatPosting)(nil),          // 10: wuphf.connector.v1.ChatPosting
+	(*ChatCommunity)(nil),        // 11: wuphf.connector.v1.ChatCommunity
+	(*ChatAvatar)(nil),           // 12: wuphf.connector.v1.ChatAvatar
+	(*ParticipantChange)(nil),    // 13: wuphf.connector.v1.ParticipantChange
+	(*ChatUpdateEvent)(nil),      // 14: wuphf.connector.v1.ChatUpdateEvent
+	(*MessageEditEvent)(nil),     // 15: wuphf.connector.v1.MessageEditEvent
+	(*MessageDeleteEvent)(nil),   // 16: wuphf.connector.v1.MessageDeleteEvent
+	(*IdentityMigrated)(nil),     // 17: wuphf.connector.v1.IdentityMigrated
+	(*Acknowledgement)(nil),      // 18: wuphf.connector.v1.Acknowledgement
+	(*DispatchFailed)(nil),       // 19: wuphf.connector.v1.DispatchFailed
+	(*ReactionEvent)(nil),        // 20: wuphf.connector.v1.ReactionEvent
+	(*ReactionsEvent)(nil),       // 21: wuphf.connector.v1.ReactionsEvent
+	(*ReactionSummaryEvent)(nil), // 22: wuphf.connector.v1.ReactionSummaryEvent
+	(*ReactionCount)(nil),        // 23: wuphf.connector.v1.ReactionCount
+	(*ReactorReaction)(nil),      // 24: wuphf.connector.v1.ReactorReaction
+	(*ReceiptEvent)(nil),         // 25: wuphf.connector.v1.ReceiptEvent
+	(*OwnerNotice)(nil),          // 26: wuphf.connector.v1.OwnerNotice
+	(*ReadRequestEvent)(nil),     // 27: wuphf.connector.v1.ReadRequestEvent
+	(*ChatPresenceEvent)(nil),    // 28: wuphf.connector.v1.ChatPresenceEvent
+	(*ListedChat)(nil),           // 29: wuphf.connector.v1.ListedChat
+	(*ChatNames)(nil),            // 30: wuphf.connector.v1.ChatNames
+	(*ChatNameEntry)(nil),        // 31: wuphf.connector.v1.ChatNameEntry
+	(*ChatListEvent)(nil),        // 32: wuphf.connector.v1.ChatListEvent
+	(*ClientFrame)(nil),          // 33: wuphf.connector.v1.ClientFrame
+	(*CallEvent)(nil),            // 34: wuphf.connector.v1.CallEvent
+	(*ProbeResult)(nil),          // 35: wuphf.connector.v1.ProbeResult
+	(*ChatFacts)(nil),            // 36: wuphf.connector.v1.ChatFacts
+	(*CommandResult)(nil),        // 37: wuphf.connector.v1.CommandResult
+	(*Attachment)(nil),           // 38: wuphf.connector.v1.Attachment
+	(*DisappearingTimer)(nil),    // 39: wuphf.connector.v1.DisappearingTimer
+	(*TextSpan)(nil),             // 40: wuphf.connector.v1.TextSpan
+	(*StickerPack)(nil),          // 41: wuphf.connector.v1.StickerPack
+	(*MuteState)(nil),            // 42: wuphf.connector.v1.MuteState
+	(ChatActivity)(0),            // 43: wuphf.connector.v1.ChatActivity
+	(*Registration)(nil),         // 44: wuphf.connector.v1.Registration
+	(*ToolStatus)(nil),           // 45: wuphf.connector.v1.ToolStatus
 }
 var file_client_proto_depIdxs = []int32{
-	35, // 0: wuphf.connector.v1.MessageCreateEvent.attachments:type_name -> wuphf.connector.v1.Attachment
-	36, // 1: wuphf.connector.v1.MessageCreateEvent.disappearing:type_name -> wuphf.connector.v1.DisappearingTimer
-	37, // 2: wuphf.connector.v1.MessageCreateEvent.spans:type_name -> wuphf.connector.v1.TextSpan
-	38, // 3: wuphf.connector.v1.MessageCreateEvent.sticker_pack:type_name -> wuphf.connector.v1.StickerPack
-	36, // 4: wuphf.connector.v1.ChatUpdate.disappearing:type_name -> wuphf.connector.v1.DisappearingTimer
-	11, // 5: wuphf.connector.v1.ChatUpdate.avatar:type_name -> wuphf.connector.v1.ChatAvatar
-	12, // 6: wuphf.connector.v1.ChatUpdate.participant_changes:type_name -> wuphf.connector.v1.ParticipantChange
-	39, // 7: wuphf.connector.v1.ChatUpdate.mute:type_name -> wuphf.connector.v1.MuteState
-	9,  // 8: wuphf.connector.v1.ChatUpdate.posting:type_name -> wuphf.connector.v1.ChatPosting
-	10, // 9: wuphf.connector.v1.ChatUpdate.community:type_name -> wuphf.connector.v1.ChatCommunity
-	8,  // 10: wuphf.connector.v1.ChatUpdate.number_change:type_name -> wuphf.connector.v1.NumberChange
-	5,  // 11: wuphf.connector.v1.ParticipantChange.kind:type_name -> wuphf.connector.v1.ParticipantChange.Kind
-	7,  // 12: wuphf.connector.v1.ChatUpdateEvent.updates:type_name -> wuphf.connector.v1.ChatUpdate
-	37, // 13: wuphf.connector.v1.MessageEditEvent.spans:type_name -> wuphf.connector.v1.TextSpan
-	23, // 14: wuphf.connector.v1.ReactionsEvent.reactions:type_name -> wuphf.connector.v1.ReactorReaction
-	22, // 15: wuphf.connector.v1.ReactionSummaryEvent.counts:type_name -> wuphf.connector.v1.ReactionCount
-	0,  // 16: wuphf.connector.v1.ReceiptEvent.kind:type_name -> wuphf.connector.v1.ReceiptKind
-	1,  // 17: wuphf.connector.v1.OwnerNotice.kind:type_name -> wuphf.connector.v1.NoticeKind
-	40, // 18: wuphf.connector.v1.ChatPresenceEvent.activity:type_name -> wuphf.connector.v1.ChatActivity
-	2,  // 19: wuphf.connector.v1.ListedChat.kind:type_name -> wuphf.connector.v1.ChatKind
-	28, // 20: wuphf.connector.v1.ChatListEvent.chats:type_name -> wuphf.connector.v1.ListedChat
-	41, // 21: wuphf.connector.v1.ClientFrame.registration:type_name -> wuphf.connector.v1.Registration
-	6,  // 22: wuphf.connector.v1.ClientFrame.message_create:type_name -> wuphf.connector.v1.MessageCreateEvent
-	17, // 23: wuphf.connector.v1.ClientFrame.acknowledgement:type_name -> wuphf.connector.v1.Acknowledgement
-	16, // 24: wuphf.connector.v1.ClientFrame.identity_migrated:type_name -> wuphf.connector.v1.IdentityMigrated
-	18, // 25: wuphf.connector.v1.ClientFrame.dispatch_failed:type_name -> wuphf.connector.v1.DispatchFailed
-	14, // 26: wuphf.connector.v1.ClientFrame.message_edit:type_name -> wuphf.connector.v1.MessageEditEvent
-	15, // 27: wuphf.connector.v1.ClientFrame.message_delete:type_name -> wuphf.connector.v1.MessageDeleteEvent
-	19, // 28: wuphf.connector.v1.ClientFrame.reaction:type_name -> wuphf.connector.v1.ReactionEvent
-	24, // 29: wuphf.connector.v1.ClientFrame.receipt:type_name -> wuphf.connector.v1.ReceiptEvent
-	25, // 30: wuphf.connector.v1.ClientFrame.owner_notice:type_name -> wuphf.connector.v1.OwnerNotice
-	13, // 31: wuphf.connector.v1.ClientFrame.chat_update:type_name -> wuphf.connector.v1.ChatUpdateEvent
-	34, // 32: wuphf.connector.v1.ClientFrame.command_result:type_name -> wuphf.connector.v1.CommandResult
-	32, // 33: wuphf.connector.v1.ClientFrame.probe_result:type_name -> wuphf.connector.v1.ProbeResult
-	20, // 34: wuphf.connector.v1.ClientFrame.reactions_set:type_name -> wuphf.connector.v1.ReactionsEvent
-	21, // 35: wuphf.connector.v1.ClientFrame.reaction_summary:type_name -> wuphf.connector.v1.ReactionSummaryEvent
-	29, // 36: wuphf.connector.v1.ClientFrame.chat_list:type_name -> wuphf.connector.v1.ChatListEvent
-	26, // 37: wuphf.connector.v1.ClientFrame.read_request:type_name -> wuphf.connector.v1.ReadRequestEvent
-	27, // 38: wuphf.connector.v1.ClientFrame.chat_presence:type_name -> wuphf.connector.v1.ChatPresenceEvent
-	31, // 39: wuphf.connector.v1.ClientFrame.call:type_name -> wuphf.connector.v1.CallEvent
-	3,  // 40: wuphf.connector.v1.CallEvent.phase:type_name -> wuphf.connector.v1.CallPhase
-	33, // 41: wuphf.connector.v1.ProbeResult.chats:type_name -> wuphf.connector.v1.ChatFacts
-	42, // 42: wuphf.connector.v1.ProbeResult.tools:type_name -> wuphf.connector.v1.ToolStatus
-	4,  // 43: wuphf.connector.v1.ChatFacts.exists:type_name -> wuphf.connector.v1.Fact
-	4,  // 44: wuphf.connector.v1.ChatFacts.member:type_name -> wuphf.connector.v1.Fact
-	4,  // 45: wuphf.connector.v1.ChatFacts.can_send:type_name -> wuphf.connector.v1.Fact
-	4,  // 46: wuphf.connector.v1.ChatFacts.forum:type_name -> wuphf.connector.v1.Fact
-	4,  // 47: wuphf.connector.v1.ChatFacts.can_create_topics:type_name -> wuphf.connector.v1.Fact
-	4,  // 48: wuphf.connector.v1.ChatFacts.can_pin:type_name -> wuphf.connector.v1.Fact
-	4,  // 49: wuphf.connector.v1.ChatFacts.can_delete_others:type_name -> wuphf.connector.v1.Fact
-	50, // [50:50] is the sub-list for method output_type
-	50, // [50:50] is the sub-list for method input_type
-	50, // [50:50] is the sub-list for extension type_name
-	50, // [50:50] is the sub-list for extension extendee
-	0,  // [0:50] is the sub-list for field type_name
+	38, // 0: wuphf.connector.v1.MessageCreateEvent.attachments:type_name -> wuphf.connector.v1.Attachment
+	39, // 1: wuphf.connector.v1.MessageCreateEvent.disappearing:type_name -> wuphf.connector.v1.DisappearingTimer
+	40, // 2: wuphf.connector.v1.MessageCreateEvent.spans:type_name -> wuphf.connector.v1.TextSpan
+	41, // 3: wuphf.connector.v1.MessageCreateEvent.sticker_pack:type_name -> wuphf.connector.v1.StickerPack
+	7,  // 4: wuphf.connector.v1.MessageCreateEvent.chat_name:type_name -> wuphf.connector.v1.ChatName
+	2,  // 5: wuphf.connector.v1.ChatName.kind:type_name -> wuphf.connector.v1.ChatKind
+	39, // 6: wuphf.connector.v1.ChatUpdate.disappearing:type_name -> wuphf.connector.v1.DisappearingTimer
+	12, // 7: wuphf.connector.v1.ChatUpdate.avatar:type_name -> wuphf.connector.v1.ChatAvatar
+	13, // 8: wuphf.connector.v1.ChatUpdate.participant_changes:type_name -> wuphf.connector.v1.ParticipantChange
+	42, // 9: wuphf.connector.v1.ChatUpdate.mute:type_name -> wuphf.connector.v1.MuteState
+	10, // 10: wuphf.connector.v1.ChatUpdate.posting:type_name -> wuphf.connector.v1.ChatPosting
+	11, // 11: wuphf.connector.v1.ChatUpdate.community:type_name -> wuphf.connector.v1.ChatCommunity
+	9,  // 12: wuphf.connector.v1.ChatUpdate.number_change:type_name -> wuphf.connector.v1.NumberChange
+	7,  // 13: wuphf.connector.v1.ChatUpdate.name:type_name -> wuphf.connector.v1.ChatName
+	5,  // 14: wuphf.connector.v1.ParticipantChange.kind:type_name -> wuphf.connector.v1.ParticipantChange.Kind
+	8,  // 15: wuphf.connector.v1.ChatUpdateEvent.updates:type_name -> wuphf.connector.v1.ChatUpdate
+	40, // 16: wuphf.connector.v1.MessageEditEvent.spans:type_name -> wuphf.connector.v1.TextSpan
+	24, // 17: wuphf.connector.v1.ReactionsEvent.reactions:type_name -> wuphf.connector.v1.ReactorReaction
+	23, // 18: wuphf.connector.v1.ReactionSummaryEvent.counts:type_name -> wuphf.connector.v1.ReactionCount
+	0,  // 19: wuphf.connector.v1.ReceiptEvent.kind:type_name -> wuphf.connector.v1.ReceiptKind
+	1,  // 20: wuphf.connector.v1.OwnerNotice.kind:type_name -> wuphf.connector.v1.NoticeKind
+	43, // 21: wuphf.connector.v1.ChatPresenceEvent.activity:type_name -> wuphf.connector.v1.ChatActivity
+	7,  // 22: wuphf.connector.v1.ListedChat.name:type_name -> wuphf.connector.v1.ChatName
+	31, // 23: wuphf.connector.v1.ChatNames.chats:type_name -> wuphf.connector.v1.ChatNameEntry
+	7,  // 24: wuphf.connector.v1.ChatNameEntry.name:type_name -> wuphf.connector.v1.ChatName
+	29, // 25: wuphf.connector.v1.ChatListEvent.chats:type_name -> wuphf.connector.v1.ListedChat
+	44, // 26: wuphf.connector.v1.ClientFrame.registration:type_name -> wuphf.connector.v1.Registration
+	6,  // 27: wuphf.connector.v1.ClientFrame.message_create:type_name -> wuphf.connector.v1.MessageCreateEvent
+	18, // 28: wuphf.connector.v1.ClientFrame.acknowledgement:type_name -> wuphf.connector.v1.Acknowledgement
+	17, // 29: wuphf.connector.v1.ClientFrame.identity_migrated:type_name -> wuphf.connector.v1.IdentityMigrated
+	19, // 30: wuphf.connector.v1.ClientFrame.dispatch_failed:type_name -> wuphf.connector.v1.DispatchFailed
+	15, // 31: wuphf.connector.v1.ClientFrame.message_edit:type_name -> wuphf.connector.v1.MessageEditEvent
+	16, // 32: wuphf.connector.v1.ClientFrame.message_delete:type_name -> wuphf.connector.v1.MessageDeleteEvent
+	20, // 33: wuphf.connector.v1.ClientFrame.reaction:type_name -> wuphf.connector.v1.ReactionEvent
+	25, // 34: wuphf.connector.v1.ClientFrame.receipt:type_name -> wuphf.connector.v1.ReceiptEvent
+	26, // 35: wuphf.connector.v1.ClientFrame.owner_notice:type_name -> wuphf.connector.v1.OwnerNotice
+	14, // 36: wuphf.connector.v1.ClientFrame.chat_update:type_name -> wuphf.connector.v1.ChatUpdateEvent
+	37, // 37: wuphf.connector.v1.ClientFrame.command_result:type_name -> wuphf.connector.v1.CommandResult
+	35, // 38: wuphf.connector.v1.ClientFrame.probe_result:type_name -> wuphf.connector.v1.ProbeResult
+	21, // 39: wuphf.connector.v1.ClientFrame.reactions_set:type_name -> wuphf.connector.v1.ReactionsEvent
+	22, // 40: wuphf.connector.v1.ClientFrame.reaction_summary:type_name -> wuphf.connector.v1.ReactionSummaryEvent
+	32, // 41: wuphf.connector.v1.ClientFrame.chat_list:type_name -> wuphf.connector.v1.ChatListEvent
+	27, // 42: wuphf.connector.v1.ClientFrame.read_request:type_name -> wuphf.connector.v1.ReadRequestEvent
+	28, // 43: wuphf.connector.v1.ClientFrame.chat_presence:type_name -> wuphf.connector.v1.ChatPresenceEvent
+	34, // 44: wuphf.connector.v1.ClientFrame.call:type_name -> wuphf.connector.v1.CallEvent
+	30, // 45: wuphf.connector.v1.ClientFrame.chat_names:type_name -> wuphf.connector.v1.ChatNames
+	3,  // 46: wuphf.connector.v1.CallEvent.phase:type_name -> wuphf.connector.v1.CallPhase
+	36, // 47: wuphf.connector.v1.ProbeResult.chats:type_name -> wuphf.connector.v1.ChatFacts
+	45, // 48: wuphf.connector.v1.ProbeResult.tools:type_name -> wuphf.connector.v1.ToolStatus
+	4,  // 49: wuphf.connector.v1.ChatFacts.exists:type_name -> wuphf.connector.v1.Fact
+	4,  // 50: wuphf.connector.v1.ChatFacts.member:type_name -> wuphf.connector.v1.Fact
+	4,  // 51: wuphf.connector.v1.ChatFacts.can_send:type_name -> wuphf.connector.v1.Fact
+	4,  // 52: wuphf.connector.v1.ChatFacts.forum:type_name -> wuphf.connector.v1.Fact
+	4,  // 53: wuphf.connector.v1.ChatFacts.can_create_topics:type_name -> wuphf.connector.v1.Fact
+	4,  // 54: wuphf.connector.v1.ChatFacts.can_pin:type_name -> wuphf.connector.v1.Fact
+	4,  // 55: wuphf.connector.v1.ChatFacts.can_delete_others:type_name -> wuphf.connector.v1.Fact
+	56, // [56:56] is the sub-list for method output_type
+	56, // [56:56] is the sub-list for method input_type
+	56, // [56:56] is the sub-list for extension type_name
+	56, // [56:56] is the sub-list for extension extendee
+	0,  // [0:56] is the sub-list for field type_name
 }
 
 func init() { file_client_proto_init() }
@@ -3446,21 +3709,21 @@ func file_client_proto_init() {
 	}
 	file_common_proto_init()
 	file_client_proto_msgTypes[0].OneofWrappers = []any{}
-	file_client_proto_msgTypes[1].OneofWrappers = []any{}
-	file_client_proto_msgTypes[3].OneofWrappers = []any{}
-	file_client_proto_msgTypes[5].OneofWrappers = []any{}
+	file_client_proto_msgTypes[2].OneofWrappers = []any{}
+	file_client_proto_msgTypes[4].OneofWrappers = []any{}
 	file_client_proto_msgTypes[6].OneofWrappers = []any{}
-	file_client_proto_msgTypes[8].OneofWrappers = []any{}
+	file_client_proto_msgTypes[7].OneofWrappers = []any{}
 	file_client_proto_msgTypes[9].OneofWrappers = []any{}
 	file_client_proto_msgTypes[10].OneofWrappers = []any{}
 	file_client_proto_msgTypes[11].OneofWrappers = []any{}
-	file_client_proto_msgTypes[13].OneofWrappers = []any{}
+	file_client_proto_msgTypes[12].OneofWrappers = []any{}
 	file_client_proto_msgTypes[14].OneofWrappers = []any{}
-	file_client_proto_msgTypes[17].OneofWrappers = []any{}
+	file_client_proto_msgTypes[15].OneofWrappers = []any{}
 	file_client_proto_msgTypes[18].OneofWrappers = []any{}
-	file_client_proto_msgTypes[20].OneofWrappers = []any{}
+	file_client_proto_msgTypes[19].OneofWrappers = []any{}
 	file_client_proto_msgTypes[21].OneofWrappers = []any{}
-	file_client_proto_msgTypes[24].OneofWrappers = []any{
+	file_client_proto_msgTypes[22].OneofWrappers = []any{}
+	file_client_proto_msgTypes[27].OneofWrappers = []any{
 		(*ClientFrame_Registration)(nil),
 		(*ClientFrame_MessageCreate)(nil),
 		(*ClientFrame_Acknowledgement)(nil),
@@ -3480,15 +3743,16 @@ func file_client_proto_init() {
 		(*ClientFrame_ReadRequest)(nil),
 		(*ClientFrame_ChatPresence)(nil),
 		(*ClientFrame_Call)(nil),
+		(*ClientFrame_ChatNames)(nil),
 	}
-	file_client_proto_msgTypes[25].OneofWrappers = []any{}
+	file_client_proto_msgTypes[28].OneofWrappers = []any{}
 	type x struct{}
 	out := protoimpl.TypeBuilder{
 		File: protoimpl.DescBuilder{
 			GoPackagePath: reflect.TypeOf(x{}).PkgPath(),
 			RawDescriptor: unsafe.Slice(unsafe.StringData(file_client_proto_rawDesc), len(file_client_proto_rawDesc)),
 			NumEnums:      6,
-			NumMessages:   29,
+			NumMessages:   32,
 			NumExtensions: 0,
 			NumServices:   0,
 		},

@@ -16,6 +16,7 @@ mod config;
 mod hold;
 mod ingest;
 mod media_retention;
+mod naming;
 mod notes;
 mod notify;
 mod posts;
@@ -31,6 +32,8 @@ mod send;
 mod sticker_packs;
 mod stories;
 mod summaries;
+mod thread_facts;
+mod topic_name;
 mod typing;
 
 pub use chat_settings::{
@@ -42,11 +45,19 @@ pub use config::{
 };
 pub use hold::Released;
 pub use media_retention::MediaSweep;
+pub use naming::{
+    DESCRIBE_TIMEOUT_MS, DescribeRequest, RENAME_EVERY, ThreadName, TopicRename, render_chat_name,
+};
 pub use posts::{PENDING_POST_TTL_MS, PendingPost, PostOutcome};
 use router::Router;
 pub use router::RouterError;
 pub use stories::STORY_LIFETIME_MS;
 pub use summaries::ReactionPoll;
+pub use thread_facts::ThreadFactsBook;
+pub use topic_name::{
+    TopicTemplateError, TopicTemplates, VARIABLES as TOPIC_VARIABLES, check_icon, check_template,
+    default_name, render_title, shorten,
+};
 
 pub struct Core<S> {
     storage: Arc<S>,
@@ -78,9 +89,14 @@ pub struct Core<S> {
     /// `[chats]` clashes met while resolving (plan 087), each reported to the
     /// owner once per run. See [`Core::settings_notices`].
     clashes: Mutex<chat_settings::ClashLog>,
-    /// The topics a `/resync all` still has to rename (plan 091), handed out
-    /// one per [`Core::next_resync`] call. In memory, like pending posts.
-    resyncs: Mutex<resync::ResyncQueue>,
+    /// The renames and name requests still to send (plans 091 and 099),
+    /// handed out one per [`Core::next_resync`] and [`Core::next_describe`]
+    /// call. In memory, like pending posts.
+    naming: Mutex<naming::NamingQueue>,
+    /// What each connector reported about its threads (plan 099): how long
+    /// a topic name may be and which icons it may use. Shared with the
+    /// runtime, which records it, and the settings.
+    thread_facts: Arc<ThreadFactsBook>,
 }
 
 /// A conversation's in-flight thread provisioning: the dispatches whose
@@ -105,8 +121,20 @@ where
             posts: Mutex::new(HashMap::new()),
             reaction_polls: Mutex::new(HashMap::new()),
             clashes: Mutex::default(),
-            resyncs: Mutex::default(),
+            naming: Mutex::default(),
+            thread_facts: Arc::default(),
         }
+    }
+
+    /// Share `thread_facts` with the runtime that records them (plan 099).
+    pub fn with_thread_facts(mut self, thread_facts: Arc<ThreadFactsBook>) -> Self {
+        self.thread_facts = thread_facts;
+        self
+    }
+
+    /// What each connector reported about its threads.
+    pub fn thread_facts(&self) -> &Arc<ThreadFactsBook> {
+        &self.thread_facts
     }
 
     /// Shared handle to the backing storage, for read-only consumers (e.g. the
@@ -127,7 +155,11 @@ where
 
     /// A router over one operation's routing snapshot.
     fn with_routing(&self, routing: &Arc<RoutingConfig>) -> Router<S> {
-        Router::new(Arc::clone(&self.storage), Arc::clone(routing))
+        Router::new(
+            Arc::clone(&self.storage),
+            Arc::clone(routing),
+            Arc::clone(&self.thread_facts),
+        )
     }
 
     pub async fn ingest(&self, event: Event) -> Result<IngestOutcome, CoreError> {

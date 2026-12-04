@@ -10,9 +10,10 @@ import "common.proto";
 // the session registration, not the wire, so a session cannot speak for another
 // connector. The core resolves (connector, chat_id, thread_id) to an endpoint.
 message MessageCreateEvent {
+  reserved 3;
+  reserved "chat_title";
   string chat_id = 1;
   optional string thread_id = 2;
-  optional string chat_title = 3;
   string platform_message_id = 4;
   string sender = 5;
   optional string participant = 6;
@@ -43,17 +44,43 @@ message MessageCreateEvent {
   // pack's stickers, in order, and its text says what a target that cannot
   // send packs shows instead.
   optional StickerPack sticker_pack = 16;
+  // The chat's name as parts (plan 099): the core renders the mirror
+  // topic's name from it. Absent when the connector cannot name the chat.
+  optional ChatName chat_name = 17;
+}
+
+// A chat's name as parts (plan 099). The connector reports what the platform
+// knows; the core renders the topic name from it with the owner's templates
+// (`[topics.names]`), so no connector tags or decorates a name.
+message ChatName {
+  ChatKind kind = 1;
+  // The chat's own name: a group's subject, a channel's name, an Instagram
+  // thread's title. Empty for a WhatsApp direct chat (the person parts name
+  // it).
+  string title = 2;
+  // A direct chat's person, each empty when unknown: the address-book name,
+  // the name they set themselves, their business name.
+  string saved = 3;
+  string push = 4;
+  string business = 5;
+  // Their phone number, digits only; when no number is known, the id
+  // WhatsApp shows instead (an unmapped LID's user part).
+  string number = 6;
+  // Their handle (Instagram).
+  string username = 7;
+  // The plain name of the community a group belongs to (as
+  // ChatCommunity.title), carried here so a chat's first message already
+  // names its topic right.
+  string community = 8;
 }
 
 // One chat's properties as the platform reported them. An absent field was not
 // reported and leaves what the core knows unchanged.
 message ChatUpdate {
+  reserved 3;
+  reserved "title";
   string chat_id = 1;
   optional DisappearingTimer disappearing = 2;
-  // The chat's display title, exactly as the connector sends it in
-  // MessageCreateEvent.chat_title (tags included). A change renames the
-  // mirror thread; it never becomes a note.
-  optional string title = 3;
   // The group description / chat about text. Empty means cleared.
   optional string description = 4;
   optional ChatAvatar avatar = 5;
@@ -82,6 +109,9 @@ message ChatUpdate {
   // 092), reported on the chat's new canonical id after the
   // IdentityMigrated that moves it. Never part of a snapshot.
   optional NumberChange number_change = 15;
+  // The chat's name as parts, as MessageCreateEvent.chat_name (plan 099). A
+  // change renames the mirror thread; it never becomes a note.
+  optional ChatName name = 16;
 }
 
 // Old and new phone numbers, digits only (E.164 without the `+`).
@@ -386,13 +416,30 @@ enum ChatKind {
   CHAT_KIND_CHANNEL = 3;
   // A chat grouping others (a WhatsApp community, plan 085).
   CHAT_KIND_COMMUNITY = 4;
+  // The account's story feed (WhatsApp status@broadcast, plan 094).
+  CHAT_KIND_STATUS = 5;
 }
 
 // One chat the connector's account can see, whether or not it is mirrored.
 message ListedChat {
+  reserved 2, 3;
+  reserved "title", "kind";
   string chat_id = 1;
-  string title = 2;
-  ChatKind kind = 3;
+  // Its name as parts (plan 099); the core names it as its topic would be.
+  ChatName name = 4;
+}
+
+// The answer to a DescribeChats (plan 099): the name of each chat asked
+// about that the connector could name. A chat left out keeps what the core
+// knows.
+message ChatNames {
+  string request_id = 1;
+  repeated ChatNameEntry chats = 2;
+}
+
+message ChatNameEntry {
+  string chat_id = 1;
+  ChatName name = 2;
 }
 
 // The chats the connector's account can see (plan 088), so the settings
@@ -431,6 +478,7 @@ message ClientFrame {
     ReadRequestEvent read_request = 17;
     ChatPresenceEvent chat_presence = 18;
     CallEvent call = 19;
+    ChatNames chat_names = 20;
   }
 }
 

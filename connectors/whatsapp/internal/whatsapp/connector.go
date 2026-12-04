@@ -48,6 +48,9 @@ type sessionDeps struct {
 	linking   *linking
 	// client is the linked session's WhatsApp client, for the commands.
 	client *linkedClient
+	// names is the linked session's chat namer, for the core's requests
+	// for chat names (plan 099).
+	names *sessionNamer
 }
 
 // Run runs the connector: one core session for the process, and a WhatsApp
@@ -122,6 +125,7 @@ func (c Connector) Run(ctx context.Context) error {
 		linked:  &linkedSender{},
 		linking: newLinking(inputs, media, c.cfg.ResolvedLoginMethod(), c.logger),
 		client:  &linkedClient{},
+		names:   &sessionNamer{},
 	}
 
 	// The core session starts first, so the codes of a pairing reach the owner.
@@ -146,7 +150,9 @@ func (c Connector) Run(ctx context.Context) error {
 			Reactions: newChannelReactions(deps.client),
 			// Every chat the account sees, for the panel's pickers (plan 088).
 			Chats: newChatLister(deps.client),
-			Tools: tools,
+			// Chat names as parts, when the core asks (plan 099).
+			Describer: describer{names: deps.names},
+			Tools:     tools,
 		}, c.logger).Run(ctx, deps.linked, inputs)
 	}()
 	sessionResult := make(chan error, 1)
@@ -302,6 +308,8 @@ func (c Connector) runSession(ctx context.Context, deps sessionDeps) error {
 	defer deps.linked.set(nil)
 	deps.client.set(client)
 	defer deps.client.set(nil)
+	deps.names.set(namer)
+	defer deps.names.set(nil)
 	select {
 	case <-ctx.Done():
 		return ctx.Err()

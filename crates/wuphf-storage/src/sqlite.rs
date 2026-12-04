@@ -292,6 +292,23 @@ impl TopologyStore for SqliteStorage {
         Ok(any.is_some())
     }
 
+    async fn threaded_conversations(&self) -> StorageResult<Vec<ConversationId>> {
+        let rows = sqlx::query(
+            "SELECT DISTINCT ce.conversation_id FROM conversation_endpoints ce
+             JOIN aliases a ON a.endpoint_id = ce.endpoint_id
+             WHERE a.thread_key <> ''",
+        )
+        .fetch_all(&self.pool)
+        .await?;
+        rows.into_iter()
+            .map(|row| {
+                uuid::Uuid::parse_str(row.get("conversation_id"))
+                    .map(ConversationId)
+                    .map_err(|err| StorageError::Identifier(err.to_string()))
+            })
+            .collect()
+    }
+
     async fn conversation(
         &self,
         conversation_id: ConversationId,
@@ -360,14 +377,16 @@ impl TopologyStore for SqliteStorage {
         Ok(())
     }
 
-    async fn set_conversation_title(
+    async fn set_conversation_name(
         &self,
         conversation_id: ConversationId,
         title: &str,
+        icon: Option<&str>,
     ) -> StorageResult<()> {
         let mut transaction = self.pool.begin().await?;
         let mut conversation = conversation_in(&mut transaction, conversation_id).await?;
         conversation.title = Some(title.to_owned());
+        conversation.icon = icon.map(str::to_owned);
         update_conversation_payload(&mut transaction, &conversation).await?;
         transaction.commit().await?;
         Ok(())
@@ -1547,7 +1566,7 @@ impl ChatProfileStore for SqliteStorage {
             })
             .collect::<StorageResult<Vec<_>>>()?;
         chats.sort_by(|(a, x), (b, y)| {
-            (&a.0, &x.title, &x.chat_id).cmp(&(&b.0, &y.title, &y.chat_id))
+            (&a.0, x.name.display(), &x.chat_id).cmp(&(&b.0, y.name.display(), &y.chat_id))
         });
         Ok(chats)
     }

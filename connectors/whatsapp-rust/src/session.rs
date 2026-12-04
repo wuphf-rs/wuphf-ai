@@ -94,6 +94,10 @@ pub type CurrentResync = Current<Resync>;
 /// The current session's contact names, for the chat list (plan 088).
 pub type CurrentContacts = Current<Arc<Contacts>>;
 
+/// The current session's chat namer, for the core's requests for chat
+/// names (plan 099).
+pub type CurrentTitles = Current<Arc<ChatTitles>>;
+
 /// What every session of the process shares.
 pub struct Shared {
     pub config: Config,
@@ -120,6 +124,9 @@ pub struct Shared {
     pub typing: Arc<crate::typing_watch::TypingWatch>,
     /// The current session's contact names, for the chat list.
     pub contacts: CurrentContacts,
+    /// The current session's chat namer, for the core's requests for chat
+    /// names.
+    pub titles: CurrentTitles,
     /// Canonical ids for every frame the sessions send, and the identity
     /// migrations already reported; process-wide, as a mapping outlives a
     /// session.
@@ -179,6 +186,7 @@ async fn run_once(shared: &Shared, cancel: &CancellationToken) -> anyhow::Result
     shared.contacts.set(Arc::clone(&contacts));
     let inputs = &shared.inputs;
     let titles = Arc::new(ChatTitles::new(Arc::clone(&shared.groups), contacts));
+    shared.titles.set(Arc::clone(&titles));
     let normalizer = Normalizer::new(
         inputs.clone(),
         Arc::clone(&titles),

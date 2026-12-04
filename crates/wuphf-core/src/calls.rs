@@ -11,7 +11,7 @@
 use std::sync::Arc;
 
 use wuphf_model::{
-    CALLS_CHAT_ID, CALLS_TITLE, CallNote, CallOutcome, CallPhase, CallReport, ChatAddress,
+    CALLS_CHAT_ID, CallNote, CallOutcome, CallPhase, CallReport, ChatAddress, ChatKind, ChatName,
     ConnectorId, EndpointId, Event, EventKind, IgnoreReason, IngestOutcome, MessageId, NewMessage,
     SourceAddress, SpanTarget, TextSpan,
 };
@@ -74,7 +74,7 @@ where
             source: SourceAddress {
                 connector_id,
                 address,
-                chat_title: Some(CALLS_TITLE.to_owned()),
+                chat_name: Some(ChatName::new(ChatKind::Calls)),
             },
             payload: EventKind::NewMessage(NewMessage {
                 native_id: report.call_id,
@@ -153,12 +153,10 @@ where
     ) -> Result<(String, Vec<TextSpan>), CoreError> {
         let group = match &note.group_chat_id {
             Some(group_id) => {
+                let routing = self.routing.routing();
                 let title = self
-                    .storage
-                    .chat_profile(connector_id, group_id)
-                    .await?
-                    .and_then(|profile| profile.title)
-                    .filter(|title| !title.trim().is_empty());
+                    .chat_display_name(&routing, connector_id, group_id)
+                    .await?;
                 Some((
                     group_id.as_str(),
                     title.unwrap_or_else(|| user_part(group_id)),

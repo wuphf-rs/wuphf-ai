@@ -419,6 +419,7 @@ async fn the_registration_carries_the_declaration() {
         commands: None,
         prober: None,
         chats: None,
+        describer: None,
     });
     let (_inputs, inputs_rx) = mpsc::channel(1);
     let cancel = CancellationToken::new();

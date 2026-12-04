@@ -61,7 +61,9 @@ impl ChatLister for WhatsAppChats {
     }
 }
 
-/// A directory chat as the core's chat list holds it.
+/// A directory chat as the core's chat list holds it: named by its kind and
+/// its directory title (plan 099), which renders as the topic would under
+/// the default templates.
 fn listed(chat: DirectoryChat) -> pb::ListedChat {
     let kind = match chat.kind {
         DirectoryChatKind::Direct => pb::ChatKind::Direct,
@@ -71,8 +73,11 @@ fn listed(chat: DirectoryChat) -> pb::ListedChat {
     };
     pb::ListedChat {
         chat_id: chat.chat.address.chat_id,
-        title: chat.title,
-        kind: kind.into(),
+        name: Some(pb::ChatName {
+            kind: kind.into(),
+            title: chat.title,
+            ..Default::default()
+        }),
     }
 }
 
@@ -94,8 +99,11 @@ mod tests {
             listed(chat),
             pb::ListedChat {
                 chat_id: "120363000000000001@g.us".into(),
-                title: "Street".into(),
-                kind: pb::ChatKind::Community.into(),
+                name: Some(pb::ChatName {
+                    kind: pb::ChatKind::Community.into(),
+                    title: "Street".into(),
+                    ..Default::default()
+                }),
             }
         );
     }

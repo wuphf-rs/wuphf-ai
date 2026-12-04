@@ -63,6 +63,8 @@ pub struct GroupFacts {
     pub disappearing_seconds: u32,
     /// The community the group belongs to (plan 085), when it is in one.
     pub community: Option<Jid>,
+    /// The group is a community itself (plan 099: its kind).
+    pub is_community: bool,
 }
 
 /// Group facts by canonical group JID, fetched on a miss or after the TTL.
@@ -97,6 +99,7 @@ impl GroupDirectory {
             listed => u32::try_from(listed).unwrap_or(u32::MAX),
         };
         let community = community::parent_of(&metadata).cloned();
+        let is_community = metadata.is_parent_group;
         let facts = GroupFacts {
             subject: metadata.subject.unwrap_or_default(),
             description: metadata.description.unwrap_or_default(),
@@ -106,6 +109,7 @@ impl GroupDirectory {
                 .and_then(|ephemeral| ephemeral.expiration)
                 .unwrap_or(0),
             community,
+            is_community,
         };
         self.entries
             .lock()
@@ -125,18 +129,18 @@ impl GroupDirectory {
         Some((parent, name))
     }
 
-    /// A group's display title (`[G] Community › Group` in a community) and
+    /// A group's name as parts (its community's name with it, plan 099) and
     /// its community as the core is told it.
     pub async fn identity(
         &self,
         client: &Client,
         jid: &Jid,
-    ) -> Option<(Option<String>, pb::ChatCommunity)> {
+    ) -> Option<(Option<pb::ChatName>, pb::ChatCommunity)> {
         let facts = self.facts(client, jid).await?;
         let community = self.community(client, &facts).await;
         let name = community.as_ref().map(|(_, name)| name.as_str());
         Some((
-            community::group_title(&facts.subject, name),
+            community::group_name(&facts.subject, name, facts.is_community),
             community::reported(community.as_ref().map(|(jid, name)| (jid, name.as_str()))),
         ))
     }
@@ -171,6 +175,7 @@ mod tests {
             participant_count: 4,
             disappearing_seconds: 604_800,
             community: None,
+            is_community: false,
         };
         directory
             .entries
