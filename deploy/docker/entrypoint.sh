@@ -3,7 +3,8 @@
 # reaps the converters' children and forwards the stop signal). Started as
 # root, it first gives each mounted state directory to that user (the whole
 # tree only when its owner differs: a directory Docker just created, or a
-# PUID change), then drops every privilege, tini's too. Started as another
+# PUID change) and every entry of the mounted config directory not already
+# theirs, then drops every privilege, tini's too. Started as another
 # user (`docker run --user`), it runs the command as that user.
 set -eu
 
@@ -19,6 +20,14 @@ for directory in /var/lib/wuphf/*; do
         chown -R "$uid:$gid" "$directory"
     fi
 done
+# The config directory too: setup saves through a temporary file beside the
+# config, so it needs the directory, and reads the files back. It is small,
+# so every entry is checked, not only the directory: a file copied in with
+# sudo is taken as well.
+if mountpoint -q /etc/wuphf; then
+    find /etc/wuphf \( ! -user "$uid" -o ! -group "$gid" \) \
+        -exec chown -h "$uid:$gid" {} +
+fi
 # Files written here (sessions, the database) are the user's alone.
 umask 0027
 

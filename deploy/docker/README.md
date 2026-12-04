@@ -30,9 +30,12 @@ Relative paths in the example configs (`sqlite://wuphf.sqlite`,
 `session_file`, `session_database`) therefore land in `data/<part>/`.
 
 Every part runs as `PUID:PGID` from `.env` (your own user). On each start,
-the entrypoint gives the part's data directories to that user, including
-those Docker just created, then drops every privilege. The files are then
-yours to read, copy and back up.
+the entrypoint gives the part's data directories and `config/` to that user,
+including directories Docker just created and files copied in with `sudo`.
+Then it drops every privilege. The files are then yours to read, copy and
+back up, and setup can save into `config/`. Started with `--user`, the
+entrypoint changes no owner, so that user must own `config/` and `data/`
+already.
 
 ## Install
 
