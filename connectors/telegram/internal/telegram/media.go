@@ -28,6 +28,11 @@ func (m MediaCodec) Inbound(
 	ctx context.Context,
 	media tg.MessageMediaClass,
 ) ([]*wuphfpb.Attachment, bool, error) {
+	// A link preview is Telegram's rendering of a URL in the text, not media
+	// the sender attached: the message is its text alone.
+	if _, preview := media.(*tg.MessageMediaWebPage); preview {
+		return nil, true, nil
+	}
 	metadata, location, ok := inboundMedia(media)
 	if !ok {
 		return nil, false, nil

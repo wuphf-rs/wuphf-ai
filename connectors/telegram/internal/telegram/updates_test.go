@@ -98,6 +98,31 @@ func TestNormalizeSkipsUnsupportedMediaAndOutgoing(t *testing.T) {
 	}
 }
 
+// A message with a link carries Telegram's preview of it as media; the
+// message is bridged as its text, and the preview is neither an attachment
+// nor downloaded (the zero codec has no downloader).
+func TestNormalizeBridgesALinkWithItsPreviewAsText(t *testing.T) {
+	t.Parallel()
+
+	normalizer := NewNormalizer(NewPeerCache(), make(chan *wuphfpb.ClientFrame), MediaCodec{})
+	previews := map[string]tg.WebPageClass{
+		"pending": &tg.WebPagePending{ID: 1},
+		"loaded":  &tg.WebPage{ID: 2, URL: "https://example.com/a", DisplayURL: "example.com/a"},
+		"empty":   &tg.WebPageEmpty{ID: 3},
+	}
+	for name, preview := range previews {
+		message := &tg.Message{ID: 1, PeerID: &tg.PeerChannel{ChannelID: 99}, Message: "see https://example.com/a"}
+		message.SetMedia(&tg.MessageMediaWebPage{Webpage: preview})
+		event, ok, err := normalizer.normalize(context.Background(), tg.Entities{}, message)
+		if err != nil || !ok {
+			t.Fatalf("%s preview: normalize() ok=%v err=%v", name, ok, err)
+		}
+		if event.GetText() != "see https://example.com/a" || len(event.GetAttachments()) != 0 {
+			t.Fatalf("%s preview: text = %q, attachments = %v", name, event.GetText(), event.GetAttachments())
+		}
+	}
+}
+
 func TestHandleQueuesMessageCreateFrame(t *testing.T) {
 	t.Parallel()
 
