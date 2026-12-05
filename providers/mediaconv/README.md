@@ -1,8 +1,9 @@
 # mediaconv provider
 
 `wuphf-mediaconv` converts animated stickers between the formats chat platforms
-use, makes a video of a photo over an audio clip (an Instagram photo post
-with music, plan 089), and makes a whole sticker pack ready for WhatsApp (plan
+use, converts voice notes and GIFs to the formats X takes (plan 100), makes a
+video of a photo over an audio clip (an Instagram photo post with music, plan
+089), and makes a whole sticker pack ready for WhatsApp (plan
 090). It is a remote-function provider: it dials the core, registers
 `media.convert@1`, `media.still_video@1` and `media.sticker_pack@1`, and serves the
 conversions connectors ask the core for. Connectors carry no conversion code or
@@ -16,10 +17,11 @@ The call carries the source as its single media id and these args (JSON):
 |-------|---------|
 | `source_mime_type` | MIME type of the source, e.g. `video/webm`. |
 | `source_file_name` | Its file name; the extension is used when the MIME type does not settle the format. |
-| `target_mime_type` | Required. `video/webm` or `image/webp`. |
+| `target_mime_type` | Required. `video/webm`, `image/webp`, `audio/mp4` or `image/gif`. |
 
-The result's single media id is the converted sticker, uploaded to the core's
-media store as an animated sticker, and its body is
+The result's single media id is the converted media, uploaded to the core's
+media store as an animated sticker (an `audio/mp4` result as audio, an
+`image/gif` one as an animated image), and its body is
 `{"mime_type": "...", "file_name": "..."}`. The JSON Schemas in
 `internal/convert/handler.go` are the reference for both bodies.
 
@@ -30,6 +32,8 @@ Supported conversions:
 | animated WebP (WhatsApp) | `video/webm` | ImageMagick decodes to APNG, ffmpeg encodes VP9 (512 px, 3 s) | Telegram |
 | Lottie `.tgs` (Telegram) | `image/webp` | rlottie renderer, stepped down to fit 1 MiB | WhatsApp |
 | any ffmpeg-decodable video (Telegram WebM) | `image/webp` | ffmpeg | WhatsApp |
+| any ffmpeg-decodable audio (OGG/Opus voice notes) | `audio/mp4` | ffmpeg (AAC in an M4A) | X (voice notes) |
+| any ffmpeg-decodable video (Telegram MP4 GIFs) | `image/gif` | ffmpeg (palettegen, looping, stepped down to fit 15 MiB) | X (GIFs) |
 
 Any other pair fails with `UNSUPPORTED`; a missing tool or a failed conversion
 fails with `FAILED`. The caller then falls back (Telegram sends a static

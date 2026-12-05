@@ -15,8 +15,14 @@ import (
 // Normalizer turns twittermeow's processed XChat events into client frames
 // for the core, tagged with X's own conversation and message ids. It owns
 // no mapping and decides nothing about routing: the core does.
+// inboundMedia brings a message's media into the core; *MediaCodec is one.
+type inboundMedia interface {
+	Inbound(ctx context.Context, msg *types.Message) ([]*wuphfpb.Attachment, []string)
+}
+
 type Normalizer struct {
 	dir       *Directory
+	media     inboundMedia
 	ownID     string
 	reactions reactionBook
 	inputs    chan<- *wuphfpb.ClientFrame
@@ -28,6 +34,12 @@ type Normalizer struct {
 // them.
 func NewNormalizer(inputs chan<- *wuphfpb.ClientFrame, dir *Directory, ownID string, reactions reactionBook, logger zerolog.Logger) *Normalizer {
 	return &Normalizer{dir: dir, ownID: ownID, reactions: reactions, inputs: inputs, logger: logger}
+}
+
+// WithMedia bridges messages' media through media (nil: notes only).
+func (n *Normalizer) WithMedia(media inboundMedia) *Normalizer {
+	n.media = media
+	return n
 }
 
 // Handle is twittermeow's XChat event handler. It reports false only when a
@@ -64,7 +76,17 @@ func (n *Normalizer) emitMessage(ctx context.Context, msg *types.Message) error 
 		return nil
 	}
 	text := messageText(data)
-	if text == "" {
+	var attachments []*wuphfpb.Attachment
+	if n.media != nil {
+		var notes []string
+		attachments, notes = n.media.Inbound(ctx, msg)
+		for _, note := range notes {
+			text = appendLine(text, note)
+		}
+	} else if count := len(attachmentsOf(data)); count > 0 {
+		text = appendLine(text, fmt.Sprintf("📎 %d attachment(s), open on X", count))
+	}
+	if text == "" && len(attachments) == 0 {
 		return nil
 	}
 	sender := data.SenderID
@@ -82,7 +104,10 @@ func (n *Normalizer) emitMessage(ctx context.Context, msg *types.Message) error 
 		// direct chat's two sides are indistinguishable (as Instagram does).
 		Participant: &sender,
 		TimestampMs: timestampMS(firstNonEmpty(data.Time, msg.Time)),
-		Text:        &text,
+		Attachments: attachments,
+	}
+	if text != "" {
+		event.Text = &text
 	}
 	if name := n.dir.UserName(sender); name != "" {
 		event.SenderName = &name
@@ -170,8 +195,8 @@ func (n *Normalizer) emitRename(ctx context.Context, chatID, title string) error
 }
 
 // messageText is what a message says, with X's short links expanded, a
-// forward's text, notices (calls) as a line of text, and a note for
-// attachments (bridged with media, plan 100 step 7).
+// forward's text, and notices (calls) as a line of text. Media is the
+// codec's.
 func messageText(data types.MessageData) string {
 	var lines []string
 	if data.Notice != nil {
@@ -185,20 +210,7 @@ func messageText(data types.MessageData) string {
 	if text := strings.TrimSpace(expandLinks(data.Text, data.Entities)); text != "" {
 		lines = append(lines, text)
 	}
-	if count := attachmentCount(data); count > 0 {
-		lines = append(lines, fmt.Sprintf("📎 %d attachment(s), open on X", count))
-	}
 	return strings.Join(lines, "\n")
-}
-
-func attachmentCount(data types.MessageData) int {
-	if len(data.Attachments) > 0 {
-		return len(data.Attachments)
-	}
-	if data.Attachment != nil {
-		return 1
-	}
-	return 0
 }
 
 // expandLinks replaces X's t.co links with the links they stand for.

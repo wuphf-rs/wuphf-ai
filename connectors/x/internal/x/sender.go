@@ -12,6 +12,8 @@ import (
 	"go.mau.fi/mautrix-twitter/pkg/twittermeow"
 	"go.mau.fi/mautrix-twitter/pkg/twittermeow/data/payload"
 	"go.mau.fi/mautrix-twitter/pkg/twittermeow/data/response"
+
+	"github.com/google/uuid"
 )
 
 // SendClient is the part of the twittermeow client the sender drives.
@@ -32,9 +34,15 @@ type reactionBook interface {
 // Sender executes the core's dispatches on X. Copies are addressed by their
 // XChat sequence id, which is what X's edits, deletes, reactions and replies
 // name, and what the websocket echo of a send carries as its message id.
+// outboundMedia uploads a dispatch's media for a message; *MediaCodec is one.
+type outboundMedia interface {
+	Outbound(ctx context.Context, conversationID, messageID string, attachments []*wuphfpb.Attachment) ([]*payload.MessageAttachment, []string, error)
+}
+
 type Sender struct {
 	client    SendClient
 	reactions reactionBook
+	media     outboundMedia
 }
 
 var _ coreclient.Reactor = Sender{}
@@ -43,26 +51,47 @@ func NewSender(client SendClient, reactions reactionBook) Sender {
 	return Sender{client: client, reactions: reactions}
 }
 
+// WithMedia sends dispatches' media through media (nil: a note instead).
+func (s Sender) WithMedia(media outboundMedia) Sender {
+	s.media = media
+	return s
+}
+
 // SendMessage sends a text dispatch. X has no topics, so the returned thread
 // id is always empty.
 func (s Sender) SendMessage(ctx context.Context, dispatch *wuphfpb.MessageCreateDispatch) (string, string, error) {
-	text := dispatch.GetText()
-	if len(dispatch.Attachments) > 0 {
-		// Media comes with plan 100 step 7; until then the text goes alone,
-		// with a note.
-		text = appendLine(text, fmt.Sprintf("📎 %d attachment(s) not sent to X yet", len(dispatch.Attachments)))
-	}
-	if strings.TrimSpace(text) == "" {
-		return "", "", coreclient.Permanent(errors.New("X dispatch has no text to send"))
-	}
 	chatID := dispatch.GetTargetChatId()
 	if chatID == "" {
 		return "", "", coreclient.Permanent(errors.New("X dispatch has no target chat"))
 	}
+	// The media is uploaded for this message id, and sent under it.
+	messageID := uuid.NewString()
+	text := dispatch.GetText()
+	var media []*payload.MessageAttachment
+	if len(dispatch.Attachments) > 0 {
+		if s.media == nil {
+			text = appendLine(text, fmt.Sprintf("📎 %d attachment(s) not sent to X", len(dispatch.Attachments)))
+		} else {
+			var notes []string
+			var err error
+			media, notes, err = s.media.Outbound(ctx, chatID, messageID, dispatch.Attachments)
+			if err != nil {
+				return "", "", err
+			}
+			for _, note := range notes {
+				text = appendLine(text, note)
+			}
+		}
+	}
+	if strings.TrimSpace(text) == "" && len(media) == 0 {
+		return "", "", coreclient.Permanent(errors.New("X dispatch has nothing to send"))
+	}
 	opts := twittermeow.SendEncryptedMessageOpts{
 		ConversationID: chatID,
+		MessageID:      messageID,
 		// The X account is the owner's: the owner's own copies are unlabelled.
-		Text: labelledText(render.SenderLabel(dispatch, true), text),
+		Text:        strings.TrimSpace(labelledText(render.SenderLabel(dispatch, true), text)),
+		Attachments: media,
 	}
 	if reply := dispatch.GetReplyToPlatformMessageId(); reply != "" {
 		opts.ReplyTo = &payload.ReplyingToPreview{ReplyingToMessageSequenceId: &reply}

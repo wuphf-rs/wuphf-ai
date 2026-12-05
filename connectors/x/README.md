@@ -10,7 +10,7 @@ built `wuphf-x` is distributed under AGPL-3.0. Its source is this repository.
 `pin.go` and `keystore.go` are adapted from mautrix-twitter's
 `pkg/connector` and keep its attribution.
 
-## Status: plan 100 steps 1–6
+## Status: plan 100 steps 1–7
 
 Text bridges both ways:
 
@@ -24,14 +24,22 @@ Text bridges both ways:
   websocket reconnected, is replayed from the newest sequence id bridged
   (`backfill_on_start`). The first run starts from now: older history is not
   replayed.
+- **Media both ways:** photos, videos, GIFs, voice notes and files from X
+  are decrypted into the mirror (a voice note arrives as M4A audio). Going
+  to X, media rides with its text: a voice note (OGG/Opus) is converted to
+  an X voice note and a Telegram GIF (MP4) to a real GIF by the core's
+  `media.convert@1` (`providers/mediaconv`, which needs
+  `functions_token_env` when the core sets an invoke token). Without it, a
+  GIF goes as a video and a voice note as a note. A medium X refuses (too
+  large) becomes a note.
 
 Copies are addressed by their XChat **sequence id**: the id X's edits,
 deletes, reactions and replies name, and the id a send's echo carries.
 That is how the core recognises the echo of a message it sent.
 
-Still to come (later steps of the plan): media both ways, shared posts and `x.fetch_post@1`, the
-proxy's owner notices, and packaging. Attachments arrive as a note until
-then. Message requests are not bridged: accept them in the X app.
+Still to come (later steps of the plan): shared posts with their media and
+`x.fetch_post@1`, the proxy's owner notices, and packaging. Message requests
+are not bridged: accept them in the X app.
 
 ## Link the account
 

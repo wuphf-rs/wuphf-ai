@@ -143,6 +143,9 @@ func TestSourceExt(t *testing.T) {
 		{"application/x-tgsticker", "", ".tgs"},
 		{"image/webp", "", ".webp"},
 		{"video/mp4", "clip.mp4", ".mp4"},
+		{"audio/ogg", "voice", ".ogg"},
+		{"audio/mp4", "", ".m4a"},
+		{"image/gif", "", ".gif"},
 		{"", "sticker.tgs", ".tgs"},
 		{"", "", ".bin"},
 	} {
@@ -168,4 +171,21 @@ func buildWebM(t *testing.T) []byte {
 		t.Fatal(err)
 	}
 	return data
+}
+
+// X's targets (plan 100) store their results as what they are, not as
+// stickers.
+func TestPickStoresXTargetsByKind(t *testing.T) {
+	t.Parallel()
+	voice, err := pick(".ogg", "audio/mp4")
+	if err != nil || voice.kind != wuphfpb.Attachment_KIND_AUDIO || voice.animated || voice.fileName != "voice.m4a" {
+		t.Fatalf("audio/mp4: %+v, %v", voice, err)
+	}
+	gif, err := pick(".mp4", "image/gif")
+	if err != nil || gif.kind != wuphfpb.Attachment_KIND_IMAGE || !gif.animated || gif.fileName != "animation.gif" {
+		t.Fatalf("image/gif: %+v, %v", gif, err)
+	}
+	if webp, _ := pick(".webm", "image/webp"); webp.kind != wuphfpb.Attachment_KIND_STICKER || !webp.animated {
+		t.Fatalf("stickers stay stickers: %+v", webp)
+	}
 }

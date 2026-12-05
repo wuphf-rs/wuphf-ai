@@ -4,9 +4,12 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"os"
+	"time"
 
 	"github.com/rs/zerolog"
 	coreclient "github.com/wuphf-rs/wuphf-ai/connectors/shared/coreclient"
+	"github.com/wuphf-rs/wuphf-ai/connectors/shared/functions"
 	"github.com/wuphf-rs/wuphf-ai/connectors/shared/logging"
 	"github.com/wuphf-rs/wuphf-ai/connectors/shared/sessionlock"
 	"github.com/wuphf-rs/wuphf-ai/connectors/shared/settings"
@@ -16,6 +19,10 @@ import (
 	"go.mau.fi/mautrix-twitter/pkg/twittermeow/data/response"
 	"go.mau.fi/mautrix-twitter/pkg/twittermeow/data/types"
 )
+
+// convertTimeout bounds one media.convert@1 call, waiting for a provider
+// included.
+const convertTimeout = 2 * time.Minute
 
 type Connector struct {
 	cfg    config.File
@@ -91,9 +98,24 @@ func (c Connector) Run(ctx context.Context) error {
 	}
 	logger.Info().Str("screen_name", account.ScreenName).Msg("X account loaded")
 
+	// Media goes through the core's store; voice notes and GIFs for X are
+	// converted by the core's media.convert@1 (providers/mediaconv). Without
+	// a provider the call fails and the medium is sent another way.
+	media, err := coreclient.DialMedia(c.cfg.CoreAddress, coreToken)
+	if err != nil {
+		return err
+	}
+	defer media.Close()
+	fns, err := functions.Dial(c.cfg.CoreAddress, os.Getenv(c.cfg.FunctionsTokenEnv), c.cfg.ConnectorID)
+	if err != nil {
+		return err
+	}
+	defer fns.Close()
+	codec := NewMediaCodec(client, media, functions.MediaConverter{Functions: fns, Media: media, Timeout: convertTimeout}, logger)
+
 	inputs := make(chan *wuphfpb.ClientFrame, 128)
 	dir := NewDirectory(account.UserID)
-	normalizer := NewNormalizer(inputs, dir, account.UserID, store, logger)
+	normalizer := NewNormalizer(inputs, dir, account.UserID, store, logger).WithMedia(codec)
 	// The legacy REST and stream handlers are unused (message requests are
 	// out of scope), but twittermeow expects them set.
 	client.SetEventHandler(func(types.TwitterEvent, *response.TwitterInboxData) bool { return true }, nil, nil)
@@ -150,7 +172,7 @@ func (c Connector) Run(ctx context.Context) error {
 			Chats:       chatLister{dir: dir},
 			// Chat names as parts, when the core asks (plan 099).
 			Describer: describer{dir: dir},
-		}, logger).Run(ctx, NewSender(client, store), inputs)
+		}, logger).Run(ctx, NewSender(client, store).WithMedia(codec), inputs)
 	}()
 	// The websocket starts after the core consumer, so events do not wait on
 	// the input channel before anything drains it.

@@ -27,7 +27,7 @@ const RequestSchema = `{
   "properties": {
     "source_mime_type": {"type": "string", "description": "MIME type of the source media, e.g. video/webm."},
     "source_file_name": {"type": "string", "description": "File name of the source media; its extension is used when the MIME type is unknown."},
-    "target_mime_type": {"type": "string", "enum": ["video/webm", "image/webp"], "description": "MIME type to convert to."}
+    "target_mime_type": {"type": "string", "enum": ["video/webm", "image/webp", "audio/mp4", "image/gif"], "description": "MIME type to convert to."}
   },
   "required": ["target_mime_type"]
 }`
@@ -84,7 +84,7 @@ func (h handler) handle(ctx context.Context, call functions.Call) (functions.Res
 		return functions.Result{}, functions.InvalidArgument("media.convert takes exactly one media id")
 	}
 	ext := sourceExt(args.SourceMimeType, args.SourceFileName)
-	convert, fileName, err := pick(ext, args.TargetMimeType)
+	picked, err := pick(ext, args.TargetMimeType)
 	if err != nil {
 		return functions.Result{}, err
 	}
@@ -93,7 +93,7 @@ func (h handler) handle(ctx context.Context, call functions.Call) (functions.Res
 	if err != nil {
 		return functions.Result{}, fmt.Errorf("download source media: %w", err)
 	}
-	converted, err := convert(ctx, source, ext)
+	converted, err := picked.convert(ctx, source, ext)
 	if err != nil {
 		var missing *mediaconv.MissingToolError
 		if errors.As(err, &missing) {
@@ -103,37 +103,55 @@ func (h handler) handle(ctx context.Context, call functions.Call) (functions.Res
 	}
 	size := uint64(len(converted))
 	uploaded, err := h.media.Upload(ctx, &wuphfpb.MediaMetadata{
-		Kind:      wuphfpb.Attachment_KIND_STICKER,
-		FileName:  &fileName,
+		Kind:      picked.kind,
+		FileName:  &picked.fileName,
 		MimeType:  &args.TargetMimeType,
 		SizeBytes: &size,
-		Animated:  true,
+		Animated:  picked.animated,
 	}, converted)
 	if err != nil {
 		return functions.Result{}, fmt.Errorf("upload converted media: %w", err)
 	}
 	return functions.Result{
-		Body:     functions.MediaConvertResult{MimeType: args.TargetMimeType, FileName: fileName},
+		Body:     functions.MediaConvertResult{MimeType: args.TargetMimeType, FileName: picked.fileName},
 		MediaIDs: []string{uploaded.GetMediaId()},
 	}, nil
 }
 
+// choice is a picked conversion and what its result is stored as.
+type choice struct {
+	convert  conversion
+	fileName string
+	kind     wuphfpb.Attachment_Kind
+	animated bool
+}
+
+// sticker is a conversion whose result is an animated sticker.
+func sticker(convert conversion, fileName string) choice {
+	return choice{convert: convert, fileName: fileName, kind: wuphfpb.Attachment_KIND_STICKER, animated: true}
+}
+
 // pick chooses the conversion for a source extension and target MIME type,
-// and the converted file's name.
-func pick(ext, target string) (conversion, string, error) {
+// and what the converted media is stored as.
+func pick(ext, target string) (choice, error) {
 	switch {
 	case target == "video/webm" && ext == ".webp":
-		return func(ctx context.Context, data []byte, _ string) ([]byte, error) {
+		return sticker(func(ctx context.Context, data []byte, _ string) ([]byte, error) {
 			return mediaconv.AnimatedWebPToWebM(ctx, data)
-		}, "sticker.webm", nil
+		}, "sticker.webm"), nil
 	case target == "image/webp" && ext == ".tgs":
-		return func(_ context.Context, data []byte, _ string) ([]byte, error) {
+		return sticker(func(_ context.Context, data []byte, _ string) ([]byte, error) {
 			return mediaconv.TGSToAnimatedWebP(data)
-		}, "sticker.webp", nil
+		}, "sticker.webp"), nil
 	case target == "image/webp":
-		return mediaconv.ToAnimatedWebP, "sticker.webp", nil
+		return sticker(mediaconv.ToAnimatedWebP, "sticker.webp"), nil
+	// X (plan 100): a voice note as AAC in an M4A, a GIF as a real GIF.
+	case target == "audio/mp4":
+		return choice{convert: mediaconv.ToM4A, fileName: "voice.m4a", kind: wuphfpb.Attachment_KIND_AUDIO}, nil
+	case target == "image/gif":
+		return choice{convert: mediaconv.ToGIF, fileName: "animation.gif", kind: wuphfpb.Attachment_KIND_IMAGE, animated: true}, nil
 	default:
-		return nil, "", functions.Unsupported("cannot convert %s to %s", ext, target)
+		return choice{}, functions.Unsupported("cannot convert %s to %s", ext, target)
 	}
 }
 
@@ -143,6 +161,16 @@ func sourceExt(mimeType, fileName string) string {
 	switch mimeType {
 	case "video/webm":
 		return ".webm"
+	case "video/mp4":
+		return ".mp4"
+	case "audio/ogg", "audio/opus":
+		return ".ogg"
+	case "audio/mpeg":
+		return ".mp3"
+	case "audio/mp4":
+		return ".m4a"
+	case "image/gif":
+		return ".gif"
 	case "application/x-tgsticker":
 		return ".tgs"
 	case "image/webp":

@@ -7,6 +7,7 @@ replace github.com/wuphf-rs/wuphf-ai/proto/go => ../../proto/go
 replace github.com/wuphf-rs/wuphf-ai/connectors/shared => ../shared
 
 require (
+	github.com/google/uuid v1.6.0
 	github.com/mattn/go-sqlite3 v1.14.53
 	github.com/pelletier/go-toml/v2 v2.4.3
 	github.com/propheci/botconf/go v0.18.0
@@ -35,7 +36,6 @@ require (
 	github.com/erikgeiser/coninput v0.0.0-20211004153227-1c3628e74d0f // indirect
 	github.com/fxamacker/cbor/v2 v2.9.4 // indirect
 	github.com/google/go-querystring v1.2.0 // indirect
-	github.com/google/uuid v1.6.0 // indirect
 	github.com/icholy/digest v1.2.0 // indirect
 	github.com/imroc/req/v3 v3.56.0 // indirect
 	github.com/invopop/jsonschema v0.14.0 // indirect

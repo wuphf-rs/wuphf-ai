@@ -173,7 +173,7 @@ let
   wuphf-x = go {
     binary = "wuphf-x";
     module = "connectors/x";
-    vendorHash = "sha256-pcU1+DB3r+/JuDEQzsoEhivkW65fX9CbFJXpufRoFMg=";
+    vendorHash = "sha256-Qy2FUaD+u2B6OdeTPlKDJ0sIDhaLWixNZprJuIn4OmI=";
     # The session file is SQLite (mattn/go-sqlite3).
     cgo = true;
     description = "wuphf X connector (XChat, mautrix-twitter)";
