@@ -303,6 +303,7 @@ pub fn platform_label(platform: i32) -> &'static str {
         Ok(pb::Platform::Slack) => "SL",
         Ok(pb::Platform::Matrix) => "MX",
         Ok(pb::Platform::Instagram) => "IG",
+        Ok(pb::Platform::X) => "X",
         _ => "??",
     }
 }

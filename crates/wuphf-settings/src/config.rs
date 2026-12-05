@@ -754,8 +754,8 @@ impl RuleEntryKind {
 pub struct ConnectorConfiguration {
     /// The connector's id, as its own config names it (`connector_id`).
     pub id: String,
-    /// `whatsapp`, `telegram`, `instagram`, `discord`, `signal`, `slack`,
-    /// `matrix`, or `other:<name>`.
+    /// `whatsapp`, `telegram`, `instagram`, `x`, `discord`, `signal`,
+    /// `slack`, `matrix`, or `other:<name>`.
     pub platform: String,
     /// Environment variable holding this connector's token. The connector
     /// presents it as `authorization: Bearer <token>`; its own config names

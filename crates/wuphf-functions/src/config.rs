@@ -45,6 +45,8 @@ pub struct FunctionsConfig {
     /// `[functions]` section with the same id and token variable, and list it
     /// here (`id = "instagram-main"`, `token_env =
     /// "WUPHF_PROVIDER_INSTAGRAM_TOKEN"`, `functions = ["instagram.fetch_media"]`).
+    /// The X connector serves `x.fetch_post` the same way (`id = "x-main"`,
+    /// `token_env = "WUPHF_PROVIDER_X_TOKEN"`, `functions = ["x.fetch_post"]`).
     #[cfg_attr(
         feature = "describe",
         botconf(example = [{

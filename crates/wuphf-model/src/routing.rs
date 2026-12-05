@@ -18,6 +18,7 @@ pub enum Platform {
     Slack,
     Matrix,
     Instagram,
+    X,
     Other(String),
 }
 
@@ -33,6 +34,7 @@ impl fmt::Display for Platform {
             Platform::Slack => "slack",
             Platform::Matrix => "matrix",
             Platform::Instagram => "instagram",
+            Platform::X => "x",
             Platform::Other(name) => return write!(f, "other:{name}"),
         };
         f.write_str(name)
@@ -51,6 +53,7 @@ impl FromStr for Platform {
             "slack" => Ok(Platform::Slack),
             "matrix" => Ok(Platform::Matrix),
             "instagram" => Ok(Platform::Instagram),
+            "x" => Ok(Platform::X),
             _ => match name.strip_prefix("other:") {
                 Some(other) => Ok(Platform::Other(other.to_owned())),
                 None => Err(UnknownPlatform(name.to_owned())),
@@ -577,7 +580,7 @@ mod tests {
         }
     }
 
-    fn named_platforms() -> [(&'static str, Platform); 7] {
+    fn named_platforms() -> [(&'static str, Platform); 8] {
         [
             ("whatsapp", Platform::WhatsApp),
             ("telegram", Platform::Telegram),
@@ -586,6 +589,7 @@ mod tests {
             ("slack", Platform::Slack),
             ("matrix", Platform::Matrix),
             ("instagram", Platform::Instagram),
+            ("x", Platform::X),
         ]
     }
 

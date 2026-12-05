@@ -270,6 +270,7 @@ fn platform_to_proto(platform: &Platform) -> pb::Platform {
         Platform::Slack => pb::Platform::Slack,
         Platform::Matrix => pb::Platform::Matrix,
         Platform::Instagram => pb::Platform::Instagram,
+        Platform::X => pb::Platform::X,
         Platform::Other(_) => pb::Platform::Unspecified,
     }
 }

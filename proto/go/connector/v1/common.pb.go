@@ -32,6 +32,7 @@ const (
 	Platform_PLATFORM_SLACK       Platform = 5
 	Platform_PLATFORM_MATRIX      Platform = 6
 	Platform_PLATFORM_INSTAGRAM   Platform = 7
+	Platform_PLATFORM_X           Platform = 8
 )
 
 // Enum value maps for Platform.
@@ -45,6 +46,7 @@ var (
 		5: "PLATFORM_SLACK",
 		6: "PLATFORM_MATRIX",
 		7: "PLATFORM_INSTAGRAM",
+		8: "PLATFORM_X",
 	}
 	Platform_value = map[string]int32{
 		"PLATFORM_UNSPECIFIED": 0,
@@ -55,6 +57,7 @@ var (
 		"PLATFORM_SLACK":       5,
 		"PLATFORM_MATRIX":      6,
 		"PLATFORM_INSTAGRAM":   7,
+		"PLATFORM_X":           8,
 	}
 )
 
@@ -1245,7 +1248,7 @@ const file_common_proto_rawDesc = "" +
 	"\apack_id\x18\x01 \x01(\tR\x06packId\x12\x14\n" +
 	"\x05title\x18\x02 \x01(\tR\x05title\x12\x15\n" +
 	"\x03url\x18\x03 \x01(\tH\x00R\x03url\x88\x01\x01B\x06\n" +
-	"\x04_url*\xbe\x01\n" +
+	"\x04_url*\xce\x01\n" +
 	"\bPlatform\x12\x18\n" +
 	"\x14PLATFORM_UNSPECIFIED\x10\x00\x12\x15\n" +
 	"\x11PLATFORM_WHATSAPP\x10\x01\x12\x15\n" +
@@ -1254,7 +1257,9 @@ const file_common_proto_rawDesc = "" +
 	"\x0fPLATFORM_SIGNAL\x10\x04\x12\x12\n" +
 	"\x0ePLATFORM_SLACK\x10\x05\x12\x13\n" +
 	"\x0fPLATFORM_MATRIX\x10\x06\x12\x16\n" +
-	"\x12PLATFORM_INSTAGRAM\x10\a*\x7f\n" +
+	"\x12PLATFORM_INSTAGRAM\x10\a\x12\x0e\n" +
+	"\n" +
+	"PLATFORM_X\x10\b*\x7f\n" +
 	"\fChatActivity\x12\x1d\n" +
 	"\x19CHAT_ACTIVITY_UNSPECIFIED\x10\x00\x12\x18\n" +
 	"\x14CHAT_ACTIVITY_TYPING\x10\x01\x12\x1b\n" +

@@ -72,8 +72,8 @@ notify = ["telegram-main:telegram:user:704338780"]
 # Required.
 id = "whatsapp-main"
 
-# `whatsapp`, `telegram`, `instagram`, `discord`, `signal`, `slack`, `matrix`,
-# or `other:<name>`.
+# `whatsapp`, `telegram`, `instagram`, `x`, `discord`, `signal`, `slack`,
+# `matrix`, or `other:<name>`.
 # Required.
 platform = "whatsapp"
 
@@ -117,8 +117,8 @@ supports_sticker_packs = true
 # Required.
 id = "instagram-main"
 
-# `whatsapp`, `telegram`, `instagram`, `discord`, `signal`, `slack`, `matrix`,
-# or `other:<name>`.
+# `whatsapp`, `telegram`, `instagram`, `x`, `discord`, `signal`, `slack`,
+# `matrix`, or `other:<name>`.
 # Required.
 platform = "instagram"
 
@@ -162,8 +162,8 @@ token_env = "WUPHF_CONNECTOR_INSTAGRAM_MAIN_TOKEN"
 # Required.
 id = "telegram-main"
 
-# `whatsapp`, `telegram`, `instagram`, `discord`, `signal`, `slack`, `matrix`,
-# or `other:<name>`.
+# `whatsapp`, `telegram`, `instagram`, `x`, `discord`, `signal`, `slack`,
+# `matrix`, or `other:<name>`.
 # Required.
 platform = "telegram"
 
@@ -943,6 +943,8 @@ keep_mirror_deletes = true
 # enable its `[functions]` section with the same id and token variable, and list
 # it here (`id = "instagram-main"`, `token_env =
 # "WUPHF_PROVIDER_INSTAGRAM_TOKEN"`, `functions = ["instagram.fetch_media"]`).
+# The X connector serves `x.fetch_post` the same way (`id = "x-main"`,
+# `token_env = "WUPHF_PROVIDER_X_TOKEN"`, `functions = ["x.fetch_post"]`).
 [[functions.providers]]
 
 # The id the provider registers with.

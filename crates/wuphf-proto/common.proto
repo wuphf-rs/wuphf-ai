@@ -13,6 +13,7 @@ enum Platform {
   PLATFORM_SLACK = 5;
   PLATFORM_MATRIX = 6;
   PLATFORM_INSTAGRAM = 7;
+  PLATFORM_X = 8;
 }
 
 message Capabilities {
