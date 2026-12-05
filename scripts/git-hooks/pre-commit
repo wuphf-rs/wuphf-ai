@@ -71,7 +71,7 @@ example_check() {
     (cd "$module" && go test -run 'Example' ./internal/config/ >/dev/null 2>&1) ||
         fail "$module/config.example.toml: run WUPHF_WRITE_EXAMPLES=1 go test ./internal/config/ in $module"
 }
-for module in connectors/telegram connectors/whatsapp connectors/instagram providers/mediaconv misc; do
+for module in connectors/telegram connectors/whatsapp connectors/instagram connectors/x providers/mediaconv misc; do
     if touched "^$module/(internal/config/|config\.example\.toml$)|^connectors/shared/(setup|settings)/"; then
         skip_on_battery "the $module example config" || example_check "$module"
     fi

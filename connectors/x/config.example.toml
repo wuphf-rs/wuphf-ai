@@ -1,0 +1,87 @@
+# wuphf X connector
+#
+# Runtime settings (log_level) can also change while the connector runs: the
+# connector declares them to the core, which keeps any change (made from its
+# settings panel or `wuphf-server settings`, under
+# `connector_settings.<connector id>`) and pushes it back here. The values in
+# this file are the base; unsetting a change returns to them.
+#
+# Link the account with `wuphf-x setup` (Link account): it asks for the cookies
+# of a logged-in browser (auth_token and ct0) and your X chat PIN, which is used
+# once and never saved.
+#
+# Routing is owned entirely by the core: configure [rules.<id>] entries there,
+# using X conversation ids as chat ids (a one-to-one chat is "<lower user
+# id>-<higher user id>").
+
+# The core's gRPC address.
+# Required.
+core_address = "127.0.0.1:50051"
+
+# Must match a [[connectors]] entry in the core's configuration.
+# Required.
+connector_id = "x-main"
+
+# Environment variable holding this connector's core token; must match the
+# core's [[connectors]].token_env for this connector id.
+# Required.
+core_token_env = "WUPHF_CONNECTOR_X_MAIN_TOKEN"
+
+# The connector's own SQLite file: the X session cookies, the XChat keys
+# recovered with your chat PIN, and how far each chat has been bridged. Written
+# by "wuphf-x setup" (Link account); to change accounts, link again.
+# Default: "x.session.db".
+session_db = "x.session.db"
+
+# Send all X traffic, the XChat websocket included, through this proxy (http://,
+# https:// or socks5:// URL)
+#
+# X may lock an account whose cookies suddenly appear from a datacenter address.
+# Empty connects directly.
+# proxy = "socks5://127.0.0.1:1080"
+
+# X has no threads: leave false. The core may only use this connector as a
+# single target or an identity source, never as a threaded mirror.
+# supports_threads = false
+
+# X has no threads: leave false.
+# supports_topic_create = false
+
+# How much the connector logs (WUPHF_LOG_LEVEL wins)
+#
+# Any case; anything else is refused. Empty means info.
+# One of: trace, debug, info, warn, error.
+log_level = "info"
+
+# Replay the XChat messages that arrived while the connector was down, from how
+# far each chat had been bridged. The core dedups by native id, so nothing
+# already bridged is repeated. Set it to false to bridge only what arrives from
+# now on.
+# Default: true.
+backfill_on_start = true
+
+# Environment variable holding the core's invoke token, when the core sets
+# [functions] invoke_token_env.
+#
+# Voice notes and GIFs sent to X are converted by the core's media.convert
+# function, which the providers/mediaconv process serves.
+# functions_token_env = "WUPHF_INVOKE_TOKEN"
+
+# Serve x.fetch_post@1 (download a public post's media by link, for wuphf-misc)
+# through the core's function broker. Needs a matching [[functions.providers]]
+# entry in the core's config. Fetches use X's public embed endpoint, not this
+# account.
+# [functions]
+
+# The core's [[functions.providers]] id for this connector.
+# Required.
+# provider_id = "x-main"
+
+# Environment variable holding the provider token; must match that provider
+# entry's token_env.
+# Required.
+# token_env = "WUPHF_PROVIDER_X_TOKEN"
+
+# Caps the fetches that run at once.
+# Default: 2.
+# max_concurrency = 2

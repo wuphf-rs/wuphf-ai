@@ -1,0 +1,5 @@
+/config.local.toml
+/*.session.db
+/*.session.db-*
+/*.lock
+/wuphf-x

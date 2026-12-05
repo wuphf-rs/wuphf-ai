@@ -170,6 +170,14 @@ let
     vendorHash = "sha256-3kPpt55wdBH1rq4MGH9aVGHteSlZuKQ8IiAiLL+no5w=";
     description = "wuphf Instagram connector";
   };
+  wuphf-x = go {
+    binary = "wuphf-x";
+    module = "connectors/x";
+    vendorHash = "sha256-zPZfJecWBYEGtl0b3urVdBiE/R+NmFRjSL2S7Qu2Qtg=";
+    # The session file is SQLite (mattn/go-sqlite3).
+    cgo = true;
+    description = "wuphf X connector (XChat, mautrix-twitter)";
+  };
   wuphf-mediaconv = go {
     binary = "wuphf-mediaconv";
     module = "providers/mediaconv";
@@ -204,6 +212,7 @@ in
     wuphf-telegram
     wuphf-whatsapp
     wuphf-instagram
+    wuphf-x
     wuphf-mediaconv
     wuphf-misc
     ;
@@ -215,6 +224,7 @@ in
       wuphf-telegram
       wuphf-whatsapp
       wuphf-instagram
+      wuphf-x
       wuphf-mediaconv
       wuphf-misc
     ];
