@@ -10,7 +10,7 @@ built `wuphf-x` is distributed under AGPL-3.0. Its source is this repository.
 `pin.go` and `keystore.go` are adapted from mautrix-twitter's
 `pkg/connector` and keep its attribution.
 
-## Status: plan 100 steps 1–7
+## Status: plan 100 steps 1–8
 
 Text bridges both ways:
 
@@ -32,14 +32,22 @@ Text bridges both ways:
   `functions_token_env` when the core sets an invoke token). Without it, a
   GIF goes as a video and a voice note as a note. A medium X refuses (too
   large) becomes a note.
+- **Shared posts:** a post shared into a chat arrives with its author, its
+  text and its photos, videos and GIFs, read from X's public embed
+  endpoint (no cookies, through `proxy`). A protected or deleted post stays
+  a link.
+- **`x.fetch_post@1`:** with `[functions]` set, the connector serves the
+  same fetch through the core's function broker (for wuphf-misc): a post
+  link in, its author, text and media out. The core needs a matching
+  `[[functions.providers]]` entry.
 
 Copies are addressed by their XChat **sequence id**: the id X's edits,
 deletes, reactions and replies name, and the id a send's echo carries.
 That is how the core recognises the echo of a message it sent.
 
-Still to come (later steps of the plan): shared posts with their media and
-`x.fetch_post@1`, the proxy's owner notices, and packaging. Message requests
-are not bridged: accept them in the X app.
+Still to come (later steps of the plan): owner notices (expired cookies,
+missing keys) and packaging. Message requests are not bridged: accept them
+in the X app.
 
 ## Link the account
 

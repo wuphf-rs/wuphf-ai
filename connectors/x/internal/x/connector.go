@@ -111,7 +111,18 @@ func (c Connector) Run(ctx context.Context) error {
 		return err
 	}
 	defer fns.Close()
-	codec := NewMediaCodec(client, media, functions.MediaConverter{Functions: fns, Media: media, Timeout: convertTimeout}, logger)
+	// Shared posts are read from X's public embed endpoint, through the proxy.
+	posts, err := NewPostFetcher(c.cfg.Proxy, media, logger.With().Str("component", "posts").Logger())
+	if err != nil {
+		return err
+	}
+	codec := NewMediaCodec(client, media, functions.MediaConverter{Functions: fns, Media: media, Timeout: convertTimeout}, logger).
+		WithPosts(posts)
+	if c.cfg.Functions != nil {
+		if err := c.serveFunctions(ctx, posts, logger); err != nil {
+			return err
+		}
+	}
 
 	inputs := make(chan *wuphfpb.ClientFrame, 128)
 	dir := NewDirectory(account.UserID)
@@ -187,4 +198,29 @@ func (c Connector) Run(ctx context.Context) error {
 	case err := <-runResult:
 		return err
 	}
+}
+
+// serveFunctions serves x.fetch_post@1 until ctx ends. The provider session
+// is separate from the connector session: a provider the core rejects is
+// logged, and bridging goes on without it.
+func (c Connector) serveFunctions(ctx context.Context, posts postSource, logger zerolog.Logger) error {
+	cfg := *c.cfg.Functions
+	token, err := coreclient.TokenFromEnv(cfg.TokenEnv)
+	if err != nil {
+		return err
+	}
+	providerLogger := logger.With().Str("provider", cfg.ProviderID).Logger()
+	go func() {
+		err := functions.Serve(ctx, functions.ProviderOptions{
+			Address:    c.cfg.CoreAddress,
+			ProviderID: cfg.ProviderID,
+			Token:      token,
+			Functions:  []functions.Function{FetchPostFunction(posts, cfg.Concurrency(), providerLogger)},
+		}, providerLogger)
+		if err != nil && !errors.Is(err, context.Canceled) {
+			providerLogger.Err(err).Msg("x.fetch_post@1 is not served")
+		}
+	}()
+	providerLogger.Info().Msg("serving x.fetch_post@1")
+	return nil
 }

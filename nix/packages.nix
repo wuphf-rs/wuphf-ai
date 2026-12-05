@@ -154,26 +154,26 @@ let
   wuphf-telegram = go {
     binary = "wuphf-telegram";
     module = "connectors/telegram";
-    vendorHash = "sha256-yoH8p/ZrFTFXd2saq+m1v3kopF47+lw/lbe8fQqcgX4=";
+    vendorHash = "sha256-zAKryk1CsLJXzJynPXog46Nc3FI61q0j6aV81cwbcGY=";
     description = "wuphf Telegram connector";
   };
   wuphf-whatsapp = go {
     binary = "wuphf-whatsapp";
     module = "connectors/whatsapp";
-    vendorHash = "sha256-7wywB7zHijnuG0DcRUrzO7+tOd7djJMWza9yG7MLKYg=";
+    vendorHash = "sha256-uXEP4bEFhcXuz1DiSVCoT+LKRn/TV6gz6giL/H1pT3s=";
     cgo = true;
     description = "wuphf WhatsApp connector (whatsmeow)";
   };
   wuphf-instagram = go {
     binary = "wuphf-instagram";
     module = "connectors/instagram";
-    vendorHash = "sha256-3kPpt55wdBH1rq4MGH9aVGHteSlZuKQ8IiAiLL+no5w=";
+    vendorHash = "sha256-XsLh27TIN29txp1jIOp3vLxEYphWZ4fs/TjYqeHrexU=";
     description = "wuphf Instagram connector";
   };
   wuphf-x = go {
     binary = "wuphf-x";
     module = "connectors/x";
-    vendorHash = "sha256-Qy2FUaD+u2B6OdeTPlKDJ0sIDhaLWixNZprJuIn4OmI=";
+    vendorHash = "sha256-dUzWdf4aNB5ZBwiePXRxZHXCM3A6J5vmQaJ0W4a6FXk=";
     # The session file is SQLite (mattn/go-sqlite3).
     cgo = true;
     description = "wuphf X connector (XChat, mautrix-twitter)";
@@ -181,7 +181,7 @@ let
   wuphf-mediaconv = go {
     binary = "wuphf-mediaconv";
     module = "providers/mediaconv";
-    vendorHash = "sha256-OnSTDFwl0Dt1xSCpQcBLyoMhO+mENVfVxoOBwdeIDls=";
+    vendorHash = "sha256-p9rnjGM3vX8mZD2qKGhl25gQq7/RIl9bIupSCTg/eQk=";
     cgo = true;
     description = "wuphf sticker converter (media.convert@1)";
     # It runs ffmpeg and ImageMagick.
@@ -201,7 +201,7 @@ let
   wuphf-misc = go {
     binary = "wuphf-misc";
     module = "misc";
-    vendorHash = "sha256-+omyCqzjdwLqeQ91Co7MxglG3aFSBeEIl9/vxf02pvw=";
+    vendorHash = "sha256-1bXvK4gwo/sjkrVz/oNuwiFbaK7P+V7Lzp61mnfErpI=";
     description = "wuphf-misc: features that are not bridging";
   };
 in

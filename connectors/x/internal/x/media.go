@@ -87,6 +87,7 @@ type MediaCodec struct {
 	x       xchatMedia
 	core    coreMedia
 	convert converter
+	posts   postSource
 	logger  zerolog.Logger
 }
 
@@ -111,6 +112,12 @@ func (m *MediaCodec) Inbound(ctx context.Context, msg *types.Message) (attachmen
 	data := msg.MessageData
 	keyVersion := firstNonEmpty(data.ConversationKeyVersion, msg.ConversationKeyVersion)
 	for _, att := range attachmentsOf(data) {
+		if att.Tweet != nil {
+			shared, lines := m.share(ctx, msg.ID, att.Tweet)
+			attachments = append(attachments, shared...)
+			notes = append(notes, lines...)
+			continue
+		}
 		info, kind, ok := classify(att)
 		if !ok {
 			continue
