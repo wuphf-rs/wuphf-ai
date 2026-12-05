@@ -2,9 +2,17 @@
   description = "wuphf: a multi-platform messaging bridge (packages, a NixOS module, the dev shell)";
 
   inputs.nixpkgs.url = "github:NixOS/nixpkgs/nixos-unstable";
+  # Rust builds in two derivations, dependencies apart from wuphf's own crates,
+  # so the dependencies come from the cache when only wuphf's code changed.
+  inputs.crane.url = "github:ipetkov/crane";
 
   outputs =
-    { self, nixpkgs, ... }:
+    {
+      self,
+      nixpkgs,
+      crane,
+      ...
+    }:
     let
       supportedSystems = [
         "aarch64-linux"
@@ -33,7 +41,9 @@
         let
           # callPackage adds override functions; packages holds derivations only.
           packages = nixpkgs.lib.filterAttrs (_: nixpkgs.lib.isDerivation) (
-            nixpkgs.legacyPackages.${system}.callPackage ./nix/packages.nix { }
+            nixpkgs.legacyPackages.${system}.callPackage ./nix/packages.nix {
+              craneLib = crane.mkLib nixpkgs.legacyPackages.${system};
+            }
           );
         in
         packages // { default = packages.wuphf; }
@@ -190,7 +200,9 @@
       );
 
       overlays.default = final: _: {
-        wuphf-packages = final.callPackage ./nix/packages.nix { };
+        wuphf-packages = final.callPackage ./nix/packages.nix {
+          craneLib = crane.mkLib final;
+        };
       };
 
       devShells = forAllSystems (pkgs: {

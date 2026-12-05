@@ -3,7 +3,7 @@
 # them. `wuphf` holds them all.
 {
   lib,
-  rustPlatform,
+  craneLib,
   buildGoModule,
   symlinkJoin,
   makeWrapper,
@@ -30,15 +30,15 @@ let
     # Built into wuphf-server (crates/wuphf-update/build.rs, plan 097).
     "release/notes"
   ];
-  goSource = source [
-    "connectors/shared"
-    "connectors/telegram"
-    "connectors/whatsapp"
-    "connectors/instagram"
-    "providers/mediaconv"
-    "misc"
-    "proto/go"
-  ];
+  # A Go package's own module and the local modules every one replaces, so
+  # a change to one connector leaves the others' builds cached (plan 101).
+  goSource =
+    module:
+    source [
+      module
+      "connectors/shared"
+      "proto/go"
+    ];
 
   meta = {
     homepage = "https://github.com/wuphf-rs/wuphf-ai";
@@ -46,37 +46,44 @@ let
     platforms = lib.platforms.linux;
   };
 
+  # The Rust builds are crane's (plan 101): each in two derivations, the
+  # dependencies (`buildDepsOnly`, from the manifests and the lock file only)
+  # and wuphf's own crates on top. The dependencies change only with a lock
+  # file, so CI fetches them from the cache instead of compiling ~300 crates
+  # per package on every push. Each package's dependency build and its own
+  # build share their arguments: any difference (features, flags, env) would
+  # make the second rebuild the first.
+
   # The core: wuphf-server (the wuphf-cli crate) and wuphf-tui.
-  wuphf-server = rustPlatform.buildRustPackage {
+  serverArgs = {
     pname = "wuphf-server";
     inherit version;
     src = rustSource;
-    cargoLock = {
-      lockFile = ../Cargo.lock;
-      # botconf comes from git, pinned by the lock file.
-      allowBuiltinFetchGit = true;
-    };
-    cargoBuildFlags = [
-      "-p"
-      "wuphf-cli"
-      "-p"
-      "wuphf-tui"
-    ];
+    strictDeps = true;
+    # botconf comes from git, pinned by the lock file; crane fetches it by rev.
+    cargoExtraArgs = "--locked -p wuphf-cli -p wuphf-tui";
     nativeBuildInputs = [ protobuf ];
     # The workspace's tests run in CI (cargo test), not in every build.
     doCheck = false;
-    postInstall = ''
-      mv $out/bin/wuphf-cli $out/bin/wuphf-server
-    '';
-    meta = meta // {
-      description = "wuphf core: routing, identity, storage and the TUI";
-      mainProgram = "wuphf-server";
-    };
   };
+  wuphf-server = craneLib.buildPackage (
+    serverArgs
+    // {
+      cargoArtifacts = craneLib.buildDepsOnly serverArgs;
+      postInstall = ''
+        mv $out/bin/wuphf-cli $out/bin/wuphf-server
+      '';
+      meta = meta // {
+        description = "wuphf core: routing, identity, storage and the TUI";
+        mainProgram = "wuphf-server";
+      };
+    }
+  );
 
   # Its own Cargo workspace (its SQLite cannot share the core's graph); it
-  # builds the core's crates by path.
-  wuphf-whatsapp-rust = rustPlatform.buildRustPackage {
+  # builds the core's crates by path. The workspace is not at the source's
+  # root, so both builds start in it (crane's "workspace not at source root").
+  whatsappRustArgs = {
     pname = "wuphf-whatsapp-rust";
     inherit version;
     src = source [
@@ -86,24 +93,32 @@ let
       "release/minisign.pub"
       "connectors/whatsapp-rust"
     ];
-    cargoRoot = "connectors/whatsapp-rust";
-    buildAndTestSubdir = "connectors/whatsapp-rust";
-    cargoLock = {
-      lockFile = ../connectors/whatsapp-rust/Cargo.lock;
-      allowBuiltinFetchGit = true;
-    };
+    cargoLock = ../connectors/whatsapp-rust/Cargo.lock;
+    cargoToml = ../connectors/whatsapp-rust/Cargo.toml;
+    postUnpack = ''
+      cd $sourceRoot/connectors/whatsapp-rust
+      sourceRoot="."
+    '';
+    strictDeps = true;
+    cargoExtraArgs = "--locked";
     nativeBuildInputs = [ protobuf ];
     # whatsapp-rust's default "simd" feature is nightly-only (portable_simd).
     env.RUSTC_BOOTSTRAP = 1;
     doCheck = false;
-    postInstall = ''
-      mv $out/bin/wuphf-connector-whatsapp $out/bin/wuphf-whatsapp-rust
-    '';
-    meta = meta // {
-      description = "wuphf WhatsApp connector (whatsapp-rust)";
-      mainProgram = "wuphf-whatsapp-rust";
-    };
   };
+  wuphf-whatsapp-rust = craneLib.buildPackage (
+    whatsappRustArgs
+    // {
+      cargoArtifacts = craneLib.buildDepsOnly whatsappRustArgs;
+      postInstall = ''
+        mv $out/bin/wuphf-connector-whatsapp $out/bin/wuphf-whatsapp-rust
+      '';
+      meta = meta // {
+        description = "wuphf WhatsApp connector (whatsapp-rust)";
+        mainProgram = "wuphf-whatsapp-rust";
+      };
+    }
+  );
 
   go =
     {
@@ -118,7 +133,7 @@ let
       {
         pname = binary;
         inherit version vendorHash;
-        src = goSource;
+        src = goSource module;
         modRoot = module;
         subPackages = [ "cmd/${binary}" ];
         env.CGO_ENABLED = if cgo then 1 else 0;
