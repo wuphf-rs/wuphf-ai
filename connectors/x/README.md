@@ -10,12 +10,25 @@ built `wuphf-x` is distributed under AGPL-3.0. Its source is this repository.
 `pin.go` and `keystore.go` are adapted from mautrix-twitter's
 `pkg/connector` and keep its attribution.
 
-## Status: milestone 1
+## Status: plan 100 steps 1–5
 
-The connector links an account and decrypts XChat. It **does not talk to
-the core yet**: `wuphf-x` loads the account, imports the newest inbox page
-(the conversations' keys and latest messages), follows the XChat websocket,
-and logs each message it decrypts. Bridging comes in the plan's next steps.
+Text bridges both ways:
+
+- **From X:** DMs and group DMs, with replies, edits, deletes for everyone,
+  reactions, group renames, and calls as a line of text. Each copy names its
+  author. The connector also reports chat names (plan 099) and the chat
+  list (plan 088).
+- **To X:** text with replies and sender labels (plan 098), edits, deletes
+  for everyone, and your own reactions.
+
+Copies are addressed by their XChat **sequence id**: the id X's edits,
+deletes, reactions and replies name, and the id a send's echo carries.
+That is how the core recognises the echo of a message it sent.
+
+Still to come (later steps of the plan): replaying what arrived while the
+connector was down, media both ways, shared posts and `x.fetch_post@1`, the
+proxy's owner notices, and packaging. Attachments arrive as a note until
+then. Message requests are not bridged: accept them in the X app.
 
 ## Link the account
 
@@ -37,15 +50,17 @@ Setup asks for:
 The cookies and keys go into `session_db` (`x.session.db`). Keep it as
 private as the cookies themselves. If it is lost, link again with the PIN.
 
-## Milestone 1 check
+## Run
 
 ```sh
-WUPHF_LOG_LEVEL=debug go run ./cmd/wuphf-x --config config.local.toml
+export WUPHF_CONNECTOR_X_MAIN_TOKEN=replace-me   # the core's [[connectors]].token_env
+go run ./cmd/wuphf-x --config config.local.toml
 ```
 
-Expected: `X account loaded`, `imported the first XChat inbox page` with
-`imported` > 0, a `decrypted an XChat message` line for each recent message,
-and new DMs logged as they arrive. At `debug` level the text is logged too.
+The core needs a `[[connectors]]` entry with `id = "x-main"` and
+`platform = "x"`, and rules using X conversation ids as chat ids
+(`wuphf-x setup` → Chats writes them to the chat directory, so the panel
+can pick them by name).
 
 When X wants the account confirmed in a browser, the error says so: finish
 the checks on x.com, export fresh cookies and link again.

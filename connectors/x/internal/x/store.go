@@ -49,6 +49,14 @@ var migrations = []string{
 		conversation_id TEXT PRIMARY KEY,
 		token           TEXT NOT NULL
 	);`,
+	// 2: the owner's own reaction per message, since X removes a reaction by
+	// its emoji and a cleared reaction arrives without one.
+	`CREATE TABLE own_reactions (
+		conversation_id TEXT NOT NULL,
+		sequence_id     TEXT NOT NULL,
+		emoji           TEXT NOT NULL,
+		PRIMARY KEY (conversation_id, sequence_id)
+	);`,
 }
 
 // OpenStore opens (creating it when missing) the session file at path and
@@ -345,4 +353,27 @@ func (s *Store) inTx(ctx context.Context, fn func(*sql.Tx) error) error {
 		return err
 	}
 	return tx.Commit()
+}
+
+// OwnReaction is the owner's current reaction on a message; empty for none.
+func (s *Store) OwnReaction(ctx context.Context, conversationID, sequenceID string) (string, error) {
+	var emoji string
+	err := s.db.QueryRowContext(ctx, `SELECT emoji FROM own_reactions WHERE conversation_id = ? AND sequence_id = ?`,
+		conversationID, sequenceID).Scan(&emoji)
+	if errors.Is(err, sql.ErrNoRows) {
+		return "", nil
+	}
+	return emoji, err
+}
+
+// SetOwnReaction records the owner's reaction on a message; empty clears it.
+func (s *Store) SetOwnReaction(ctx context.Context, conversationID, sequenceID, emoji string) error {
+	if emoji == "" {
+		_, err := s.db.ExecContext(ctx, `DELETE FROM own_reactions WHERE conversation_id = ? AND sequence_id = ?`,
+			conversationID, sequenceID)
+		return err
+	}
+	_, err := s.db.ExecContext(ctx, `INSERT INTO own_reactions (conversation_id, sequence_id, emoji) VALUES (?, ?, ?)
+		ON CONFLICT (conversation_id, sequence_id) DO UPDATE SET emoji = excluded.emoji`, conversationID, sequenceID, emoji)
+	return err
 }

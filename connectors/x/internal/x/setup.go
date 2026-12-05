@@ -8,8 +8,10 @@ import (
 
 	"github.com/propheci/botconf/go/tui"
 	"github.com/rs/zerolog"
+	"github.com/wuphf-rs/wuphf-ai/connectors/shared/chatdir"
 	"github.com/wuphf-rs/wuphf-ai/connectors/shared/setup"
 	"github.com/wuphf-rs/wuphf-ai/connectors/x/internal/config"
+	"go.mau.fi/mautrix-twitter/pkg/twittermeow/data/response"
 )
 
 // SetupAccount is the connector's account for its setup's actions (see the
@@ -23,9 +25,8 @@ func SetupAccount(cfg config.File) *setup.Account {
 		Platform:    "x",
 		Session:     cfg.SessionPath(),
 		Link:        account.link,
-		// Listing chats comes with the inbox (plan 100, step 3).
-		Chats: nil,
-		Close: account.close,
+		Chats:       account.chats,
+		Close:       account.close,
 	}
 }
 
@@ -128,6 +129,51 @@ func (a *setupAccount) link(ctx context.Context, screen tui.Session) (string, er
 		return "", err
 	}
 	return "Linked as " + handle + " (account " + userID + ")", nil
+}
+
+// chats are the inbox's conversations, read on the stored cookies.
+func (a *setupAccount) chats(ctx context.Context, screen tui.Session) ([]chatdir.Chat, error) {
+	store, err := a.open()
+	if err != nil {
+		return nil, err
+	}
+	account, err := store.Account(ctx)
+	if err != nil {
+		return nil, err
+	}
+	cookies, err := store.Cookies(ctx)
+	if err != nil {
+		return nil, err
+	}
+	if !account.Linked() || cookies["auth_token"] == "" {
+		return nil, errors.New("not linked yet: run Link account first")
+	}
+	client, err := newClient(cookies, nil, a.cfg.Proxy, zerolog.Nop())
+	if err != nil {
+		return nil, err
+	}
+	client.SetCurrentUserID(account.UserID)
+	screen.Progress("Loading the X account…")
+	if _, err := loadAccount(ctx, client); err != nil {
+		return nil, err
+	}
+	dir := NewDirectory(account.UserID)
+	pages := 0
+	err = walkInbox(ctx, client, func(page response.XChatInboxPage) error {
+		pages++
+		screen.Progress(fmt.Sprintf("Reading the X inbox… page %d", pages))
+		for i := range page.Items {
+			dir.RecordItem(&page.Items[i])
+		}
+		return nil
+	})
+	if err != nil {
+		return nil, err
+	}
+	if err := dir.FetchMissingUsers(ctx, client); err != nil {
+		screen.Say("Some people's names could not be looked up: " + err.Error())
+	}
+	return dir.DirectoryChats(a.cfg.ConnectorID), nil
 }
 
 // askCookies asks for the session cookies; Enter keeps the stored ones.
