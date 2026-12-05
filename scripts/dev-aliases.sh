@@ -12,6 +12,7 @@ alias wtg='wuphf-telegram'
 alias wwa='wuphf-whatsapp'
 alias wwr='wuphf-whatsapp-rust'
 alias wig='wuphf-instagram'
+alias wx='wuphf-x'
 alias wmc='wuphf-mediaconv'
 alias wmi='wuphf-misc'
 alias wtui='wuphf-tui'
@@ -27,6 +28,7 @@ wuphf dev session
   wwa    wuphf-whatsapp     WhatsApp connector
   wwr    wuphf-whatsapp-rust  WhatsApp connector (whatsapp-rust)
   wig    wuphf-instagram    Instagram connector
+  wx     wuphf-x            X connector (XChat; link with `wx setup`)
   wmc    wuphf-mediaconv    sticker converter (media.convert@1 provider)
   wmi    wuphf-misc         non-bridging features (Instagram downloader)
   wtui   wuphf-tui          observer TUI
@@ -39,7 +41,7 @@ telegram:channel:123`; arguments replace the config flag too.
 
 Point a command at another config without arguments: WUPHF_SERVER_CONFIG,
 WUPHF_TELEGRAM_CONFIG, WUPHF_WHATSAPP_CONFIG, WUPHF_INSTAGRAM_CONFIG,
-WUPHF_MEDIACONV_CONFIG, WUPHF_WHATSAPP_RUST_CONFIG, WUPHF_MISC_CONFIG.
+WUPHF_X_CONFIG, WUPHF_MEDIACONV_CONFIG, WUPHF_WHATSAPP_RUST_CONFIG, WUPHF_MISC_CONFIG.
 
 scripts/install-dev-bins.sh builds release binaries the commands then run
 instead of building on every start; re-run it after changing code, or delete
@@ -51,8 +53,8 @@ refuses to start until all of them are set. Put them in the git-ignored
 (elsewhere: set -a; . ./.env.local; set +a):
   WUPHF_CONNECTOR_TELEGRAM_MAIN_TOKEN, WUPHF_CONNECTOR_WHATSAPP_MAIN_TOKEN,
   WUPHF_CONNECTOR_INSTAGRAM_MAIN_TOKEN. wwr also needs
-  WUPHF_CONNECTOR_WHATSAPP_RUST_TOKEN, and a [[connectors]] entry for it in
-  the server config.
+  WUPHF_CONNECTOR_WHATSAPP_RUST_TOKEN, and wx WUPHF_CONNECTOR_X_MAIN_TOKEN,
+  each with a [[connectors]] entry for it in the server config.
 
 Every command takes `setup` (`ws setup`, `wtg setup`, …): a setup screen over
 its config and .env.local (every option described; g generates a token),

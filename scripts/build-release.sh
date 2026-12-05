@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Build wuphf's release binaries into OUT_DIR, each named as it is installed
 # (wuphf-server, wuphf-tui, wuphf-whatsapp-rust, wuphf-telegram,
-# wuphf-whatsapp, wuphf-instagram, wuphf-mediaconv, wuphf-misc), every one
+# wuphf-whatsapp, wuphf-instagram, wuphf-x, wuphf-mediaconv, wuphf-misc), every one
 # stamped with the release version (`<binary> --version`).
 #
 #   scripts/build-release.sh [--target TRIPLE] OUT_DIR [BINARY...]
@@ -14,14 +14,14 @@
 # update (`wuphf-server update --from-source`) and scripts/install-dev-bins.sh
 # all build through here.
 #
-# Needs cargo, go and a C toolchain (cgo: wuphf-whatsapp's SQLite and
+# Needs cargo, go and a C toolchain (cgo: wuphf-whatsapp's and wuphf-x's SQLite, and
 # wuphf-mediaconv's image codecs; the other Go binaries build without one, as
 # static binaries). The version is the workspace's (Cargo.toml); whatsapp-rust's
 # must equal it.
 set -euo pipefail
 
 readonly REPO="$(cd "$(dirname "$(readlink -f "$0")")/.." && pwd)"
-readonly ALL=(wuphf-server wuphf-tui wuphf-whatsapp-rust wuphf-telegram wuphf-whatsapp wuphf-instagram wuphf-mediaconv wuphf-misc)
+readonly ALL=(wuphf-server wuphf-tui wuphf-whatsapp-rust wuphf-telegram wuphf-whatsapp wuphf-instagram wuphf-x wuphf-mediaconv wuphf-misc)
 
 TARGET=""
 if [ "${1:-}" = "--target" ]; then
@@ -79,6 +79,7 @@ go_module() {
         wuphf-telegram) echo "connectors/telegram 0" ;;
         wuphf-whatsapp) echo "connectors/whatsapp 1" ;;
         wuphf-instagram) echo "connectors/instagram 0" ;;
+        wuphf-x) echo "connectors/x 1" ;;
         wuphf-mediaconv) echo "providers/mediaconv 1" ;;
         wuphf-misc) echo "misc 0" ;;
         *) return 1 ;;

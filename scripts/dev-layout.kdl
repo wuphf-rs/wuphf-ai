@@ -41,6 +41,9 @@ layout {
     tab name="instagram" {
         pane name="instagram" cwd="connectors/instagram"
     }
+    tab name="x" {
+        pane name="x" cwd="connectors/x"
+    }
 
     // The sticker converter the connectors call through the core.
     tab name="mediaconv" {
