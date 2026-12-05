@@ -56,12 +56,17 @@ func nextInboxCursor(page response.XChatInboxPage) *payload.XChatCursor {
 }
 
 // importInbox records every inbox conversation in dir and reads its key
-// changes, so its messages can be decrypted. It replays no message: what
-// arrived while the connector was down is catch-up's (plan 100 step 6).
-func importInbox(ctx context.Context, client *twittermeow.Client, dir *Directory, logger zerolog.Logger) error {
+// changes, so its messages can be decrypted, and returns the newest sequence
+// id X reports. It replays no message: what arrived while the connector was
+// down is catch-up's (catchup.go).
+func importInbox(ctx context.Context, client *twittermeow.Client, dir *Directory, logger zerolog.Logger) (string, error) {
 	processor := client.GetXChatProcessor()
 	conversations, keyFailures := 0, 0
+	newest := ""
 	err := walkInbox(ctx, client, func(page response.XChatInboxPage) error {
+		if page.MaxUserSequenceID != nil {
+			newest = newestSequence(newest, *page.MaxUserSequenceID)
+		}
 		for i := range page.Items {
 			item := &page.Items[i]
 			if item.ConversationUnavailable || item.ConversationDetail.ConversationID == "" {
@@ -81,11 +86,11 @@ func importInbox(ctx context.Context, client *twittermeow.Client, dir *Directory
 		return nil
 	})
 	if err != nil {
-		return err
+		return "", err
 	}
 	if err := dir.FetchMissingUsers(ctx, client); err != nil {
 		logger.Warn().Err(err).Msg("could not look up some people's names; their chats are named by id")
 	}
 	logger.Info().Int("conversations", conversations).Int("key_failures", keyFailures).Msg("imported the XChat inbox")
-	return nil
+	return newestSequence(newest, processor.MaxHandledSequenceID()), nil
 }

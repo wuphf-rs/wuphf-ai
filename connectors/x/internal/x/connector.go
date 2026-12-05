@@ -12,6 +12,7 @@ import (
 	"github.com/wuphf-rs/wuphf-ai/connectors/shared/settings"
 	"github.com/wuphf-rs/wuphf-ai/connectors/x/internal/config"
 	wuphfpb "github.com/wuphf-rs/wuphf-ai/proto/go/connector/v1"
+	"go.mau.fi/mautrix-twitter/pkg/twittermeow"
 	"go.mau.fi/mautrix-twitter/pkg/twittermeow/data/response"
 	"go.mau.fi/mautrix-twitter/pkg/twittermeow/data/types"
 )
@@ -97,9 +98,45 @@ func (c Connector) Run(ctx context.Context) error {
 	// out of scope), but twittermeow expects them set.
 	client.SetEventHandler(func(types.TwitterEvent, *response.TwitterInboxData) bool { return true }, nil, nil)
 	client.SetXChatEventHandler(normalizer.Handle)
-	if err := importInbox(ctx, client, dir, logger); err != nil {
+	processor := client.GetXChatProcessor()
+	processor.ResetSequenceState()
+	// No checkpoint moves while the inbox is read: it replays nothing.
+	processor.SetSequenceIDCallback(nil)
+	newest, err := importInbox(ctx, client, dir, logger)
+	if err != nil {
 		return err
 	}
+	tracker, err := newSequenceTracker(ctx, store, logger)
+	if err != nil {
+		return err
+	}
+	switch {
+	case tracker.Current() == "":
+		// The first run: everything before now is history, not missed.
+		tracker.Advance(newest)
+		logger.Info().Str("sequence_id", newest).Msg("first run: bridging XChat from now on")
+	case !c.cfg.ShouldBackfill():
+		tracker.Advance(newest)
+		logger.Info().Msg("backfill_on_start is off: what arrived while the connector was down is not replayed")
+	}
+	processor.SetSequenceIDCallback(tracker.Advance)
+	// Before each websocket connection goes live (the first one, and every
+	// reconnect), replay what came after the checkpoint. A failed catch-up is
+	// logged and does not hold live bridging back.
+	client.SetXChatConnectHandler(func(ctx context.Context, _ twittermeow.XChatLiveDrain) error {
+		since := tracker.Current()
+		if since == "" {
+			return nil
+		}
+		reached, err := pullSince(ctx, client, processor, dir, since)
+		tracker.Advance(reached)
+		if err != nil && ctx.Err() == nil {
+			logger.Warn().Err(err).Str("since", since).Msg("XChat catch-up incomplete")
+		} else if reached != since {
+			logger.Info().Str("since", since).Str("reached", reached).Msg("replayed the XChat events missed")
+		}
+		return nil
+	})
 
 	runResult := make(chan error, 1)
 	go func() {

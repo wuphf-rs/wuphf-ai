@@ -57,6 +57,11 @@ var migrations = []string{
 		emoji           TEXT NOT NULL,
 		PRIMARY KEY (conversation_id, sequence_id)
 	);`,
+	// 3: catch-up: the newest XChat sequence id bridged, account-wide.
+	`CREATE TABLE checkpoints (
+		key   TEXT PRIMARY KEY,
+		value TEXT NOT NULL
+	);`,
 }
 
 // OpenStore opens (creating it when missing) the session file at path and
@@ -375,5 +380,23 @@ func (s *Store) SetOwnReaction(ctx context.Context, conversationID, sequenceID, 
 	}
 	_, err := s.db.ExecContext(ctx, `INSERT INTO own_reactions (conversation_id, sequence_id, emoji) VALUES (?, ?, ?)
 		ON CONFLICT (conversation_id, sequence_id) DO UPDATE SET emoji = excluded.emoji`, conversationID, sequenceID, emoji)
+	return err
+}
+
+// MaxSequenceID is the newest XChat sequence id the connector has bridged;
+// empty before the first run.
+func (s *Store) MaxSequenceID(ctx context.Context) (string, error) {
+	var value string
+	err := s.db.QueryRowContext(ctx, `SELECT value FROM checkpoints WHERE key = 'max_sequence_id'`).Scan(&value)
+	if errors.Is(err, sql.ErrNoRows) {
+		return "", nil
+	}
+	return value, err
+}
+
+// SetMaxSequenceID records the newest XChat sequence id bridged.
+func (s *Store) SetMaxSequenceID(ctx context.Context, sequenceID string) error {
+	_, err := s.db.ExecContext(ctx, `INSERT INTO checkpoints (key, value) VALUES ('max_sequence_id', ?)
+		ON CONFLICT (key) DO UPDATE SET value = excluded.value`, sequenceID)
 	return err
 }

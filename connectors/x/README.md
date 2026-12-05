@@ -10,7 +10,7 @@ built `wuphf-x` is distributed under AGPL-3.0. Its source is this repository.
 `pin.go` and `keystore.go` are adapted from mautrix-twitter's
 `pkg/connector` and keep its attribution.
 
-## Status: plan 100 steps 1–5
+## Status: plan 100 steps 1–6
 
 Text bridges both ways:
 
@@ -20,13 +20,16 @@ Text bridges both ways:
   list (plan 088).
 - **To X:** text with replies and sender labels (plan 098), edits, deletes
   for everyone, and your own reactions.
+- **Catch-up:** what arrived while the connector was down, or while its
+  websocket reconnected, is replayed from the newest sequence id bridged
+  (`backfill_on_start`). The first run starts from now: older history is not
+  replayed.
 
 Copies are addressed by their XChat **sequence id**: the id X's edits,
 deletes, reactions and replies name, and the id a send's echo carries.
 That is how the core recognises the echo of a message it sent.
 
-Still to come (later steps of the plan): replaying what arrived while the
-connector was down, media both ways, shared posts and `x.fetch_post@1`, the
+Still to come (later steps of the plan): media both ways, shared posts and `x.fetch_post@1`, the
 proxy's owner notices, and packaging. Attachments arrive as a note until
 then. Message requests are not bridged: accept them in the X app.
 
