@@ -130,6 +130,24 @@ func TestDirectoryListsChats(t *testing.T) {
 	if len(listed) != 2 || listed[0].GetChatId() != "1-2" || listed[1].GetName().GetTitle() != "Climbers" {
 		t.Fatalf("listed = %v", listed)
 	}
+	// A chat whose name is unknown is still listed with a name: the core
+	// refuses a nameless one ("listed chat name required").
+	dir.RecordItem(groupItem("g11", ""))
+	dir.RecordItem(directItem("1-5"))
+	for _, chat := range dir.Listed() {
+		if chat.GetName() == nil || chat.GetName().GetKind() == wuphfpb.ChatKind_CHAT_KIND_UNSPECIFIED {
+			t.Fatalf("listed chat %s has no name", chat.GetChatId())
+		}
+	}
+	if name := dir.Listed()[1].GetName(); name.GetTitle() != "1-5" || name.GetKind() != wuphfpb.ChatKind_CHAT_KIND_DIRECT {
+		t.Fatalf("an unnamed direct chat is listed by its id, got %v", name)
+	}
+	if name := dir.Listed()[2].GetName(); name.GetTitle() != "g11" || name.GetKind() != wuphfpb.ChatKind_CHAT_KIND_GROUP {
+		t.Fatalf("an unnamed group is listed by its id, got %v", name)
+	}
+	dir = NewDirectory("1")
+	dir.RecordItem(directItem("1-2", userResult("2", "Bob", "bob")))
+	dir.RecordItem(groupItem("g9", "Climbers"))
 	chats := dir.DirectoryChats("x-main")
 	if len(chats) != 2 || chats[0].Title != "Bob (@bob)" || chats[0].Kind != chatdir.Direct || chats[1].Kind != chatdir.Group {
 		t.Fatalf("directory chats = %+v", chats)

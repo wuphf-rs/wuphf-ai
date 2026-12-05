@@ -286,12 +286,22 @@ func (d *Directory) ChatIDs() []string {
 	return ids
 }
 
-// Listed is every known chat for the core's chat list (plan 088).
+// Listed is every known chat for the core's chat list (plan 088). The core
+// requires every listed chat to have a name: a chat whose name is not known
+// yet is listed by its kind and its id, until its name arrives.
 func (d *Directory) Listed() []*wuphfpb.ListedChat {
 	ids := d.ChatIDs()
 	out := make([]*wuphfpb.ListedChat, 0, len(ids))
 	for _, id := range ids {
-		out = append(out, &wuphfpb.ListedChat{ChatId: id, Name: d.ChatName(id)})
+		name := d.ChatName(id)
+		if name == nil {
+			kind := wuphfpb.ChatKind_CHAT_KIND_DIRECT
+			if d.IsGroup(id) {
+				kind = wuphfpb.ChatKind_CHAT_KIND_GROUP
+			}
+			name = &wuphfpb.ChatName{Kind: kind, Title: id}
+		}
+		out = append(out, &wuphfpb.ListedChat{ChatId: id, Name: name})
 	}
 	return out
 }

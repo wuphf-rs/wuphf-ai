@@ -68,6 +68,11 @@ func (n *Normalizer) emitMessage(ctx context.Context, msg *types.Message) error 
 		return nil
 	}
 	sender := data.SenderID
+	if sender == "" {
+		// The core refuses a message without a sender, ending the session.
+		n.logger.Warn().Str("message_id", msg.ID).Msg("XChat message without a sender not bridged")
+		return nil
+	}
 	event := &wuphfpb.MessageCreateEvent{
 		ChatId:            msg.ConversationID,
 		ChatName:          n.dir.ChatName(msg.ConversationID),
