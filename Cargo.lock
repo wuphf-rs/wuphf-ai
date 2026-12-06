@@ -313,8 +313,8 @@ checksum = "dc0b364ead1874514c8c2855ab558056ebfeb775653e7ae45ff72f28f8f3166c"
 
 [[package]]
 name = "botconf"
-version = "0.19.1"
-source = "git+https://github.com/propheci/botconf?tag=v0.19.1#17dbf0eaf44dfb744d11ac257687c33c55c9439e"
+version = "0.20.0"
+source = "git+https://github.com/propheci/botconf?tag=v0.20.0#70cef9d2d34875436baf8ccf6a55621c7cd4ed9e"
 dependencies = [
  "arc-swap",
  "botconf-derive",
@@ -331,8 +331,8 @@ dependencies = [
 
 [[package]]
 name = "botconf-derive"
-version = "0.19.1"
-source = "git+https://github.com/propheci/botconf?tag=v0.19.1#17dbf0eaf44dfb744d11ac257687c33c55c9439e"
+version = "0.20.0"
+source = "git+https://github.com/propheci/botconf?tag=v0.20.0#70cef9d2d34875436baf8ccf6a55621c7cd4ed9e"
 dependencies = [
  "proc-macro2",
  "quote",
@@ -341,8 +341,8 @@ dependencies = [
 
 [[package]]
 name = "botconf-grpc"
-version = "0.19.1"
-source = "git+https://github.com/propheci/botconf?tag=v0.19.1#17dbf0eaf44dfb744d11ac257687c33c55c9439e"
+version = "0.20.0"
+source = "git+https://github.com/propheci/botconf?tag=v0.20.0#70cef9d2d34875436baf8ccf6a55621c7cd4ed9e"
 dependencies = [
  "botconf",
  "botconf-panel",
@@ -357,8 +357,8 @@ dependencies = [
 
 [[package]]
 name = "botconf-panel"
-version = "0.19.1"
-source = "git+https://github.com/propheci/botconf?tag=v0.19.1#17dbf0eaf44dfb744d11ac257687c33c55c9439e"
+version = "0.20.0"
+source = "git+https://github.com/propheci/botconf?tag=v0.20.0#70cef9d2d34875436baf8ccf6a55621c7cd4ed9e"
 dependencies = [
  "botconf",
  "futures",
@@ -369,8 +369,8 @@ dependencies = [
 
 [[package]]
 name = "botconf-proto"
-version = "0.19.1"
-source = "git+https://github.com/propheci/botconf?tag=v0.19.1#17dbf0eaf44dfb744d11ac257687c33c55c9439e"
+version = "0.20.0"
+source = "git+https://github.com/propheci/botconf?tag=v0.20.0#70cef9d2d34875436baf8ccf6a55621c7cd4ed9e"
 dependencies = [
  "prost",
  "tonic",
@@ -379,8 +379,8 @@ dependencies = [
 
 [[package]]
 name = "botconf-tui"
-version = "0.19.1"
-source = "git+https://github.com/propheci/botconf?tag=v0.19.1#17dbf0eaf44dfb744d11ac257687c33c55c9439e"
+version = "0.20.0"
+source = "git+https://github.com/propheci/botconf?tag=v0.20.0#70cef9d2d34875436baf8ccf6a55621c7cd4ed9e"
 dependencies = [
  "botconf",
  "crossterm",
@@ -4552,6 +4552,14 @@ dependencies = [
  "serde_json",
  "thiserror 2.0.21",
  "uuid",
+]
+
+[[package]]
+name = "wuphf-process"
+version = "0.5.1"
+dependencies = [
+ "libc",
+ "tempfile",
 ]
 
 [[package]]
