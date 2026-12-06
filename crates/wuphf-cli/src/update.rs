@@ -109,7 +109,7 @@ fn updates_config(path: &Path) -> Result<UpdatesConfig> {
 }
 
 /// The plan, one line a binary, grouped by source.
-fn describe(plan: &Plan, install_dir: &Path) -> String {
+pub(crate) fn describe(plan: &Plan, install_dir: &Path) -> String {
     let mut text = format!("Binaries in {}:\n", install_dir.display());
     for source in &plan.sources {
         let release = match &source.latest {
@@ -191,6 +191,16 @@ fn finished(applied: &Applied) -> Result<()> {
     }
 }
 
+/// The updater over `[updates]`, its token variables read from the core's
+/// environment; why updates are off when it cannot be made.
+pub(crate) fn updater(config: &UpdatesConfig) -> Result<Updater, String> {
+    let env = |name: &str| std::env::var(name).ok();
+    http::Client::new()
+        .map_err(anyhow::Error::from)
+        .and_then(|client| Ok(Updater::new(config, &env, Arc::new(client))?))
+        .map_err(|error| format!("Updates are off: [updates] cannot be used ({error})."))
+}
+
 /// Check for new releases every `check_interval_seconds` while the core
 /// runs, telling the owner (through the notice targets) of each one once. The
 /// check only reads: nothing is installed. Off when the interval is 0 or the
@@ -205,14 +215,10 @@ pub(crate) fn spawn_check<S>(
     if config.check_interval_seconds == 0 {
         return;
     }
-    let env = |name: &str| std::env::var(name).ok();
-    let updater = match http::Client::new()
-        .map_err(anyhow::Error::from)
-        .and_then(|client| Ok(Updater::new(config, &env, Arc::new(client))?))
-    {
+    let updater = match updater(config) {
         Ok(updater) => updater,
         Err(error) => {
-            tracing::warn!(%error, "update checks are off: [updates] cannot be used");
+            tracing::warn!(%error, "update checks are off");
             return;
         }
     };

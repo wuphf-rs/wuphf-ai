@@ -11,6 +11,7 @@ use wuphf_proto::connector::connector_transport_server::ConnectorTransportServer
 use wuphf_proto::connector::function_transport_client::FunctionTransportClient;
 use wuphf_proto::connector::function_transport_server::FunctionTransportServer;
 use wuphf_proto::connector::health_transport_server::HealthTransportServer;
+use wuphf_proto::connector::lifecycle_transport_server::LifecycleTransportServer;
 use wuphf_proto::connector::media_transport_server::MediaTransportServer;
 use wuphf_proto::connector::observer_transport_server::ObserverTransportServer;
 use wuphf_proto::connector::plugin_transport_server::PluginTransportServer;
@@ -20,15 +21,18 @@ use wuphf_runtime::{
     auth::{ConnectorTokens, any_token_auth},
     connector::ConnectorHub,
     connector_settings::ConnectorSettings,
+    data_pages::{DataPages, Section},
     grpc::GrpcConnectorService,
     health::{GrpcHealthService, HealthMonitor, Wiring},
     health_pages::{HEALTH_ENTRY, HealthPages},
+    lifecycle::{GrpcLifecycleService, Lifecycle},
     live_sessions::LiveSessions,
     live_sessions::tool_from_wire,
     media::{GrpcMediaService, spawn_media_sweeps},
     observer_service::{GrpcObserverService, bearer_auth},
+    owner_send::OwnerMessageSender,
     plugin_settings::{GrpcPluginService, PluginSettings},
-    post_pages::{DataPages, PostPages},
+    post_pages::{PostPages, is_post_route},
     settings_auth::settings_server,
     startups::{Started, StartupNotices},
     topic_preview,
@@ -36,6 +40,7 @@ use wuphf_runtime::{
 use wuphf_settings::{LiveRouting, WuphfSchema};
 
 mod backup;
+mod control;
 mod health;
 mod news;
 mod settings;
@@ -159,15 +164,25 @@ enum FunctionsCommand {
     },
 }
 
-#[tokio::main]
-async fn main() -> Result<()> {
+fn main() -> Result<()> {
+    // Before anything reads a config or env file, or the runtime starts its
+    // threads: `/restart` re-execs the core with exactly this (plan 102).
+    let image = wuphf_process::Image::capture();
+    tokio::runtime::Builder::new_multi_thread()
+        .enable_all()
+        .build()
+        .context("start the async runtime")?
+        .block_on(run(image))
+}
+
+async fn run(image: std::io::Result<wuphf_process::Image>) -> Result<()> {
     let command = Arguments::parse().command;
     // The setup screen is the terminal: a log line would draw over it.
     if !matches!(command, Command::Setup { .. }) {
         init_logging();
     }
     match command {
-        Command::Serve { config } => serve(config).await,
+        Command::Serve { config } => serve(config, image).await,
         Command::Health {
             config,
             run,
@@ -223,6 +238,21 @@ async fn main() -> Result<()> {
     }
 }
 
+/// Tells the owner through the notice targets, logging a failure.
+fn owner_announce<S>(sender: OwnerMessageSender<S>) -> control::Announce
+where
+    S: wuphf_storage::Storage + Send + Sync + 'static,
+{
+    Arc::new(move |text: String| {
+        let sender = sender.clone();
+        Box::pin(async move {
+            if let Err(error) = sender.announce(&text).await {
+                tracing::warn!(%error, text, "could not tell the owner");
+            }
+        })
+    })
+}
+
 /// Install the global tracing subscriber. Verbosity is controlled with the
 /// standard `RUST_LOG` filter (e.g. `RUST_LOG=wuphf_runtime=debug,info`),
 /// defaulting to `info` for everything.
@@ -235,7 +265,12 @@ fn init_logging() {
         .init();
 }
 
-async fn serve(path: PathBuf) -> Result<()> {
+async fn serve(path: PathBuf, image: std::io::Result<wuphf_process::Image>) -> Result<()> {
+    let image = image
+        .inspect_err(|error| {
+            tracing::warn!(%error, "could not record how the core was started; /restart and /update cannot restart it");
+        })
+        .ok();
     // Held while the core runs, so an offline import never writes under it.
     let _database_lock = backup::lock_database(&backup::database_url(&path)?)
         .context("lock the core's database (is another core, or an import, using it?)")?;
@@ -372,10 +407,45 @@ async fn serve(path: PathBuf) -> Result<()> {
         .context("restore the health pauses")?;
     // The settings panel shows the health checks on its Health page, and a
     // topic that takes posts opens on its post pages (plan 084).
-    let pages = DataPages::shared(
-        Arc::new(HealthPages::new(Arc::clone(&health))),
-        Arc::new(PostPages::new(runtime.owner_sender())),
-    );
+    // Plan 102: every running part attends the lifecycle stream; `/restart`
+    // and `/update` (the panel's update and restart pages) go through it.
+    let lifecycle = Lifecycle::default();
+    let control = Arc::new(control::Control::new(
+        image,
+        env!("CARGO_PKG_VERSION"),
+        lifecycle.clone(),
+        update::updater(&configuration.updates).map(Arc::new),
+        configuration.updates.state_dir.clone(),
+        owner_announce(runtime.owner_sender()),
+    ));
+    control.report_previous();
+    let pages = DataPages::new(Arc::new(HealthPages::new(Arc::clone(&health))))
+        .with(Section::new(
+            is_post_route,
+            Arc::new(PostPages::new(runtime.owner_sender())),
+        ))
+        .with(
+            Section::new(
+                control::is_control_route,
+                Arc::new(control::ControlPages::new(Arc::clone(&control))),
+            )
+            .with_entry("⬆️ Updates", "update")
+            .with_entry("🔄 Restart", "restart"),
+        )
+        .shared();
+    // Any token of a part that talks to the core: connectors, providers and
+    // plugins (the observer token).
+    let lifecycle_tokens = connector_tokens
+        .tokens()
+        .chain(functions.provider_tokens())
+        .map(str::to_owned)
+        .chain(
+            observer_token_value
+                .iter()
+                .filter(|token| !token.is_empty())
+                .cloned(),
+        )
+        .collect();
     let settings_service = settings_server(
         Arc::clone(&settings),
         Arc::clone(&storage),
@@ -446,6 +516,10 @@ async fn serve(path: PathBuf) -> Result<()> {
         .add_service(MediaTransportServer::with_interceptor(
             media_service,
             any_token_auth(media_tokens),
+        ))
+        .add_service(LifecycleTransportServer::with_interceptor(
+            GrpcLifecycleService::new(lifecycle),
+            any_token_auth(lifecycle_tokens),
         ))
         .add_service(observer_service)
         .add_service(plugin_service)

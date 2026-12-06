@@ -42,6 +42,8 @@ pub enum Target {
     /// The parts whose id or binary contains this, ignoring case
     /// (`/restart telegram`).
     Matching(String),
+    /// The part with exactly this id (a button on the restart page).
+    Part(String),
 }
 
 impl Target {
@@ -60,6 +62,7 @@ impl Target {
             Self::Matching(query) => {
                 part.to_lowercase().contains(query) || binary.to_lowercase().contains(query)
             }
+            Self::Part(id) => part == id,
         }
     }
 }
@@ -316,6 +319,9 @@ mod tests {
         assert!(target.includes("whatsapp-main", "wuphf-whatsapp-rust"));
         assert!(!target.includes("whatsapp-go", "wuphf-whatsapp"));
         assert!(Target::parse("mediaconv").includes("mediaconv", "wuphf-mediaconv"));
+        let exact = Target::Part("telegram-main".into());
+        assert!(exact.includes("telegram-main", "wuphf-telegram"));
+        assert!(!exact.includes("telegram-main2", "wuphf-telegram"));
     }
 
     #[tokio::test]

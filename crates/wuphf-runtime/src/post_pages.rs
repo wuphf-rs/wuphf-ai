@@ -4,12 +4,11 @@
 //! core asks the topic's connector to open the panel there after a `/status`.
 //!
 //! Routes: `post/<id>` (a pending post), `compose` (the topic the panel was
-//! opened in). [`DataPages`] puts them next to the Health page, which keeps
-//! the root.
+//! opened in). [`crate::data_pages::DataPages`] puts them next to the Health
+//! page, which keeps the root.
 
 use std::future::Future;
 use std::pin::Pin;
-use std::sync::Arc;
 
 use botconf_panel::{
     ActOutcome, Context, DataAction, DataActionKind, DataInput, DataPage, DataSource, DataViewer,
@@ -279,61 +278,12 @@ fn kind(kind: &AttachmentKind) -> &'static str {
     }
 }
 
-/// The core's data pages: the Health page at the root, and the post pages,
-/// which open by where the panel was opened.
-pub struct DataPages {
-    health: Arc<dyn DataSource>,
-    posts: Arc<dyn DataSource>,
-}
-
-impl DataPages {
-    pub fn new(health: Arc<dyn DataSource>, posts: Arc<dyn DataSource>) -> Self {
-        Self { health, posts }
-    }
-
-    /// The pages as the settings server takes a data source.
-    pub fn shared(health: Arc<dyn DataSource>, posts: Arc<dyn DataSource>) -> Arc<dyn DataSource> {
-        Arc::new(Self::new(health, posts))
-    }
-
-    fn source(&self, route: &str) -> &Arc<dyn DataSource> {
-        if is_post_route(route) {
-            &self.posts
-        } else {
-            &self.health
-        }
-    }
-}
-
-impl DataSource for DataPages {
-    fn page<'a>(&'a self, viewer: &'a DataViewer, route: &'a str) -> Page<'a, DataPage> {
-        self.source(route).page(viewer, route)
-    }
-
-    fn act<'a>(
-        &'a self,
-        viewer: &'a DataViewer,
-        route: &'a str,
-        action: &'a str,
-        input: Option<DataInput>,
-    ) -> Page<'a, ActOutcome> {
-        self.source(route).act(viewer, route, action, input)
-    }
-
-    fn open<'a>(
-        &'a self,
-        viewer: &'a DataViewer,
-        context: &'a Context,
-    ) -> Pin<Box<dyn Future<Output = Option<String>> + Send + 'a>> {
-        self.posts.open(viewer, context)
-    }
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
     use crate::Runtime;
     use std::collections::{HashMap, HashSet};
+    use std::sync::Arc;
     use wuphf_core::{Core, RoutingConfig};
     use wuphf_model::{
         Action, ChatFilter, ChatPosting, ChatUpdate, Connector, ConnectorCapabilities, DispatchAck,
