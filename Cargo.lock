@@ -4501,6 +4501,7 @@ dependencies = [
  "tracing-subscriber",
  "wuphf-core",
  "wuphf-model",
+ "wuphf-process",
  "wuphf-proto",
  "wuphf-runtime",
  "wuphf-storage",

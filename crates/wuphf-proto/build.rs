@@ -20,6 +20,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
                 "functions.proto",
                 "plugin.proto",
                 "health.proto",
+                "lifecycle.proto",
             ],
             &["."],
         )?;

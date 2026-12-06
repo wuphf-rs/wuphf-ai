@@ -14,6 +14,7 @@ pub mod commands;
 pub mod describe;
 mod functions;
 pub mod label;
+pub mod lifecycle;
 pub mod logging;
 mod media;
 mod notice;

@@ -18,6 +18,7 @@ mod declared_settings;
 pub mod grpc;
 pub mod health;
 pub mod health_pages;
+pub mod lifecycle;
 pub mod live_sessions;
 pub mod media;
 pub mod observation;

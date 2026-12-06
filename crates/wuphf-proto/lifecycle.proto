@@ -1,0 +1,35 @@
+syntax = "proto3";
+
+package wuphf.connector.v1;
+
+option go_package = "github.com/wuphf-rs/wuphf-ai/proto/go/connector/v1;wuphfpb";
+
+// The core's line to every running part (plan 102): connectors, providers
+// and plugins reach the core in three different ways, so restarts get a
+// channel of their own. Each binary attends once it is up and attends again,
+// with backoff, while the core is away. Authenticated with any token the
+// core takes from a connector, a provider or a plugin (the observer token).
+service LifecycleTransport {
+  // Stay attached until the stream ends; the core sends signals down it.
+  rpc Attend(AttendRequest) returns (stream LifecycleSignal);
+}
+
+message AttendRequest {
+  // The binary's file name ("wuphf-telegram").
+  string binary = 1;
+  // What its --version says ("0.6.0"; "dev" for an unstamped build).
+  string version = 2;
+  // The connector, provider or plugin id it runs as ("telegram-main").
+  string part = 3;
+}
+
+message LifecycleSignal {
+  oneof body {
+    Restart restart = 1;
+  }
+}
+
+// Re-exec the binary at the path it started from, with the argv, environment
+// and working directory it started with (after an update the path names the
+// new binary). Not acknowledged: the part attending again is the answer.
+message Restart {}
