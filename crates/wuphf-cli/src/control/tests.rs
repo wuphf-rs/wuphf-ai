@@ -160,6 +160,7 @@ async fn the_next_core_reports_the_restart_the_last_one_recorded() {
     Pending {
         kind: Kind::Restart,
         requested_ms: now_ms(),
+        after_seat: None,
         core: Some(Expected {
             part: CORE.into(),
             binary: "wuphf-server".into(),
@@ -188,6 +189,7 @@ async fn an_update_names_what_is_still_on_an_older_version() {
     Pending {
         kind: Kind::Update,
         requested_ms: now_ms(),
+        after_seat: None,
         core: Some(Expected {
             part: CORE.into(),
             binary: "wuphf-server".into(),
@@ -225,6 +227,7 @@ async fn an_old_record_is_not_reported() {
     Pending {
         kind: Kind::Restart,
         requested_ms: now_ms() - PENDING_TTL_MS - 1,
+        after_seat: None,
         core: None,
         parts: Vec::new(),
     }
@@ -338,4 +341,30 @@ async fn the_pages_show_what_runs_and_why_updates_are_off() {
     };
     let choices: Vec<&str> = options.iter().map(|option| option.id.as_str()).collect();
     assert_eq!(choices, ["core", "telegram-main"]);
+}
+
+#[test]
+fn the_record_leaves_out_the_seat_which_a_new_core_does_not_share() {
+    let state = tempfile::tempdir().unwrap();
+    let pending = Pending {
+        kind: Kind::Update,
+        requested_ms: 7,
+        after_seat: Some(3),
+        core: None,
+        parts: vec![Expected {
+            part: "misc".into(),
+            binary: "wuphf-misc".into(),
+            version: Some("0.7.0".into()),
+        }],
+    };
+    pending.save(state.path()).unwrap();
+    let read: Pending =
+        serde_json::from_slice(&std::fs::read(state.path().join(PENDING_FILE)).unwrap()).unwrap();
+    assert_eq!(
+        read,
+        Pending {
+            after_seat: None,
+            ..pending
+        }
+    );
 }

@@ -32,6 +32,9 @@ pub struct Attendee {
     pub part: String,
     /// When it attached (Unix ms).
     pub since_ms: i64,
+    /// This attendance's number: a later attendance has a larger one, within
+    /// one run of the core (see [`Lifecycle::next_seat`]).
+    pub seat: u64,
 }
 
 /// Which parts a restart is for.
@@ -106,6 +109,13 @@ impl Lifecycle {
             .collect()
     }
 
+    /// The seat the next attendance gets: every attendance from now on has
+    /// at least this one, so it tells a part that attended again from the
+    /// attendance it had.
+    pub fn next_seat(&self) -> u64 {
+        self.seats.lock().expect("lifecycle seats").next
+    }
+
     /// Sends `Restart` to every attached part `target` includes; they are
     /// returned.
     pub fn restart(&self, target: &Target) -> Vec<Attendee> {
@@ -152,6 +162,10 @@ impl Lifecycle {
             let mut seats = self.seats.lock().expect("lifecycle seats");
             let id = seats.next;
             seats.next += 1;
+            let attendee = Attendee {
+                seat: id,
+                ..attendee
+            };
             seats.taken.insert(id, Seat { attendee, signals });
             id
         };
@@ -211,6 +225,7 @@ impl LifecycleTransport for GrpcLifecycleService {
             version: request.version,
             part: request.part,
             since_ms: now_ms(),
+            seat: 0,
         });
         Ok(Response::new(Attendance {
             signals,

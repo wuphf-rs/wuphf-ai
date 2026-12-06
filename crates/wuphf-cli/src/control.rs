@@ -142,6 +142,7 @@ impl Control {
         let pending = Pending {
             kind: Kind::Restart,
             requested_ms: now_ms(),
+            after_seat: Some(self.lifecycle.next_seat()),
             core: core.then(|| Expected {
                 part: CORE.into(),
                 binary: self.core_binary(),
@@ -228,6 +229,7 @@ impl Control {
         let pending = Pending {
             kind: Kind::Update,
             requested_ms: now_ms(),
+            after_seat: Some(self.lifecycle.next_seat()),
             core: Some(Expected {
                 part: CORE.into(),
                 version: installed(&core_binary),
@@ -289,7 +291,7 @@ impl Control {
                 pending
                     .parts
                     .iter()
-                    .all(|expected| expected.is_back(attendees, pending.requested_ms))
+                    .all(|expected| expected.is_back(attendees, pending.after_seat))
             })
             .await;
         let text = pending.summary(&back, &self.version, self.timing.back_within);
@@ -410,17 +412,18 @@ impl Expected {
         }
     }
 
-    /// Its attendance since the restart, if it attended again.
-    fn back<'a>(&self, attendees: &'a [Attendee], since_ms: i64) -> Option<&'a Attendee> {
+    /// Its attendance since the restart, if it attended again: one from seat
+    /// `after` on, or any (in a new core every attendance is new).
+    fn back<'a>(&self, attendees: &'a [Attendee], after: Option<u64>) -> Option<&'a Attendee> {
         attendees.iter().rev().find(|attendee| {
             attendee.part == self.part
                 && attendee.binary == self.binary
-                && attendee.since_ms >= since_ms
+                && after.is_none_or(|after| attendee.seat >= after)
         })
     }
 
-    fn is_back(&self, attendees: &[Attendee], since_ms: i64) -> bool {
-        self.back(attendees, since_ms)
+    fn is_back(&self, attendees: &[Attendee], after: Option<u64>) -> bool {
+        self.back(attendees, after)
             .is_some_and(|attendee| self.on_version(&attendee.version))
     }
 
@@ -436,6 +439,10 @@ impl Expected {
 struct Pending {
     kind: Kind,
     requested_ms: i64,
+    /// The first seat of a part that attended again. Not in `restart.json`:
+    /// seats start over in the core that reads it.
+    #[serde(skip)]
+    after_seat: Option<u64>,
     /// The core, when it restarts too.
     core: Option<Expected>,
     parts: Vec<Expected>,
@@ -480,7 +487,7 @@ impl Pending {
             }
         }
         for part in &self.parts {
-            match part.back(attendees, self.requested_ms) {
+            match part.back(attendees, self.after_seat) {
                 Some(attendee) if part.on_version(&attendee.version) => {
                     back.push(format!("{} {}", part.part, attendee.version));
                 }
