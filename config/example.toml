@@ -980,11 +980,13 @@ functions = ["media.convert", "media.still_video", "media.sticker_pack"]
 # check_interval_seconds = 86400
 
 # The directory the binaries are installed in. Unset: the directory of the
-# running `wuphf-server`.
+# running `wuphf-server`. `/update` from Telegram needs it writable by the
+# core's user (deploy/systemd: `/var/lib/wuphf/bin`).
 # install_dir = ""
 
 # Where `wuphf-server update` keeps the binaries it replaced (for `--rollback`),
-# its source checkouts and its lock.
+# its source checkouts and its lock, and where a restart from Telegram records
+# what it expects back (`restart.json`).
 # Default: "/var/lib/wuphf/update".
 # state_dir = "/var/lib/wuphf/update"
 

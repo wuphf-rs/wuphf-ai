@@ -25,10 +25,12 @@ pub struct UpdatesConfig {
     /// chats (`notify`); the check never installs anything.
     pub check_interval_seconds: u64,
     /// The directory the binaries are installed in. Unset: the directory of
-    /// the running `wuphf-server`.
+    /// the running `wuphf-server`. `/update` from Telegram needs it writable
+    /// by the core's user (deploy/systemd: `/var/lib/wuphf/bin`).
     pub install_dir: Option<PathBuf>,
     /// Where `wuphf-server update` keeps the binaries it replaced (for
-    /// `--rollback`), its source checkouts and its lock.
+    /// `--rollback`), its source checkouts and its lock, and where a restart
+    /// from Telegram records what it expects back (`restart.json`).
     pub state_dir: PathBuf,
     /// Pre-releases (`v1.2.0-rc.1`) count as updates.
     pub prerelease: bool,

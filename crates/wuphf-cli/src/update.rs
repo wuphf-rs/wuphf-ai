@@ -224,7 +224,7 @@ pub(crate) fn spawn_check<S>(
     };
     let config_path = std::path::absolute(config_path).unwrap_or_else(|_| config_path.to_owned());
     let mut announcer = Announcer::new(format!(
-        "sudo wuphf-server update --config {}",
+        "/update (in a private chat with the bot), or sudo wuphf-server update --config {}",
         config_path.display()
     ));
     let interval = Duration::from_secs(config.check_interval_seconds);

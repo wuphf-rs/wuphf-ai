@@ -16,8 +16,14 @@ Enable only the parts your `core.toml` configures.
 
 ## Layout
 
-- Binaries in `/usr/local/bin`, named as releases and `scripts/build-release.sh`
-  name them (`wuphf-server`, `wuphf-telegram`, …).
+- Binaries in `/var/lib/wuphf/bin`, owned by `wuphf`, named as releases and
+  `scripts/build-release.sh` name them (`wuphf-server`, `wuphf-telegram`, …).
+  The core can then replace them itself when the owner sends `/update`
+  (plan 102). A symlink in `/usr/local/bin` keeps `wuphf-server` on `PATH`.
+  The cost: a compromised core could replace binaries too. The signed
+  `SHA256SUMS` still guard what an update downloads. If you would rather
+  keep them root-owned, leave them in `/usr/local/bin` and point the units
+  there; `/update` then says it cannot write them, and `/restart` still works.
 - Config in `/etc/wuphf/<part>.toml`, started from each part's
   `config.example.toml` (`config/example.toml` for the core).
 - Secrets in `/etc/wuphf/<part>.env` (templates in `env/`), mode `0600`,
@@ -37,9 +43,11 @@ sudo useradd --system --home-dir /var/lib/wuphf --shell /usr/sbin/nologin wuphf
 release=https://github.com/wuphf-rs/wuphf-ai/releases/latest/download
 curl -fL -O "$release/wuphf-server-linux-$(uname -m)" -O "$release/SHA256SUMS" -O "$release/SHA256SUMS.minisig"
 minisign -V -p release/minisign.pub -m SHA256SUMS && sha256sum --check --ignore-missing SHA256SUMS
-sudo install -m 0755 "wuphf-server-linux-$(uname -m)" /usr/local/bin/wuphf-server
+sudo install -d -m 0750 -o wuphf -g wuphf /var/lib/wuphf/bin /var/lib/wuphf/update
+sudo install -m 0755 -o wuphf -g wuphf "wuphf-server-linux-$(uname -m)" /var/lib/wuphf/bin/wuphf-server
+sudo ln -sf /var/lib/wuphf/bin/wuphf-server /usr/local/bin/wuphf-server
 #    (the other parts come with step 3) ... or built here (scripts/install-dev-bins.sh builds them all).
-# sudo install -m 0755 scripts/dev-bin/.bin/wuphf-* /usr/local/bin/
+# sudo install -m 0755 -o wuphf -g wuphf scripts/dev-bin/.bin/wuphf-* /var/lib/wuphf/bin/
 
 # 3. Config and secrets. Copy each example, then edit it.
 sudo install -d -m 0750 -o root -g wuphf /etc/wuphf
@@ -52,8 +60,9 @@ done
 # Fill the tokens: one random value per part, the same in core.env and in
 # that part's own file (`openssl rand -hex 32`). wuphf-misc's token is the
 # core's observer token (WUPHF_CORE_OBSERVER_TOKEN in core.env).
-# From a release, the parts you run (wuphf-server installs and checks them):
-sudo wuphf-server update --config /etc/wuphf/core.toml --yes \
+# From a release, the parts you run (wuphf-server installs and checks them).
+# As wuphf, so what it writes stays the core's to replace later:
+sudo -u wuphf wuphf-server update --config /etc/wuphf/core.toml --yes --no-restart \
     --only wuphf-telegram --only wuphf-whatsapp --only wuphf-mediaconv --only wuphf-tui
 
 # 4. Units.
@@ -82,7 +91,7 @@ first_run() { # part binary config-flag
         -p User=wuphf -p Group=wuphf \
         -p StateDirectory=wuphf/$1 -p WorkingDirectory=/var/lib/wuphf/$1 \
         -p EnvironmentFile=/etc/wuphf/$1.env \
-        /usr/local/bin/$2 $3 /etc/wuphf/$1.toml
+        /var/lib/wuphf/bin/$2 $3 /etc/wuphf/$1.toml
 }
 ```
 
@@ -118,12 +127,35 @@ not need it.
 - **Remote core.** When a connector runs on another host, drop
   `wuphf-core.service` from its `After=` and point its `core_address` at the
   core.
-- **Updates.** `sudo wuphf-server update --config /etc/wuphf/core.toml`
-  installs every binary's newest release and restarts the units that were
-  running (add `--env-file /etc/wuphf/core.env` when `[updates]` names a
-  token variable). `--rollback` undoes it. The core applies its SQLite
-  migrations on start, and it tells the owner when a release is out (once a
-  day it checks; `[updates] check_interval_seconds`). See the README,
+- **Updates.** Send `/update` to the bot in a private chat: it shows what
+  would change, and ✅ installs the newest release and restarts every part
+  (`/update!` skips the preview). `/restart` restarts everything without
+  updating; `/restart telegram` restarts only the matching parts. Each part
+  re-execs itself in place: same PID, same arguments and environment, so
+  systemd sees no restart. The bot says when everything is back. From a
+  shell: `sudo -u wuphf wuphf-server update --config /etc/wuphf/core.toml
+  --no-restart`, then `/restart` or `sudo systemctl restart wuphf.target`.
+  Add `--env-file /etc/wuphf/core.env` when `[updates]` names a token
+  variable. `--rollback` undoes an update. The core applies its SQLite
+  migrations on start, and it tells the owner when a release is out (it
+  checks once a day; `[updates] check_interval_seconds`). See the README,
   "Versions and updates".
+- **Moving from `/usr/local/bin`** (installs before 0.6), once:
+
+  ```sh
+  sudo install -d -m 0750 -o wuphf -g wuphf /var/lib/wuphf/bin /var/lib/wuphf/update
+  sudo systemctl stop wuphf.target
+  for binary in /usr/local/bin/wuphf-*; do
+      sudo install -m 0755 -o wuphf -g wuphf "$binary" /var/lib/wuphf/bin/
+      sudo ln -sf "/var/lib/wuphf/bin/$(basename "$binary")" "$binary"
+  done
+  sudo chown -R wuphf:wuphf /var/lib/wuphf/update
+  sudo install -m 0644 deploy/systemd/wuphf.target deploy/systemd/wuphf-*.service /etc/systemd/system/
+  sudo systemctl daemon-reload && sudo systemctl start wuphf.target
+  ```
+
+  A part older than 0.6 does not take restarts from the core, and the restart
+  page does not list it: after the first update to 0.6, restart everything
+  once yourself (`sudo systemctl restart wuphf.target`).
 - **TUI.** `wuphf-tui` is interactive and has no unit:
   `wuphf-tui --server http://127.0.0.1:50051 --token <observer_token>`.

@@ -25,7 +25,7 @@ EnvironmentFile=/etc/wuphf/telegram.env
 StateDirectory=wuphf/telegram
 StateDirectoryMode=0750
 WorkingDirectory=%S/wuphf/telegram
-ExecStart=/usr/local/bin/wuphf-telegram -config /etc/wuphf/telegram.toml
+ExecStart=/var/lib/wuphf/bin/wuphf-telegram -config /etc/wuphf/telegram.toml
 # The connector reconnects to the core by itself; this restarts it when the
 # process exits with an error.
 Restart=on-failure

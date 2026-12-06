@@ -24,7 +24,7 @@ EnvironmentFile=/etc/wuphf/misc.env
 StateDirectory=wuphf/misc
 StateDirectoryMode=0750
 WorkingDirectory=%S/wuphf/misc
-ExecStart=/usr/local/bin/wuphf-misc -config /etc/wuphf/misc.toml
+ExecStart=/var/lib/wuphf/bin/wuphf-misc -config /etc/wuphf/misc.toml
 # It resubscribes to the core by itself; this restarts it when the process
 # exits with an error (a rejected token, a bad config).
 Restart=on-failure

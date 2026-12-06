@@ -23,7 +23,7 @@ EnvironmentFile=/etc/wuphf/whatsapp.env
 StateDirectory=wuphf/whatsapp
 StateDirectoryMode=0750
 WorkingDirectory=%S/wuphf/whatsapp
-ExecStart=/usr/local/bin/wuphf-whatsapp -config /etc/wuphf/whatsapp.toml
+ExecStart=/var/lib/wuphf/bin/wuphf-whatsapp -config /etc/wuphf/whatsapp.toml
 # The connector reconnects to the core by itself; this restarts it when the
 # process exits with an error.
 Restart=on-failure

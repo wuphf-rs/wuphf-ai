@@ -120,7 +120,8 @@ read-only, and the part runs with no capabilities.
 ## Updates
 
 The core's release check is off in the image, and `wuphf-server update`
-cannot replace its binaries. Update by pulling the next image:
+cannot replace its binaries. `/update` in Telegram says so, and `/restart` still
+works: each part re-execs itself inside the container. Update by pulling the next image:
 
 ```sh
 # .env: WUPHF_VERSION=0.3.0 (or keep `latest`)

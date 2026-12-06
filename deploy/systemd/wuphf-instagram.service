@@ -24,7 +24,7 @@ EnvironmentFile=/etc/wuphf/instagram.env
 StateDirectory=wuphf/instagram
 StateDirectoryMode=0750
 WorkingDirectory=%S/wuphf/instagram
-ExecStart=/usr/local/bin/wuphf-instagram -config /etc/wuphf/instagram.toml
+ExecStart=/var/lib/wuphf/bin/wuphf-instagram -config /etc/wuphf/instagram.toml
 # The connector reconnects to the core by itself; this restarts it when the
 # process exits with an error.
 Restart=on-failure

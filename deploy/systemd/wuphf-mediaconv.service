@@ -24,7 +24,7 @@ EnvironmentFile=/etc/wuphf/mediaconv.env
 StateDirectory=wuphf/mediaconv
 StateDirectoryMode=0750
 WorkingDirectory=%S/wuphf/mediaconv
-ExecStart=/usr/local/bin/wuphf-mediaconv -config /etc/wuphf/mediaconv.toml
+ExecStart=/var/lib/wuphf/bin/wuphf-mediaconv -config /etc/wuphf/mediaconv.toml
 # The provider reconnects to the core by itself; this restarts it when the
 # process exits with an error.
 Restart=on-failure

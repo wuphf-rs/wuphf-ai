@@ -24,7 +24,7 @@ EnvironmentFile=/etc/wuphf/whatsapp-rust.env
 StateDirectory=wuphf/whatsapp-rust
 StateDirectoryMode=0750
 WorkingDirectory=%S/wuphf/whatsapp-rust
-ExecStart=/usr/local/bin/wuphf-whatsapp-rust --config /etc/wuphf/whatsapp-rust.toml
+ExecStart=/var/lib/wuphf/bin/wuphf-whatsapp-rust --config /etc/wuphf/whatsapp-rust.toml
 # The connector reconnects to the core by itself; this restarts it when the
 # process exits with an error.
 Restart=on-failure

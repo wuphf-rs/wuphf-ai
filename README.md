@@ -244,6 +244,21 @@ While it runs, the core checks for new releases once a day
 about each new one once, through the notice chats (`notify`), with the
 command that installs it. The check only reads; it never installs anything.
 
+From Telegram, send the bot (or the panel's helper bot) `/update` in a
+private chat. It shows what would change and installs on ✅ (`/update!`
+skips the preview), then restarts every part. `/restart` restarts without
+updating, and `/restart telegram` restarts only the parts whose id or binary
+matches. The panel's Health page links the same Updates and Restart pages,
+and so do `/<panel> update` and `/<panel> restart`. Every binary attends the
+core's lifecycle stream. On a restart it re-execs itself in place, keeping
+its PID, with the argv (argv[0] too), environment and working directory it
+started with, and every other descriptor closed. The core goes last, and the
+new core tells the owner which parts came back on which version. `/update`
+needs `install_dir` writable by the core's user, which is how
+[deploy/systemd](deploy/systemd/README.md) installs it. The NixOS module and
+the Docker image run read-only binaries: there `/update` says how to update
+instead, and `/restart` works as everywhere.
+
 ### Tokens and settings
 
 Every connector authenticates to the core with a token. The core reads each

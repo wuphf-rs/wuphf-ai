@@ -10,6 +10,12 @@
 # /var/lib/wuphf/core
 #     working directory: a relative database_url such as
 #     "sqlite://wuphf.sqlite" lives here
+# /var/lib/wuphf/bin
+#     every part's binary, owned by wuphf so /update (plan 102)
+#     can replace them; every unit starts its binary from here
+# /var/lib/wuphf/update
+#     [updates] state_dir: the binaries an update replaced
+#     (for --rollback), its lock, and restart.json
 [Unit]
 Description=wuphf core server
 Documentation=https://github.com/wuphf-rs/wuphf-ai/tree/main/deploy/systemd
@@ -22,10 +28,12 @@ Type=simple
 User=wuphf
 Group=wuphf
 EnvironmentFile=/etc/wuphf/core.env
-StateDirectory=wuphf/core
+# The first is the working directory; all three are writable despite
+# ProtectSystem=strict.
+StateDirectory=wuphf/core wuphf/bin wuphf/update
 StateDirectoryMode=0750
 WorkingDirectory=%S/wuphf/core
-ExecStart=/usr/local/bin/wuphf-server serve --config /etc/wuphf/core.toml
+ExecStart=/var/lib/wuphf/bin/wuphf-server serve --config /etc/wuphf/core.toml
 Restart=on-failure
 RestartSec=5s
 # Every write is a SQLite transaction, so the default SIGTERM is safe.

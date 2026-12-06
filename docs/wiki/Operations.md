@@ -9,10 +9,10 @@ The [systemd guide](../../deploy/systemd/README.md) is the full procedure. In
 short:
 
 1. A `wuphf` system user.
-2. Binaries in `/usr/local/bin`: download `wuphf-server` from a release and
-   check it once by hand, then let it install the rest
-   (`wuphf-server update --only …`). Or build them all with
-   `scripts/build-release.sh`.
+2. Binaries in `/var/lib/wuphf/bin`, owned by `wuphf` so `/update` can
+   replace them: download `wuphf-server` from a release and check it once by
+   hand, then let it install the rest (`wuphf-server update --only …`). Or
+   build them all with `scripts/build-release.sh`.
 3. Configs in `/etc/wuphf/<part>.toml`, secrets in `/etc/wuphf/<part>.env`
    (mode `0600`, owner root), state in `/var/lib/wuphf/<part>`.
 4. The units from `deploy/systemd/`, grouped under `wuphf.target`.
@@ -154,7 +154,8 @@ units:
   [systemd guide](../../deploy/systemd/README.md#first-login) shows.
 - **Updates come from the flake** (`nix flake update wuphf`, then rebuild).
   `wuphf-server update` cannot write to the store, so the module turns the
-  core's release check off by default.
+  core's release check off by default. `/update` in Telegram says so;
+  `/restart` works.
 - **The binary cache:** CI builds every package natively for x86_64-linux and
   aarch64-linux on every push to `main` (a release tag is a `main` commit),
   and pushes them to Cachix. Add the cache as a substituter (its name and
@@ -203,7 +204,8 @@ docker compose up -d
 - The other parts reach the core at `core:50051`. Set `observer_token`,
   because the core listens on the compose network.
 - **Updates:** a new `WUPHF_VERSION`, then `docker compose pull && docker
-  compose up -d`. The image's release check is off.
+  compose up -d`. The image's release check is off. `/restart` in Telegram works;
+  `/update` says to pull the next image.
 
 ## Updates
 
@@ -236,6 +238,25 @@ sudo wuphf-server update --config /etc/wuphf/core.toml --rollback
 - **The release check:** the core checks once a day and sends one notice per
   new release to `notify`, with the exact command to run. It never installs
   anything by itself.
+
+### From Telegram
+
+- **`/update`** in a private chat with the bot (or the panel's helper bot)
+  shows the plan above; ✅ installs it and restarts every part. `/update!`
+  installs without the preview.
+- **`/restart`** restarts every part and the core; `/restart telegram` only
+  the parts whose id or binary contains `telegram`. The panel's Health page
+  links the same Updates and Restart pages.
+- **How a part restarts:** it re-execs itself in place, keeping its PID, with
+  the argv (argv[0] too), environment and working directory it started with,
+  and every other descriptor closed. The core goes last; the new core tells
+  `notify` which parts came back, on which version, and which did not within
+  60 s.
+- **It needs** `install_dir` writable by the core's user (the systemd guide
+  installs binaries in `/var/lib/wuphf/bin`). On NixOS and Docker the binaries
+  are read-only: `/update` says how to update there, and `/restart` works.
+- **Parts older than 0.6** do not take restarts from the core. After the
+  first update to 0.6, restart them once yourself.
 
 Making a release: [release/README.md](../../release/README.md).
 

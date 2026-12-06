@@ -457,7 +457,7 @@ example file.
 ```toml
 [updates]
 # check_interval_seconds = 86400   # how often serve checks; 0 = never
-# install_dir = "/usr/local/bin"   # default: beside wuphf-server
+# install_dir = "/var/lib/wuphf/bin"   # default: beside wuphf-server; /update needs it writable
 # state_dir = "/var/lib/wuphf/update"
 # prerelease = false
 
