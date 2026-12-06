@@ -40,6 +40,7 @@ whatsapp-rust-sqlite-storage = { git = "https://github.com/oxidezap/whatsapp-rus
 wuphf-connector = { path = "../../crates/wuphf-connector", features = ["describe"] }
 # The chat directory setup writes (see src/link.rs).
 wuphf-model = { path = "../../crates/wuphf-model" }
+wuphf-process = { path = "../../crates/wuphf-process" }
 wuphf-proto = { path = "../../crates/wuphf-proto" }
 
 [dev-dependencies]

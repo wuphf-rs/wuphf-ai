@@ -14,7 +14,9 @@ import (
 	"github.com/propheci/botconf/go/tui"
 	"github.com/wuphf-rs/wuphf-ai/connectors/shared/coreclient"
 	"github.com/wuphf-rs/wuphf-ai/connectors/shared/functions"
+	"github.com/wuphf-rs/wuphf-ai/connectors/shared/lifecycle"
 	"github.com/wuphf-rs/wuphf-ai/connectors/shared/logging"
+	"github.com/wuphf-rs/wuphf-ai/connectors/shared/process"
 	"github.com/wuphf-rs/wuphf-ai/connectors/shared/setup"
 	"github.com/wuphf-rs/wuphf-ai/connectors/shared/version"
 	wuphfpb "github.com/wuphf-rs/wuphf-ai/proto/go/connector/v1"
@@ -33,6 +35,9 @@ func validate(candidate tui.Candidate) error {
 }
 
 func main() {
+	// First thing: /restart re-execs this binary with exactly what it was
+	// started with (plan 102).
+	image, _ := process.Capture()
 	if version.Requested(os.Args[1:]) {
 		version.Print("wuphf-mediaconv")
 		return
@@ -63,6 +68,7 @@ func main() {
 
 	ctx, cancel := signal.NotifyContext(context.Background(), os.Interrupt)
 	defer cancel()
+	lifecycle.Go(ctx, image, cfg.CoreAddress, cfg.TokenEnv, cfg.ProviderID, logger)
 	logger.Info().Str("core", cfg.CoreAddress).Str("provider", cfg.ProviderID).Msg("serving media.convert@1, media.still_video@1 and media.sticker_pack@1")
 	err = functions.Serve(ctx, functions.ProviderOptions{
 		Address:    cfg.CoreAddress,

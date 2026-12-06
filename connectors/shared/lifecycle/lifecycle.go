@@ -7,6 +7,7 @@ package lifecycle
 import (
 	"context"
 	"errors"
+	"os"
 	"time"
 
 	"github.com/rs/zerolog"
@@ -43,6 +44,18 @@ type Options struct {
 	dialOptions []grpc.DialOption
 	// exec re-executes the binary; Image.Exec by default (tests).
 	exec func() error
+}
+
+// Go attends in the background for a binary running as part, whose core
+// token is in the environment variable tokenEnv. image is what main
+// captured first thing (nil: restarts from the core are off, logged).
+func Go(ctx context.Context, image *process.Image, coreAddress, tokenEnv, part string, logger zerolog.Logger) {
+	go Attend(ctx, Options{
+		CoreAddress: coreAddress,
+		Token:       os.Getenv(tokenEnv),
+		Part:        part,
+		Image:       image,
+	}, logger)
 }
 
 // Attend stays attached to the core until ctx ends, attending again with

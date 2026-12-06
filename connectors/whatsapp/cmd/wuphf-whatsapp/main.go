@@ -10,7 +10,9 @@ import (
 	"github.com/propheci/botconf/go/tui"
 	"github.com/rs/zerolog"
 	"github.com/wuphf-rs/wuphf-ai/connectors/shared/chatdir"
+	"github.com/wuphf-rs/wuphf-ai/connectors/shared/lifecycle"
 	"github.com/wuphf-rs/wuphf-ai/connectors/shared/logging"
+	"github.com/wuphf-rs/wuphf-ai/connectors/shared/process"
 	"github.com/wuphf-rs/wuphf-ai/connectors/shared/setup"
 	"github.com/wuphf-rs/wuphf-ai/connectors/shared/version"
 	"github.com/wuphf-rs/wuphf-ai/connectors/whatsapp/internal/config"
@@ -18,6 +20,9 @@ import (
 )
 
 func main() {
+	// First thing: /restart re-execs this binary with exactly what it was
+	// started with (plan 102).
+	image, _ := process.Capture()
 	if version.Requested(os.Args[1:]) {
 		version.Print("wuphf-whatsapp")
 		return
@@ -41,6 +46,7 @@ func main() {
 	logger := logging.New(cfg.LogLevel)
 	ctx, cancel := signal.NotifyContext(context.Background(), os.Interrupt)
 	defer cancel()
+	lifecycle.Go(ctx, image, cfg.CoreAddress, cfg.CoreTokenEnv, cfg.ConnectorID, logger)
 	if err := whatsappconnector.New(cfg, logger).Run(ctx); err != nil {
 		logger.Error().Err(err).Msg("connector stopped")
 		os.Exit(1)

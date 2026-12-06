@@ -17,7 +17,9 @@ import (
 	"github.com/rs/zerolog"
 	"github.com/wuphf-rs/wuphf-ai/connectors/shared/chatdir"
 	"github.com/wuphf-rs/wuphf-ai/connectors/shared/coreclient"
+	"github.com/wuphf-rs/wuphf-ai/connectors/shared/lifecycle"
 	"github.com/wuphf-rs/wuphf-ai/connectors/shared/logging"
+	"github.com/wuphf-rs/wuphf-ai/connectors/shared/process"
 	"github.com/wuphf-rs/wuphf-ai/connectors/shared/settings"
 	"github.com/wuphf-rs/wuphf-ai/connectors/shared/setup"
 	"github.com/wuphf-rs/wuphf-ai/connectors/shared/version"
@@ -41,6 +43,9 @@ func validate(candidate tui.Candidate) error {
 }
 
 func main() {
+	// First thing: /restart re-execs this binary with exactly what it was
+	// started with (plan 102).
+	image, _ := process.Capture()
 	if version.Requested(os.Args[1:]) {
 		version.Print("wuphf-misc")
 		return
@@ -87,6 +92,7 @@ func main() {
 
 	ctx, cancel := signal.NotifyContext(context.Background(), os.Interrupt)
 	defer cancel()
+	lifecycle.Go(ctx, image, cfg.CoreAddress, cfg.ObserverTokenEnv, cfg.Plugin(), logger)
 	go followSettings(ctx, wuphfpb.NewPluginTransportClient(connection), cfg, observerToken, base, features, logger)
 	runner := misc.NewRunner(wuphfpb.NewObserverTransportClient(connection), features.list, cfg.ReconnectDelay(), logger)
 	if err := runner.Run(ctx); err != nil && !errors.Is(err, context.Canceled) {

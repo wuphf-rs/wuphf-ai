@@ -60,7 +60,7 @@ use anyhow::Context as _;
 use clap::{Parser, Subcommand};
 use tokio::sync::mpsc;
 use tokio_util::sync::CancellationToken;
-use tracing::{error, info};
+use tracing::{error, info, warn};
 use wuphf_connector::settings::Connection;
 
 use crate::addressing::AddressBook;
@@ -114,8 +114,17 @@ enum Command {
     },
 }
 
-#[tokio::main]
-async fn main() -> anyhow::Result<()> {
+fn main() -> anyhow::Result<()> {
+    // Before the runtime starts its threads or anything reads a config or env
+    // file: `/restart` re-execs this binary with exactly this (plan 102).
+    let image = wuphf_process::Image::capture();
+    tokio::runtime::Builder::new_multi_thread()
+        .enable_all()
+        .build()?
+        .block_on(run(image))
+}
+
+async fn run(image: std::io::Result<wuphf_process::Image>) -> anyhow::Result<()> {
     let cli = Cli::parse();
     if let Some(Command::Setup { config, env_file }) = cli.command {
         return setup::run(config, env_file);
@@ -216,7 +225,7 @@ async fn main() -> anyhow::Result<()> {
         supports_topic_create: false,
         supports_disappearing_timers: config.supports_disappearing_timers,
         supports_sticker_packs: config.supports_sticker_packs,
-        token: core_token,
+        token: core_token.clone(),
         is_permanent: None,
         settings: Some(settings.declaration.clone()),
         // The panel's buttons on this connector's section.
@@ -245,6 +254,24 @@ async fn main() -> anyhow::Result<()> {
         .supports_disappearing_timers
         .then(|| TimerFallback::new(inputs_tx.clone()));
     let cancel = CancellationToken::new();
+    // Plan 102: restarts from the core (`/restart`, `/update`).
+    match image {
+        Ok(image) => {
+            tokio::spawn(wuphf_connector::lifecycle::attend(
+                wuphf_connector::lifecycle::Attendance {
+                    core_address: config.core_address.clone(),
+                    token: core_token.clone(),
+                    part: config.connector_id.clone(),
+                    version: env!("CARGO_PKG_VERSION").into(),
+                    image,
+                },
+                cancel.clone(),
+            ));
+        }
+        Err(error) => {
+            warn!(%error, "could not record how this process started; restarts from the core are off")
+        }
+    }
     tokio::spawn({
         let settings = Arc::clone(&settings);
         let cancel = cancel.clone();

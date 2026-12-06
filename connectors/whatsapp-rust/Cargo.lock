@@ -3967,6 +3967,7 @@ dependencies = [
  "whatsapp-rust-sqlite-storage",
  "wuphf-connector",
  "wuphf-model",
+ "wuphf-process",
  "wuphf-proto",
 ]
 

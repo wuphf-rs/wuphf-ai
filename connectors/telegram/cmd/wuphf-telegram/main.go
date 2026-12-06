@@ -9,14 +9,21 @@ import (
 
 	"github.com/propheci/botconf/go/tui"
 	"github.com/wuphf-rs/wuphf-ai/connectors/shared/chatdir"
+	"github.com/wuphf-rs/wuphf-ai/connectors/shared/lifecycle"
 	"github.com/wuphf-rs/wuphf-ai/connectors/shared/logging"
+	"github.com/wuphf-rs/wuphf-ai/connectors/shared/process"
 	"github.com/wuphf-rs/wuphf-ai/connectors/shared/setup"
 	"github.com/wuphf-rs/wuphf-ai/connectors/shared/version"
 	"github.com/wuphf-rs/wuphf-ai/connectors/telegram/internal/config"
 	telegramconnector "github.com/wuphf-rs/wuphf-ai/connectors/telegram/internal/telegram"
 )
 
+// image is what this process was started with: /restart re-execs the
+// binary with exactly that (plan 102).
+var image *process.Image
+
 func main() {
+	image, _ = process.Capture()
 	if version.Requested(os.Args[1:]) {
 		version.Print("wuphf-telegram")
 		return
@@ -84,13 +91,14 @@ func runConnector(args []string) {
 	configPath := flags.String("config", "config.example.toml", "path to connector TOML configuration")
 	_ = flags.Parse(args)
 
-	connector, err := newConnector(*configPath)
+	connector, cfg, err := newConnector(*configPath)
 	if err != nil {
 		exit(err)
 	}
 
 	ctx, cancel := signal.NotifyContext(context.Background(), os.Interrupt)
 	defer cancel()
+	lifecycle.Go(ctx, image, cfg.CoreAddress, cfg.CoreTokenEnv, cfg.ConnectorID, logging.New(cfg.LogLevel))
 	if err := connector.Run(ctx); err != nil {
 		exit(err)
 	}
@@ -107,7 +115,7 @@ func runReset(args []string) {
 		exit(fmt.Errorf("reset requires -chat"))
 	}
 
-	connector, err := newConnector(*configPath)
+	connector, _, err := newConnector(*configPath)
 	if err != nil {
 		exit(err)
 	}
@@ -119,16 +127,16 @@ func runReset(args []string) {
 	}
 }
 
-func newConnector(configPath string) (telegramconnector.Connector, error) {
+func newConnector(configPath string) (telegramconnector.Connector, config.File, error) {
 	cfg, err := config.Load(configPath)
 	if err != nil {
-		return telegramconnector.Connector{}, err
+		return telegramconnector.Connector{}, cfg, err
 	}
 	credentials, err := config.LoadCredentials(cfg)
 	if err != nil {
-		return telegramconnector.Connector{}, err
+		return telegramconnector.Connector{}, cfg, err
 	}
-	return telegramconnector.New(cfg, credentials, logging.New(cfg.LogLevel)), nil
+	return telegramconnector.New(cfg, credentials, logging.New(cfg.LogLevel)), cfg, nil
 }
 
 func exit(err error) {
