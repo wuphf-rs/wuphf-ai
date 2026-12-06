@@ -31,7 +31,7 @@ func TestCommandMenusOfferTopicCommandsOnlyInGroups(t *testing.T) {
 	if _, ok := menus[0].Scope.(*tg.BotCommandScopeUsers); !ok {
 		t.Fatalf("first menu scope = %T, want private chats", menus[0].Scope)
 	}
-	if got := strings.Join(names(menus[0]), " "); got != "wuphf help start" {
+	if got := strings.Join(names(menus[0]), " "); got != "wuphf help start update restart" {
 		t.Fatalf("private menu = %q", got)
 	}
 	if _, ok := menus[1].Scope.(*tg.BotCommandScopeChatAdmins); !ok {
@@ -54,7 +54,7 @@ func TestCommandMenusOfferTopicCommandsOnlyInGroups(t *testing.T) {
 func TestHelpListsEveryCommand(t *testing.T) {
 	t.Parallel()
 	help := helpText("cfg")
-	for _, want := range []string{"/cfg — ", "/cfg help — ", "/help — ", "/start — ", "In a mirror topic:", "/status <text> — ", "/post <text> — ", "/resync [all] — ", "/pack — "} {
+	for _, want := range []string{"/cfg — ", "/cfg help — ", "/help — ", "/start — ", "/update — ", "/restart [part] — ", "In a mirror topic:", "/status <text> — ", "/post <text> — ", "/resync [all] — ", "/pack — "} {
 		if !strings.Contains(help, want) {
 			t.Fatalf("help lacks %q:\n%s", want, help)
 		}

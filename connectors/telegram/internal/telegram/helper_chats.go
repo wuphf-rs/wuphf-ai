@@ -133,6 +133,10 @@ func (h *HelperChats) HandleMessage(ctx context.Context, entities tg.Entities, c
 	defer cancel()
 
 	args, isCommand := matchCommand(message.Message, h.command, state.names)
+	if !isCommand && private {
+		// /update and /restart (plan 102), in the helper's private chats.
+		args, isCommand = aliasArgs(message.Message, state.names)
+	}
 	info, isInfo := infoText(message.Message, h.command, state.names)
 	if !isCommand && !isInfo {
 		return state.panel.HandleMessage(ctx, peer, message)

@@ -37,6 +37,28 @@ const (
 	startCommand = "start"
 )
 
+// The commands the panel serves under its own (plan 102): /update is
+// `/<panel> update`, /restart telegram is `/<panel> restart telegram`. The
+// core decides what they do; the connector only forwards them, in private
+// chats with a bot, since they act on the whole bridge.
+const (
+	updateCommand  = "update"
+	restartCommand = "restart"
+)
+
+// aliasArgs is the panel arguments a /update or /restart (with or without
+// `!`, and the text after it) stands for; false for any other text.
+func aliasArgs(text string, names map[string]bool) (string, bool) {
+	for _, alias := range []string{updateCommand, restartCommand} {
+		for _, word := range []string{alias, alias + "!"} {
+			if rest, ok := matchCommand(text, word, names); ok {
+				return strings.TrimSpace(word + " " + rest), true
+			}
+		}
+	}
+	return "", false
+}
+
 // botCommands lists the bridge's commands, the panel command (without the
 // slash) first.
 func botCommands(panel string) []botCommand {
@@ -45,6 +67,8 @@ func botCommands(panel string) []botCommand {
 		{name: panel, usage: " help", description: "the settings as text commands (list, get, set…)"},
 		{name: helpCommand, description: "List the wuphf commands", private: true, groups: true, menu: true},
 		{name: startCommand, description: "Check that wuphf is up", private: true, groups: true, menu: true},
+		{name: updateCommand, description: "Install the newest wuphf release and restart everything (/update! skips the preview)", private: true, menu: true},
+		{name: restartCommand, usage: " [part]", description: "Restart every wuphf part, or the ones matching (/restart telegram)", private: true, menu: true},
 		{name: "status", usage: " <text>", description: "Post to the topic's WhatsApp Status (/status! skips the preview)", groups: true, menu: true},
 		{name: "post", usage: " <text>", description: "Post to the topic's channel (/post! skips the preview)", groups: true, menu: true},
 		{name: "resync", usage: " [all]", description: "Rename the topic after its chat (all: every topic)", groups: true, menu: true},

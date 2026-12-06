@@ -159,6 +159,13 @@ func (p *Panel) state() (panelFront, int64, map[string]bool) {
 func (p *Panel) Take(ctx context.Context, _ tg.Entities, message *tg.Message) bool {
 	front, self, names := p.state()
 	args, isCommand := matchCommand(message.Message, p.command, names)
+	// A bot's private chat also takes /update and /restart (plan 102). A
+	// user account's private chats are with people, who may type those.
+	if _, bot := front.(*botFront); !isCommand && bot {
+		if _, private := message.PeerID.(*tg.PeerUser); private {
+			args, isCommand = aliasArgs(message.Message, names)
+		}
+	}
 	info, isInfo := p.matchInfo(front, message, names)
 	if !isCommand && !isInfo && front == nil {
 		return false

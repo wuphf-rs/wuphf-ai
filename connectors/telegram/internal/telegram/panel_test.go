@@ -648,3 +648,61 @@ func TestMatchCommand(t *testing.T) {
 
 // Compile-time check that the fake helper satisfies the renderer's interface.
 var _ render.HelperBot = helperBot{}
+
+// privateMessage is user's message in their private chat with the session.
+func privateMessage(id int, user int64, text string) *tg.Message {
+	return &tg.Message{ID: id, PeerID: &tg.PeerUser{UserID: user}, Message: text, Date: 7}
+}
+
+func TestUpdateAndRestartInABotsPrivateChatGoToThePanel(t *testing.T) {
+	t.Parallel()
+	f := botFixture(t, &settingstest.Server{ActFunc: postPanel})
+
+	for i, text := range []string{"/update", "/update!", "/restart", "/restart telegram", "/restart!@MyBot whatsapp"} {
+		if f.normalize(t, privateMessage(10+i, testOwner, text)) {
+			t.Fatalf("%q was mirrored", text)
+		}
+	}
+	want := []string{"update", "update!", "restart", "restart telegram", "restart! whatsapp"}
+	if got := commands(f.server); strings.Join(got, "|") != strings.Join(want, "|") {
+		t.Fatalf("commands sent to the core = %q, want %q", got, want)
+	}
+	if acts := f.server.Acts(); acts[0].GetActor().GetId() != "88" {
+		t.Fatalf("actor = %v, want the sender", acts[0].GetActor())
+	}
+}
+
+func TestUpdateIsLeftAloneOutsideABotsPrivateChat(t *testing.T) {
+	t.Parallel()
+	bot := botFixture(t, &settingstest.Server{ActFunc: postPanel})
+	bot.normalize(t, groupMessage(10, testOwner, "/update"))
+	if got := commands(bot.server); len(got) != 0 {
+		t.Fatalf("a group's /update reached the panel: %q", got)
+	}
+	// A user account's private chats are with people, who may type it.
+	user := userFixture(t, &settingstest.Server{ActFunc: postPanel}, nil)
+	user.normalize(t, ownPrivateMessage(11, "/update"))
+	if got := commands(user.server); len(got) != 0 {
+		t.Fatalf("a user account's private /update reached the panel: %q", got)
+	}
+}
+
+func TestAliasArgs(t *testing.T) {
+	t.Parallel()
+	names := map[string]bool{"mybot": true}
+	for text, want := range map[string]string{
+		"/update":                 "update",
+		"/update!":                "update!",
+		"/restart  misc ":         "restart misc",
+		"/restart@MyBot telegram": "restart telegram",
+	} {
+		if got, ok := aliasArgs(text, names); !ok || got != want {
+			t.Fatalf("aliasArgs(%q) = %q, %v; want %q", text, got, ok, want)
+		}
+	}
+	for _, text := range []string{"/updates", "update", "/restart@OtherBot", "/status"} {
+		if got, ok := aliasArgs(text, names); ok {
+			t.Fatalf("aliasArgs(%q) = %q, want none", text, got)
+		}
+	}
+}
