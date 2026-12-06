@@ -10,6 +10,7 @@
 - **Effort**: L
 - **Depends on**: plan 064 (`wuphf-update`), plan 084 (panel data pages)
 - **Planned at**: `5685a49`, 2026-12-06
+- **Status**: DONE (live test pending the owner)
 - **Category**: feature / ops
 
 ## Why
@@ -168,3 +169,31 @@ Owner checks are the panel's: someone not in `owner_ids` gets nothing.
   not updated, and the report names them as still on the old version.
 - `nixos-rebuild` from Telegram.
 - Rolling back from Telegram (`wuphf-server update --rollback` stays).
+
+## Execution notes (2026-12-06)
+
+Built as planned, in `2a93871`..`5da2582` (botconf `v0.20.0`, `70cef9d`).
+
+- **Where the commands are taken.** `/update` and `/restart` are taken in a
+  *bot's* private chats: the bot session's own, and the panel helper bot's.
+  A user-account session's private chats are with people, who may type
+  `/update`, so there they are left alone (`/<panel> update` still works
+  anywhere the panel does).
+- **"Back" means a later seat.** Each attendance gets a seat number;
+  a part counts as back when it attends from a seat at or after the one the
+  restart recorded. Comparing attach times flaked when a part attached in
+  the same millisecond as the request. `restart.json` leaves seats out: in
+  the core that reads it every attendance is new.
+- **Panel.** `DataPages` moved to `data_pages.rs` as sections owning their
+  routes; the control section adds ⬆️ Updates and 🔄 Restart to the Health
+  root and takes the panel subcommands. Only owners reach any of it (the
+  settings service checks every act's actor against `owner_ids`).
+- **Release notice** now offers `/update` before the shell command.
+- **Exec check.** The descriptor test fails when close-on-exec marking is
+  disabled (verified for Rust and Go), so a leaked `flock` would be caught.
+- **Not verified live.** No binary was run against a real core here
+  (dev bins not rebuilt, per the owner). Live test: a dev core with
+  `[updates] install_dir` set to a folder holding v0.5.0 binaries;
+  `/restart` first (every pane keeps its args and env, same PID), then
+  `/update`. Parts on 0.5.x do not attend; the first update to 0.6 needs one
+  manual restart.
