@@ -11,5 +11,5 @@ crossterm.workspace = true
 ratatui.workspace = true
 tokio = { workspace = true, features = ["macros", "rt-multi-thread", "sync"] }
 tokio-stream.workspace = true
-tonic.workspace = true
+wuphf-observer-client.workspace = true
 wuphf-proto.workspace = true

@@ -4560,6 +4560,19 @@ dependencies = [
 ]
 
 [[package]]
+name = "wuphf-observer-client"
+version = "0.5.1"
+dependencies = [
+ "thiserror 2.0.21",
+ "tokio",
+ "tokio-stream",
+ "tokio-util",
+ "tonic",
+ "wuphf-observer-client",
+ "wuphf-proto",
+]
+
+[[package]]
 name = "wuphf-process"
 version = "0.5.1"
 dependencies = [
@@ -4642,7 +4655,7 @@ dependencies = [
  "ratatui",
  "tokio",
  "tokio-stream",
- "tonic",
+ "wuphf-observer-client",
  "wuphf-proto",
 ]
 

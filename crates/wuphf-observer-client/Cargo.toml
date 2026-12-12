@@ -1,0 +1,22 @@
+[package]
+name = "wuphf-observer-client"
+description = "Client of the core's observer and media services, shared by the observer clients (wuphf-tui, wuphf-nvim)"
+edition.workspace = true
+license.workspace = true
+version.workspace = true
+
+[features]
+# `testing::FakeCore`: an in-process observer + media server for clients' tests.
+testing = ["tokio/net", "tokio-stream/net"]
+
+[dependencies]
+thiserror.workspace = true
+tokio.workspace = true
+tokio-stream.workspace = true
+tokio-util = { workspace = true, features = ["io"] }
+tonic.workspace = true
+wuphf-proto.workspace = true
+
+[dev-dependencies]
+tokio = { workspace = true, features = ["macros", "rt-multi-thread"] }
+wuphf-observer-client = { path = ".", features = ["testing"] }

@@ -4,7 +4,6 @@
 //! messages (plain or as replies) back into a chat.
 
 mod app;
-mod client;
 mod ui;
 
 use std::io::{self, Stdout};
@@ -23,7 +22,10 @@ use tokio_stream::StreamExt;
 use wuphf_proto::connector as pb;
 
 use crate::app::{Action, App, PAGE_SIZE};
-use crate::client::ObserverClient;
+
+/// Names the TUI on its sends, so the core marks them `sent_by = "wuphf-tui"`.
+const CLIENT_NAME: &str = "wuphf-tui";
+use wuphf_observer_client::{ClientConfig, ObserverClient, Outgoing, PageRequest};
 
 #[derive(Parser)]
 #[command(version, about = "Terminal viewer for the wuphf observation log")]
@@ -39,7 +41,12 @@ struct Arguments {
 #[tokio::main]
 async fn main() -> Result<()> {
     let arguments = Arguments::parse();
-    let mut client = ObserverClient::connect(arguments.server, arguments.token).await?;
+    let mut client = ObserverClient::connect(ClientConfig {
+        endpoint: arguments.server,
+        token: arguments.token,
+        client_name: CLIENT_NAME.to_owned(),
+    })
+    .await?;
     let mut app = App::new();
 
     match client.list_chats().await {
@@ -56,7 +63,7 @@ async fn main() -> Result<()> {
     // Live activity streams in on its own client clone, decoupled from the
     // request/response calls the event loop makes.
     let (live_tx, mut live_rx) = mpsc::channel::<pb::ObservedMessage>(256);
-    let mut subscription = client.clone();
+    let subscription = client.clone();
     tokio::spawn(async move {
         if let Ok(mut stream) = subscription.subscribe().await {
             while let Ok(Some(message)) = stream.message().await {
@@ -159,17 +166,17 @@ fn send_message(
     };
     let (connector_id, chat_id) = (chat.connector_id.clone(), chat.chat_id.clone());
     app.status = "sending…".into();
-    let mut client = client.clone();
+    let client = client.clone();
     let status_tx = status_tx.clone();
     tokio::spawn(async move {
         let status = match client
-            .send_message(
+            .send(Outgoing {
                 connector_id,
                 chat_id,
-                None,
                 text,
                 reply_to_platform_message_id,
-            )
+                ..Default::default()
+            })
             .await
         {
             Ok(id) if id.is_empty() => "sent (awaiting acknowledgement)".to_owned(),
@@ -187,7 +194,12 @@ async fn load_chat(client: &mut ObserverClient, app: &mut App) {
     };
     let (connector_id, chat_id) = (chat.connector_id.clone(), chat.chat_id.clone());
     match client
-        .get_messages(connector_id, chat_id, None, PAGE_SIZE)
+        .get_messages(PageRequest {
+            connector_id,
+            chat_id,
+            before_ms: None,
+            limit: PAGE_SIZE,
+        })
         .await
     {
         Ok(page) => {
@@ -206,7 +218,12 @@ async fn load_older(client: &mut ObserverClient, app: &mut App) {
     let before = app.oldest_ts();
     let (connector_id, chat_id) = (chat.connector_id.clone(), chat.chat_id.clone());
     match client
-        .get_messages(connector_id, chat_id, before, PAGE_SIZE)
+        .get_messages(PageRequest {
+            connector_id,
+            chat_id,
+            before_ms: before,
+            limit: PAGE_SIZE,
+        })
         .await
     {
         Ok(older) => app.prepend_messages(older),
