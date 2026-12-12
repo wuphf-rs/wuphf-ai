@@ -54,14 +54,14 @@ let
   # build share their arguments: any difference (features, flags, env) would
   # make the second rebuild the first.
 
-  # The core: wuphf-server (the wuphf-cli crate) and wuphf-tui.
+  # The core: wuphf-server (the wuphf-cli crate), wuphf-tui and wuphf-nvim.
   serverArgs = {
     pname = "wuphf-server";
     inherit version;
     src = rustSource;
     strictDeps = true;
     # botconf comes from git, pinned by the lock file; crane fetches it by rev.
-    cargoExtraArgs = "--locked -p wuphf-cli -p wuphf-tui";
+    cargoExtraArgs = "--locked -p wuphf-cli -p wuphf-tui -p wuphf-nvim";
     nativeBuildInputs = [ protobuf ];
     # The workspace's tests run in CI (cargo test), not in every build.
     doCheck = false;
@@ -74,7 +74,7 @@ let
         mv $out/bin/wuphf-cli $out/bin/wuphf-server
       '';
       meta = meta // {
-        description = "wuphf core: routing, identity, storage and the TUI";
+        description = "wuphf core: routing, identity, storage, the TUI and the Neovim sidecar";
         mainProgram = "wuphf-server";
       };
     }

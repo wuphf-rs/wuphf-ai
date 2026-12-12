@@ -16,6 +16,7 @@ pub const WUPHF_PUBLIC_KEY: &str = include_str!("../../../release/minisign.pub")
 pub const WUPHF_BINARIES: &[(&str, Option<&str>)] = &[
     ("wuphf-server", Some("wuphf-core.service")),
     ("wuphf-tui", None),
+    ("wuphf-nvim", None),
     ("wuphf-whatsapp-rust", Some("wuphf-whatsapp-rust.service")),
     ("wuphf-telegram", Some("wuphf-telegram.service")),
     ("wuphf-whatsapp", Some("wuphf-whatsapp.service")),

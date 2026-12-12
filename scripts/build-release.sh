@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Build wuphf's release binaries into OUT_DIR, each named as it is installed
-# (wuphf-server, wuphf-tui, wuphf-whatsapp-rust, wuphf-telegram,
+# (wuphf-server, wuphf-tui, wuphf-nvim, wuphf-whatsapp-rust, wuphf-telegram,
 # wuphf-whatsapp, wuphf-instagram, wuphf-x, wuphf-mediaconv, wuphf-misc), every one
 # stamped with the release version (`<binary> --version`).
 #
@@ -21,7 +21,7 @@
 set -euo pipefail
 
 readonly REPO="$(cd "$(dirname "$(readlink -f "$0")")/.." && pwd)"
-readonly ALL=(wuphf-server wuphf-tui wuphf-whatsapp-rust wuphf-telegram wuphf-whatsapp wuphf-instagram wuphf-x wuphf-mediaconv wuphf-misc)
+readonly ALL=(wuphf-server wuphf-tui wuphf-nvim wuphf-whatsapp-rust wuphf-telegram wuphf-whatsapp wuphf-instagram wuphf-x wuphf-mediaconv wuphf-misc)
 
 TARGET=""
 if [ "${1:-}" = "--target" ]; then
@@ -100,19 +100,21 @@ for binary in "${wanted[@]}"; do
     case $binary in
         wuphf-server) core+=(-p wuphf-cli) ;;
         wuphf-tui) core+=(-p wuphf-tui) ;;
+        wuphf-nvim) core+=(-p wuphf-nvim) ;;
         wuphf-whatsapp-rust) ;;
         *) go_module "$binary" >/dev/null || { echo "unknown binary: $binary (one of: ${ALL[*]})" >&2; exit 2; } ;;
     esac
 done
 
 if [ "${#core[@]}" -gt 0 ]; then
-    step "core server and TUI $VERSION"
+    step "core server, TUI and Neovim sidecar $VERSION"
     cargo build --release --locked "${cargo_target[@]}" --manifest-path "$REPO/Cargo.toml" "${core[@]}"
 fi
 for binary in "${wanted[@]}"; do
     case $binary in
         wuphf-server) install -m 0755 "$REPO/target/$release_dir/wuphf-cli" "$OUT/wuphf-server" ;;
         wuphf-tui) install -m 0755 "$REPO/target/$release_dir/wuphf-tui" "$OUT/wuphf-tui" ;;
+        wuphf-nvim) install -m 0755 "$REPO/target/$release_dir/wuphf-nvim" "$OUT/wuphf-nvim" ;;
         wuphf-whatsapp-rust)
             # whatsapp-rust enables the nightly-only portable_simd feature (its
             # default "simd" feature). RUSTC_BOOTSTRAP lets a stable compiler

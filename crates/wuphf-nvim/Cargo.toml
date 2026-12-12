@@ -1,0 +1,21 @@
+[package]
+name = "wuphf-nvim"
+description = "Neovim sidecar: msgpack-RPC on stdio between the wuphf Neovim plugin and the core's observer service"
+edition.workspace = true
+license.workspace = true
+version.workspace = true
+
+[dependencies]
+anyhow.workspace = true
+clap.workspace = true
+rmpv = { workspace = true, features = ["with-serde"] }
+serde.workspace = true
+serde_json.workspace = true
+thiserror.workspace = true
+tokio = { workspace = true, features = ["io-std", "io-util"] }
+tracing.workspace = true
+tracing-subscriber.workspace = true
+wuphf-observer-client.workspace = true
+
+[dev-dependencies]
+wuphf-observer-client = { workspace = true, features = ["testing"] }
