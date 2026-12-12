@@ -49,8 +49,9 @@ pub struct Configuration {
     /// How long media no message refers to is kept, in seconds.
     #[serde(default = "default_orphan_media_retention_seconds")]
     pub orphan_media_retention_seconds: u64,
-    /// Token the observer service (the TUI read surface) requires as
-    /// `authorization: Bearer <token>`.
+    /// Token the observer service (the TUI and Neovim read surface) requires
+    /// as `authorization: Bearer <token>`. It also opens media upload and
+    /// download, so observer clients can open and send attachments.
     ///
     /// Leave it unset only when `listen` is bound to a local address: without
     /// it the observer, which can read every captured chat, is

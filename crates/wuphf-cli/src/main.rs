@@ -18,7 +18,7 @@ use wuphf_proto::connector::plugin_transport_server::PluginTransportServer;
 use wuphf_proto::connector::provider_transport_server::ProviderTransportServer;
 use wuphf_runtime::{
     Runtime,
-    auth::{ConnectorTokens, any_token_auth},
+    auth::{ConnectorTokens, any_token_auth, part_tokens},
     connector::ConnectorHub,
     connector_settings::ConnectorSettings,
     data_pages::{DataPages, Section},
@@ -380,13 +380,14 @@ async fn serve(path: PathBuf, image: std::io::Result<wuphf_process::Image>) -> R
     if functions.invoke_token().is_none() {
         tracing::warn!("function service has no invoke token set; bind it to a local address only");
     }
-    // Media is used by every connector and by providers (mediaconv converts
-    // stickers through it), so any of their tokens is accepted.
-    let media_tokens = connector_tokens
-        .tokens()
-        .chain(functions.provider_tokens())
-        .map(str::to_owned)
-        .collect();
+    // Media is used by every connector, by providers (mediaconv converts
+    // stickers through it) and by observer clients (the TUI and Neovim open
+    // and send attachments), so any of their tokens is accepted.
+    let media_tokens = part_tokens(
+        &connector_tokens,
+        functions.provider_tokens(),
+        observer_token_value.as_deref(),
+    );
     let (function_hub, function_handle) = FunctionHub::new(Arc::clone(&functions));
     let provider_startups = startups.clone();
     let function_hub = function_hub.with_on_register(move |provider| {
@@ -435,17 +436,11 @@ async fn serve(path: PathBuf, image: std::io::Result<wuphf_process::Image>) -> R
         .shared();
     // Any token of a part that talks to the core: connectors, providers and
     // plugins (the observer token).
-    let lifecycle_tokens = connector_tokens
-        .tokens()
-        .chain(functions.provider_tokens())
-        .map(str::to_owned)
-        .chain(
-            observer_token_value
-                .iter()
-                .filter(|token| !token.is_empty())
-                .cloned(),
-        )
-        .collect();
+    let lifecycle_tokens = part_tokens(
+        &connector_tokens,
+        functions.provider_tokens(),
+        observer_token_value.as_deref(),
+    );
     let settings_service = settings_server(
         Arc::clone(&settings),
         Arc::clone(&storage),

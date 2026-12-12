@@ -39,7 +39,7 @@ or `openssl rand -hex 32`) and give both sides the same value.
 | A connector | `[[connectors]] token_env` | `core_token_env` |
 | A function provider (mediaconv, Instagram's `[functions]`) | `[[functions.providers]] token_env` | `token_env` |
 | Callers of functions, when the core asks for one | `[functions] invoke_token_env` | `functions_token_env` (connectors), `invoke_token_env` (misc) |
-| The TUI, wuphf-misc, `settings reload`/`export`/`import` | `observer_token` | `--token`, `observer_token_env`, `WUPHF_OBSERVER_TOKEN` |
+| The TUI, Neovim (`wuphf-nvim`), wuphf-misc, `settings reload`/`export`/`import` | `observer_token` | `--token`, `observer_token_env`, `WUPHF_OBSERVER_TOKEN` |
 
 The core refuses to start while a listed connector's variable is unset, and
 it accepts a connector only with its own token. A second session for a

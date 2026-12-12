@@ -3,8 +3,10 @@
 //!
 //! - a connector session presents its own connector's token, checked against
 //!   the connector id in its registration frame ([`ConnectorTokens`]);
-//! - media upload and download accept any connector's or provider's token
-//!   ([`any_token_auth`]), since providers such as `mediaconv` move media too;
+//! - media upload and download, and the lifecycle stream, accept any token of
+//!   a part that talks to the core ([`part_tokens`], [`any_token_auth`]):
+//!   connectors, providers (`mediaconv` moves media too) and observer clients
+//!   (the TUI and Neovim open and send attachments);
 //! - the observer and function services use one shared token each
 //!   ([`crate::observer_service::bearer_auth`]); providers are checked by the
 //!   function broker itself.
@@ -56,6 +58,22 @@ impl ConnectorTokens {
     }
 }
 
+/// Every token of a part that talks to the core: each connector's, each
+/// provider's, and the observer token (plugins and observer clients) when one
+/// is set. An empty observer token counts as unset.
+pub fn part_tokens<'a>(
+    connectors: &'a ConnectorTokens,
+    providers: impl Iterator<Item = &'a str>,
+    observer: Option<&'a str>,
+) -> Vec<String> {
+    connectors
+        .tokens()
+        .chain(providers)
+        .chain(observer.filter(|token| !token.is_empty()))
+        .map(str::to_owned)
+        .collect()
+}
+
 /// An interceptor accepting a request whose bearer token is any of `tokens`.
 /// An empty list rejects everything: a working configuration always has at
 /// least one connector, so an empty list means a misconfiguration, never
@@ -105,6 +123,38 @@ mod tests {
         assert!(interceptor.call(request(Some("b"))).is_ok());
         assert!(interceptor.call(request(Some("c"))).is_err());
         assert!(interceptor.call(request(None)).is_err());
+    }
+
+    fn connectors() -> ConnectorTokens {
+        ConnectorTokens::new(HashMap::from([(
+            ConnectorId("wa".into()),
+            "wa-secret".into(),
+        )]))
+    }
+
+    #[test]
+    fn part_tokens_accept_the_observer_token_when_set() {
+        let tokens = part_tokens(
+            &connectors(),
+            ["provider-secret"].into_iter(),
+            Some("observer"),
+        );
+        let mut interceptor = any_token_auth(tokens);
+        assert!(interceptor.call(request(Some("observer"))).is_ok());
+        assert!(interceptor.call(request(Some("wa-secret"))).is_ok());
+        assert!(interceptor.call(request(Some("provider-secret"))).is_ok());
+        assert!(interceptor.call(request(Some("other"))).is_err());
+    }
+
+    #[test]
+    fn part_tokens_without_an_observer_token_add_nothing() {
+        for observer in [None, Some("")] {
+            let tokens = part_tokens(&connectors(), std::iter::empty(), observer);
+            assert_eq!(tokens, vec!["wa-secret".to_owned()]);
+            let mut interceptor = any_token_auth(tokens);
+            assert!(interceptor.call(request(Some(""))).is_err());
+            assert!(interceptor.call(request(None)).is_err());
+        }
     }
 
     #[test]
