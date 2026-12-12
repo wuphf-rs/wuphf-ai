@@ -12,7 +12,7 @@
 - **Effort**: L
 - **Depends on**: plan 018 (observation log + observer service)
 - **Planned at**: `63ed4e5`, 2026-12-12
-- **Status**: IN PROGRESS
+- **Status**: DONE (live test pending the owner)
 - **Category**: feature / client
 
 ## Why
@@ -129,4 +129,18 @@ tests/*.lua               -- nvim --headless -l
 
 ## Execution notes
 
-(filled in as steps land)
+Executed 2026-12-12, all on `main` (wuphf not pushed).
+
+| Step | Commit | Notes |
+|---|---|---|
+| 0 | nvim-ui `3ca27f4` (`v0.1.0`), `e58a077` (`v0.2.0`), pushed | `component_lines` spans one component (the matching ancestor node), not a run of adjacent matches: with a broad predicate adjacent items had merged, and `replace_component` would have swallowed neighbours. A tab view also drops `tabnew`'s empty placeholder buffer. 43 smoke checks, on Neovim 0.12.6 and 0.10.2. |
+| 1 | `8da34d9` | `part_tokens` (`wuphf-runtime::auth`) builds both the media and the lifecycle token sets; the lifecycle chain it replaces already took the observer token. Config doc + `config/example.toml` regenerated. |
+| 2 | `0aa6383` | `ClientError::Status` is boxed (clippy `result_large_err`). The extension → kind/MIME table is in-crate (no mime crate in the workspace). `testing::FakeCore` serves observer + media, records sends, echoes them, and stops/restarts on its address. |
+| 3 | `1337949` | rmpv's serde serializer writes structs as positional arrays; shapes go through `serde_json::Value` so Lua gets keyed tables. Progress is throttled to ~1 % steps. `wuphf-nvim` joins the nix package, `build-release.sh` and `WUPHF_BINARIES` (skipped where not installed). |
+| 4–6 | `5588ac7` | One commit: the tab controller wires attachments, notifications and mutes directly. Compose attach is `<M-a>` (and `<M-x>` drops the last file), not `a`: compose is an editable buffer, where `a` is append. `history.render = "full"` was not added (the owner chose the key, the command and resize as triggers). Time formats must have no spaces (`formatlistpat` aligns wrapped lines on the header). 39 headless specs (fake session incl. "incremental equals full render" after every update; the real sidecar binary), on 0.12.6 and 0.10.2. |
+| 7 | this commit | `.github/workflows/nvim.yml` (specs on v0.10.4 and stable; the real-sidecar spec skips there), `doc/wuphf.txt`, wiki (Components, Getting started), README layout. |
+
+Not run: a full `cargo test --workspace`, the nix build (CI), a live test over
+the tunnel. Tests run: `cargo test -p wuphf-observer-client -p wuphf-nvim
+-p wuphf-tui -p wuphf-settings -p wuphf-update`, `wuphf-runtime` auth tests,
+`cargo clippy` on the new crates, `cargo check -p wuphf-cli`.

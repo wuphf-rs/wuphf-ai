@@ -96,9 +96,9 @@ Telegram video stickers, and Telegram video and Lottie stickers to WhatsApp.
 Without it, those stickers arrive static or as files. More:
 [mediaconv README](../../providers/mediaconv/README.md).
 
-## Clients: `wuphf-tui` and `wuphf-misc`
+## Clients: `wuphf-tui`, Neovim and `wuphf-misc`
 
-Both use the observer token, which reads every chat and sends as you. Keep it
+All use the observer token, which reads every chat and sends as you. Keep it
 secret.
 
 - `wuphf-tui --server http://127.0.0.1:50051 --token <observer_token>`:
@@ -107,3 +107,28 @@ secret.
   you choose, it replies with the video or photos. Its settings are in
   `/wuphf` under "misc (plugin)". More:
   [wuphf-misc README](../../misc/README.md).
+
+### Neovim (wuphf.nvim)
+
+`:Wuphf` opens a tab with the chat list, the open chat's history and a compose
+buffer, as normal buffers: reply (`r`), open or save attachments (`o`, `s`),
+attach files, follow new messages, and get notified about other chats (with
+per-chat mutes). The plugin is `clients/nvim` in this repository, built on
+[nvim-ui](https://github.com/Propheci/nvim-ui) (`^0.2`); Neovim 0.10 or later.
+
+```lua
+-- lazy.nvim, from a clone of this repository
+{
+  dir = "~/src/wuphf-ai/clients/nvim",
+  dependencies = { { "Propheci/nvim-ui", version = "^0.2" } },
+  cmd = "Wuphf",
+  opts = { token = { env = "WUPHF_OBSERVER_TOKEN" } },
+}
+```
+
+It talks to the core through `wuphf-nvim`, a sidecar that ships with
+`wuphf-server` (release archives, the Nix package) and runs while the tab is
+open. Reach a deployed core through an SSH tunnel
+(`LocalForward 50051 127.0.0.1:50051`); the sidecar reconnects when the tunnel
+drops. Attachments need the core's `observer_token` set: it also opens media
+upload and download. Everything else: `:help wuphf`.

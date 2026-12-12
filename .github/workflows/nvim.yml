@@ -1,0 +1,45 @@
+# The Neovim plugin's headless specs (clients/nvim/tests), on the oldest
+# supported Neovim and the current stable one. nvim-ui is cloned at the tag
+# the runner pins. The specs against the real sidecar skip here (no Rust
+# build); `cargo test -p wuphf-nvim` covers the sidecar.
+name: nvim
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - "clients/nvim/**"
+      - ".github/workflows/nvim.yml"
+  pull_request:
+    paths:
+      - "clients/nvim/**"
+      - ".github/workflows/nvim.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: nvim-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  specs:
+    strategy:
+      fail-fast: false
+      matrix:
+        neovim: [v0.10.4, stable]
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - name: Neovim ${{ matrix.neovim }}
+        run: |
+          case "${{ matrix.neovim }}" in
+            v0.10.*) asset=nvim-linux64 ;;
+            *) asset=nvim-linux-x86_64 ;;
+          esac
+          curl -fsSL "https://github.com/neovim/neovim/releases/download/${{ matrix.neovim }}/$asset.tar.gz" | tar -xz -C "$RUNNER_TEMP"
+          echo "$RUNNER_TEMP/$asset/bin" >> "$GITHUB_PATH"
+      - run: nvim --version | head -1
+      - name: Specs
+        run: nvim --headless --clean -l clients/nvim/tests/run.lua

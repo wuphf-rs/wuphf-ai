@@ -1,0 +1,181 @@
+*wuphf.txt*  Read and answer every chat wuphf bridges, from a Neovim tab
+
+==============================================================================
+CONTENTS                                                      *wuphf-contents*
+
+  1. Introduction .......................................... |wuphf-intro|
+  2. Install ............................................... |wuphf-install|
+  3. Reaching the core ..................................... |wuphf-reach|
+  4. Usage ................................................. |wuphf-usage|
+  5. Keys .................................................. |wuphf-keys|
+  6. Commands .............................................. |wuphf-commands|
+  7. Options ............................................... |wuphf-options|
+  8. Highlights ............................................ |wuphf-highlights|
+
+==============================================================================
+1. INTRODUCTION                                                  *wuphf-intro*
+
+wuphf.nvim is a client of the wuphf core's observer service, like `wuphf-tui`:
+it lists every chat the core has seen across platforms, shows a chat's
+history, follows new messages live, and sends messages, replies and files as
+the owner. The views are normal buffers, so motions, search and yank work.
+
+The plugin talks to a sidecar, `wuphf-nvim`, over msgpack-RPC on stdio; the
+sidecar talks gRPC to the core. The sidecar runs while the |:Wuphf| tab is
+open. Requires Neovim 0.10 or later and the `nvim-ui` plugin.
+
+==============================================================================
+2. INSTALL                                                     *wuphf-install*
+
+The plugin lives in the wuphf repository under `clients/nvim`. With
+lazy.nvim, from a clone:
+>lua
+  {
+    dir = "~/src/wuphf-ai/clients/nvim",
+    dependencies = { { "Propheci/nvim-ui", version = "^0.2" } },
+    cmd = "Wuphf",
+    opts = { token = { env = "WUPHF_OBSERVER_TOKEN" } },
+    build = function() require("wuphf").build() end,  -- optional
+  }
+<
+The sidecar `wuphf-nvim` ships with the core (release archives, the Nix
+package). The plugin runs it from PATH; set `cmd` to use another, or run
+|:Wuphf| build to build `target/release/wuphf-nvim` in the repository (needs
+cargo and protoc).
+
+==============================================================================
+3. REACHING THE CORE                                             *wuphf-reach*
+
+The observer service listens on the core's `listen` address, normally
+`127.0.0.1:50051` on the host running wuphf. Forward it over SSH, e.g. in
+`~/.ssh/config`:
+>
+  Host wuphf-host
+    LocalForward 50051 127.0.0.1:50051
+<
+and keep `ssh -N wuphf-host` (or autossh) running. The plugin connects to
+`server` (default `http://127.0.0.1:50051`) with the core's `observer_token`.
+The token reads every chat and sends as you: keep it out of your dotfiles,
+use `token = { env = ... }` or `token = { cmd = { "pass", "wuphf" } }`.
+
+When the tunnel or the core goes away, the sidecar retries with backoff and
+the chat list's winbar says so. On reconnect the plugin refetches the chats
+and the open chat's newest messages.
+
+==============================================================================
+4. USAGE                                                         *wuphf-usage*
+
+|:Wuphf| opens a tab: the chat list on the left, the open chat's history on
+the right and the compose buffer under it. <CR> on a chat opens it. Type in
+the compose buffer and press <CR> in Normal mode or <C-s> in Insert mode to
+send. A sent message shows dim with a spinner until the platform echoes it
+back; a failed one says why (`R` retries, `x` dismisses).
+
+`r` on a message replies to it. `o` on an attachment line downloads it once
+(into `stdpath("cache")/wuphf/media`) and opens it with |vim.ui.open()|;
+`s` saves it elsewhere. <M-a> in the compose buffer (or `:Wuphf attach`)
+adds files to the next message.
+
+Moving to the first line of the history (or `K`) loads older messages.
+With follow on (`f`, shown in the winbar) the cursor moves to each new
+message.
+
+Messages in other chats raise |vim.notify()| and count as unread in the
+list; `m` mutes a chat (kept across sessions). Desktop notifications are
+off unless `notify.desktop` is set.
+
+==============================================================================
+5. KEYS                                                           *wuphf-keys*
+
+All keys are buffer-local and set in `keys` (|wuphf-options|).
+
+Chat list ~
+  <CR>     open the chat
+  m        mute or unmute it
+  r        refresh the list
+  q        close the tab
+
+History ~
+  r        reply to the message under the cursor
+  o        open the attachment under the cursor
+  s        save the attachment under the cursor
+  f        toggle follow
+  K        load older messages
+  <C-l>    redraw
+  i        go to the compose buffer
+  R        retry a failed send
+  x        dismiss a failed send
+  q        close the tab
+
+Compose ~
+  <CR>     send (Normal mode)
+  <C-s>    send (Insert mode)
+  <Esc>    drop the reply target (Normal mode)
+  <M-a>    attach a file
+  <M-x>    drop the last attached file (Normal mode)
+  q        close the tab (Normal mode)
+
+==============================================================================
+6. COMMANDS                                                   *wuphf-commands*
+
+                                                                      *:Wuphf*
+:Wuphf                  Open the tab, or go to it.
+:Wuphf open {chat}      Open the tab with the chat whose title matches.
+:Wuphf attach [{file}]  Attach files to the next message.
+:Wuphf mute [{chat}]    Mute or unmute a chat (default: the open one).
+:Wuphf reconnect        Resubscribe to the core now.
+:Wuphf redraw           Redraw the history.
+:Wuphf build            Build the sidecar from this repository.
+
+==============================================================================
+7. OPTIONS                                                     *wuphf-options*
+
+`require("wuphf").setup(opts)` merges `opts` over these defaults; without
+it the defaults apply.
+>lua
+  {
+    server = "http://127.0.0.1:50051",
+    token = nil,          -- { env = "VAR" } or { cmd = { ... } }
+    cmd = nil,            -- sidecar command; default wuphf-nvim on PATH
+    page_size = 50,
+    layout = { chats_width = 34, compose_height = 4 },
+    history = {
+      follow = true,
+      time_format = "%H:%M",  -- no spaces (wrapped lines align on it)
+      load_older_at_top = true,
+    },
+    notify = {
+      enabled = true,
+      desktop = false,    -- true (notify-send) or function(message, chat)
+    },
+    icons = { whatsapp = "W", telegram = "T", instagram = "I", x = "X", ... },
+    keys = { chats = { ... }, history = { ... }, compose = { ... } },
+  }
+<
+Desktop notifications fire only while Neovim is unfocused, which needs
+focus events from the terminal (in tmux: `set -g focus-events on`).
+
+==============================================================================
+8. HIGHLIGHTS                                               *wuphf-highlights*
+
+Each group links to a standard group by default; override any of them.
+
+  WuphfTime          Comment         message times
+  WuphfSender        Identifier      senders
+  WuphfOutgoing      Function        "you"
+  WuphfEdited        Comment         (edited), (deleted)
+  WuphfDeleted       strikethrough   a deleted message's text
+  WuphfReply         Comment         the quoted line above a reply
+  WuphfDay           Comment         day separators
+  WuphfPending       Comment         sends not yet echoed
+  WuphfFailed        DiagnosticError failed sends
+  WuphfAttachment    Special         attachment lines
+  WuphfUnread        DiagnosticWarn  unread counts
+  WuphfPlatform      Type            platform marks
+  WuphfOpenChat      Title           the open chat
+  WuphfMutedChat     Comment         muted chats
+  WuphfChatPreview   Comment         last-message previews
+  WuphfConnected     DiagnosticOk    connected, follow on
+  WuphfDisconnected  DiagnosticError disconnected, follow off
+
+ vim:tw=78:ts=8:ft=help:norl:

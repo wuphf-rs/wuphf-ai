@@ -87,7 +87,10 @@ crates/
   wuphf-health/    Health checks: what the rules need of their chats, as problems
   wuphf-settings/  Core configuration: loading, env overrides, botconf schema
   wuphf-cli/       Server executable
-  wuphf-tui/       Observer TUI (read-only view of the observation log)
+  wuphf-tui/       Observer TUI: browse every chat and send as the owner
+  wuphf-observer-client/ Observer + media client shared by the TUI and the Neovim sidecar
+  wuphf-nvim/      Neovim sidecar: msgpack-RPC on stdio for clients/nvim
+clients/nvim/      Neovim plugin (:Wuphf): chats, history, replies, attachments
 connectors/        Go Telegram (gotd/td), WhatsApp (whatsmeow), Instagram connectors
 providers/mediaconv/ Sticker converter serving media.convert@1
 misc/              wuphf-misc: non-bridging features (Instagram downloader)
