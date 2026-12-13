@@ -51,7 +51,7 @@ require (
 	github.com/vektah/gqlparser/v2 v2.5.64 // indirect
 	github.com/xo/terminfo v0.0.0-20220910002029-abceb7e1c41e // indirect
 	go.mau.fi/libsignal v0.2.3 // indirect
-	go.mau.fi/util v0.11.0 // indirect
+	go.mau.fi/util v0.11.1 // indirect
 	golang.org/x/crypto v0.59.0 // indirect
 	golang.org/x/exp v0.0.0-20261113113407-e3970619a1a4 // indirect
 	golang.org/x/net v0.62.0 // indirect
@@ -63,4 +63,4 @@ require (
 	google.golang.org/grpc v1.85.0 // indirect
 )
 
-replace go.mau.fi/whatsmeow => github.com/wuphf-rs/whatsmeow v0.0.0-20261130205551-f6f2fa511d8a
+replace go.mau.fi/whatsmeow => github.com/wuphf-rs/whatsmeow v0.0.0-20261213124735-9ffa8ccb60a9

@@ -160,7 +160,7 @@ let
   wuphf-whatsapp = go {
     binary = "wuphf-whatsapp";
     module = "connectors/whatsapp";
-    vendorHash = "sha256-aLl9yjFQEdfON/gM4lYKhBswpj5HZPf08dWcSfONRdo=";
+    vendorHash = "sha256-RN1kpog4LBKSvlNN4rvowv/UnERJQBBMouDg5wXxOLM=";
     cgo = true;
     description = "wuphf WhatsApp connector (whatsmeow)";
   };
@@ -173,7 +173,7 @@ let
   wuphf-x = go {
     binary = "wuphf-x";
     module = "connectors/x";
-    vendorHash = "sha256-wJUn7twLS0Bj9IottIKZ1dQJnzkS/xSSiYUJzTXv1fE=";
+    vendorHash = "sha256-j1oFY+zToufXheokEiMQLgGIFY0Yl7iu6eKKS550B+I=";
     # The session file is SQLite (mattn/go-sqlite3).
     cgo = true;
     description = "wuphf X connector (XChat, mautrix-twitter)";
